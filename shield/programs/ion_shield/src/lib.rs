@@ -45,6 +45,11 @@ pub const STATE_CANCELLED: u8 = 3;
 pub const FUNDING_APPROVED: u8 = 1;
 pub const FUNDING_RELEASED: u8 = 2;
 
+/// Native secp256k1 signature-verify program (Ethereum-style addresses).
+pub const SECP256K1_PROGRAM_ID: Pubkey = pubkey!("KeccakSecp256k11111111111111111111111111111");
+/// Prefix of the message a funded Hyperliquid address signs to attribute its return.
+pub const RETURN_DOMAIN: &[u8] = b"ion-shield close_credit v1";
+
 #[arcium_program]
 pub mod ion_shield {
     use super::*;
@@ -212,6 +217,10 @@ pub mod ion_shield {
     /// Credits USDC that came back from a closed position to an encrypted owner. Stand-in route:
     /// the pool authority attests the return on Hyperliquid and the amount moves mirror -> vault.
     /// CCTP route: the USDC already sits in the vault, unattributed, and this attributes it.
+    /// Two parties must agree: the authority signs (it vouches the amount arrived) and the funded
+    /// address `destination` signs the exact credit with its Hyperliquid key in a secp256k1
+    /// instruction right before this one, so the authority cannot pick who gets the return.
+    /// The receipt PDA (seeded by the ciphertext nonce) stops a signed credit from being replayed.
     pub fn close_credit(
         ctx: Context<CloseCredit>,
         computation_offset: u64,
@@ -219,8 +228,11 @@ pub mod ion_shield {
         pubkey: [u8; 32],
         nonce: u128,
         slot_ct: [u8; 32],
+        destination: [u8; 20],
     ) -> Result<()> {
         require!(amount >= MIN_CREDIT, ShieldError::TooSmall);
+        let message = return_message(&ctx.accounts.shield_pool.key(), amount, &pubkey, nonce, &slot_ct);
+        check_return_signature(&ctx.accounts.instructions_sysvar, &destination, &message)?;
         reserve_inbox(&ctx.accounts.inbox)?;
         let pool = &ctx.accounts.shield_pool;
         if pool.route == ROUTE_STANDIN {
@@ -378,6 +390,7 @@ pub mod ion_shield {
         let batch = &mut ctx.accounts.batch;
         if batch.pool == Pubkey::default() {
             batch.pool = pool.key();
+            batch.payer = ctx.accounts.payer.key();
             batch.batch_id = batch_id;
             batch.bump = ctx.bumps.batch;
         }
@@ -624,6 +637,20 @@ pub mod ion_shield {
         Ok(())
     }
 
+    /// Returns a batch's rent to the payer of its first request once the batch is spent: its
+    /// window has ended (so no request can join it again), nothing is pending and every approved
+    /// funding has been released. Anyone may call it.
+    pub fn close_batch(ctx: Context<CloseBatch>) -> Result<()> {
+        let b = &ctx.accounts.batch;
+        require!(current_batch(&ctx.accounts.shield_pool)? > b.batch_id, ShieldError::BatchOpen);
+        require!(b.pending == 0, ShieldError::BatchOpen);
+        require!(
+            b.entries[..b.count as usize].iter().all(|f| f.state == FUNDING_RELEASED),
+            ShieldError::BatchUnreleased
+        );
+        Ok(())
+    }
+
     /// Returns a finished op's rent to whoever paid it.
     pub fn close_op(ctx: Context<CloseOp>) -> Result<()> {
         require!(ctx.accounts.op.state != STATE_PENDING, ShieldError::NotPending);
@@ -675,6 +702,44 @@ fn current_batch(pool: &Pool) -> Result<u64> {
     let now = Clock::get()?.unix_timestamp;
     require!(now >= 0, ShieldError::BadConfig);
     Ok((now / pool.batch_interval) as u64)
+}
+
+/// The bytes a funded address signs to attribute a return: domain, pool, amount and the exact
+/// encrypted owner (one-time pubkey, nonce, ciphertext).
+pub fn return_message(pool: &Pubkey, amount: u64, pubkey: &[u8; 32], nonce: u128, slot_ct: &[u8; 32]) -> Vec<u8> {
+    let mut m = Vec::with_capacity(RETURN_DOMAIN.len() + 120);
+    m.extend_from_slice(RETURN_DOMAIN);
+    m.extend_from_slice(pool.as_ref());
+    m.extend_from_slice(&amount.to_le_bytes());
+    m.extend_from_slice(pubkey);
+    m.extend_from_slice(&nonce.to_le_bytes());
+    m.extend_from_slice(slot_ct);
+    m
+}
+
+/// Requires the instruction right before this one to be a secp256k1 verify of exactly one
+/// signature by `destination` over `message`, with the signature, address and message all inside
+/// that instruction. The runtime has already verified the signature if this transaction runs.
+fn check_return_signature(ixs: &AccountInfo, destination: &[u8; 20], message: &[u8]) -> Result<()> {
+    use ::arcium_anchor::solana_instructions_sysvar::{load_current_index_checked, load_instruction_at_checked};
+    let current = load_current_index_checked(ixs)? as usize;
+    require!(current > 0, ShieldError::BadReturnSignature);
+    let index = current - 1;
+    let ix = load_instruction_at_checked(index, ixs)?;
+    require_keys_eq!(ix.program_id, SECP256K1_PROGRAM_ID, ShieldError::BadReturnSignature);
+    let d = &ix.data;
+    // [count u8] then per signature: sig offset u16, sig ix u8, address offset u16, address ix u8,
+    // message offset u16, message size u16, message ix u8.
+    require!(d.len() >= 12 && d[0] == 1, ShieldError::BadReturnSignature);
+    let at = |o: usize| u16::from_le_bytes([d[o], d[o + 1]]) as usize;
+    let (eth_off, msg_off, msg_len) = (at(4), at(7), at(9));
+    require!(
+        [d[3], d[6], d[11]].iter().all(|&i| i as usize == index),
+        ShieldError::BadReturnSignature
+    );
+    require!(d.get(eth_off..eth_off + 20) == Some(&destination[..]), ShieldError::BadReturnSignature);
+    require!(d.get(msg_off..msg_off + msg_len) == Some(message), ShieldError::BadReturnSignature);
+    Ok(())
 }
 
 fn reserve_inbox(inbox: &AccountLoader<Inbox>) -> Result<()> {
@@ -927,6 +992,8 @@ pub struct Op {
 #[derive(InitSpace)]
 pub struct Batch {
     pub pool: Pubkey,
+    /// Paid the batch rent (first request of the window); `close_batch` returns it here.
+    pub payer: Pubkey,
     pub batch_id: u64,
     pub pending: u16,
     pub count: u16,
@@ -944,6 +1011,11 @@ pub struct Funding {
 #[account]
 #[derive(InitSpace)]
 pub struct Denied {}
+
+/// Exists once a signed return credit has been used.
+#[account]
+#[derive(InitSpace)]
+pub struct Receipt {}
 
 // ---------------------------------------------------------------------------------------------
 // Instruction accounts
@@ -1078,7 +1150,7 @@ pub struct DepositCreditCallback<'info> {
 
 #[queue_computation_accounts("close_credit", authority)]
 #[derive(Accounts)]
-#[instruction(computation_offset: u64)]
+#[instruction(computation_offset: u64, amount: u64, pubkey: [u8; 32], nonce: u128)]
 pub struct CloseCredit<'info> {
     #[account(mut)]
     pub authority: Signer<'info>,
@@ -1092,6 +1164,11 @@ pub struct CloseCredit<'info> {
     pub inbox: AccountLoader<'info, Inbox>,
     #[account(init, payer = authority, space = 8 + Op::INIT_SPACE, seeds = [b"op", shield_pool.key().as_ref(), &computation_offset.to_le_bytes()], bump)]
     pub op: Box<Account<'info, Op>>,
+    #[account(init, payer = authority, space = 8 + Receipt::INIT_SPACE, seeds = [b"ret", shield_pool.key().as_ref(), &nonce.to_le_bytes()], bump)]
+    pub receipt: Box<Account<'info, Receipt>>,
+    #[account(address = ::arcium_anchor::solana_instructions_sysvar::ID)]
+    /// CHECK: the instructions sysvar, read for the destination's signature.
+    pub instructions_sysvar: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
     #[account(init_if_needed, space = 9, payer = authority, seeds = [&SIGN_PDA_SEED], bump, address = derive_sign_pda!())]
     pub sign_pda_account: Box<Account<'info, ArciumSignerAccount>>,
@@ -1399,6 +1476,16 @@ pub struct CancelOp<'info> {
 }
 
 #[derive(Accounts)]
+pub struct CloseBatch<'info> {
+    pub shield_pool: Box<Account<'info, Pool>>,
+    #[account(mut, close = payer, has_one = payer @ ShieldError::MissingAccount, constraint = batch.pool == shield_pool.key() @ ShieldError::MissingAccount)]
+    pub batch: Box<Account<'info, Batch>>,
+    /// CHECK: receives the rent; must be the batch's payer (has_one).
+    #[account(mut)]
+    pub payer: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
 pub struct CloseOp<'info> {
     #[account(mut, close = payer, has_one = payer)]
     pub op: Box<Account<'info, Op>>,
@@ -1598,4 +1685,8 @@ pub enum ShieldError {
     MissingAccount,
     #[msg("Arithmetic overflow")]
     Overflow,
+    #[msg("Some funding in this batch is not released yet")]
+    BatchUnreleased,
+    #[msg("The return is not signed by the funded address")]
+    BadReturnSignature,
 }

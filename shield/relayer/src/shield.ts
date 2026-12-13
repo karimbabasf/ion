@@ -12,10 +12,15 @@ import {
   Connection,
   Keypair,
   PublicKey,
+  Secp256k1Program,
   SystemProgram,
-  Transaction,
+  SYSVAR_INSTRUCTIONS_PUBKEY,
+  TransactionMessage,
+  VersionedTransaction,
+  type AddressLookupTableAccount,
   type TransactionInstruction,
 } from "@solana/web3.js";
+import { getBytes, keccak256, type Wallet } from "ethers";
 import { recordComputation } from "./batcher.js";
 import { CLUSTER_OFFSET, PROGRAM_ID, sleep } from "./config.js";
 
@@ -47,9 +52,31 @@ const u64le = (n: bigint | number) => {
 const u128le = (n: bigint) => Buffer.from(arc.serializeLE(n, 16));
 export const randomU128 = () => arc.deserializeLE(randomBytes(16));
 
+/** Batch account size with the `payer` field; older batches are smaller and are skipped. */
+export const BATCH_SIZE = 8 + 32 + 32 + 8 + 2 + 2 + 16 * 29 + 1;
+export const RETURN_DOMAIN = Buffer.from("ion-shield close_credit v1");
+
+/** The bytes a funded address signs to attribute its return (mirrors `return_message` in lib.rs). */
+export function returnMessage(pool: PublicKey, amount: bigint, enc: Encrypted): Buffer {
+  return Buffer.concat([RETURN_DOMAIN, pool.toBuffer(), u64le(amount), Buffer.from(enc.pubkey), u128le(BigInt(enc.nonce.toString())), Buffer.from(enc.ct)]);
+}
+
+/** secp256k1 verify instruction: `signer` (the funded Hyperliquid key) signs `message`. */
+export function returnSignatureIx(signer: Wallet, message: Buffer, instructionIndex: number): TransactionInstruction {
+  const sig = signer.signingKey.sign(keccak256(message));
+  return Secp256k1Program.createInstructionWithEthAddress({
+    ethAddress: signer.address,
+    message,
+    signature: Buffer.concat([getBytes(sig.r), getBytes(sig.s)]),
+    recoveryId: sig.yParity,
+    instructionIndex,
+  });
+}
+
 export class ShieldClient {
   readonly program: InstanceType<typeof anchor.Program>;
   private mxePub?: Uint8Array;
+  private lut?: AddressLookupTableAccount;
 
   constructor(
     readonly connection: Connection,
@@ -72,6 +99,7 @@ export class ShieldClient {
   slotPda = (pool: PublicKey, slotId: bigint) => this.pda([Buffer.from("slot"), pool.toBuffer(), u128le(slotId)]);
   opPda = (pool: PublicKey, offset: BNType) =>
     this.pda([Buffer.from("op"), pool.toBuffer(), u64le(BigInt(offset.toString()))]);
+  receiptPda = (pool: PublicKey, nonce: bigint) => this.pda([Buffer.from("ret"), pool.toBuffer(), u128le(nonce)]);
   batchPda = (pool: PublicKey, batchId: bigint) => this.pda([Buffer.from("batch"), pool.toBuffer(), u64le(batchId)]);
   denyPda = (pool: PublicKey, who: PublicKey) => this.pda([Buffer.from("deny"), pool.toBuffer(), who.toBuffer()]);
 
@@ -153,7 +181,8 @@ export class ShieldClient {
   }
 
   /** Waits until a queued computation's callback has landed (op leaves "pending"). */
-  async waitOp(op: PublicKey, timeoutMs = 120_000): Promise<{ state: string; at: number }> {
+  // Arcium devnet callbacks usually land in about 4 s; one took 124 s on 2026-12-13.
+  async waitOp(op: PublicKey, timeoutMs = 300_000): Promise<{ state: string; at: number }> {
     const t0 = Date.now();
     while (Date.now() - t0 < timeoutMs) {
       const o = await this.fetchOp(op);
@@ -164,12 +193,28 @@ export class ShieldClient {
   }
 
   // ---- sends -----------------------------------------------------------------------------
+  /** The MXE's address lookup table (Arcium accounts, the instructions sysvar). */
+  async lookupTable(): Promise<AddressLookupTableAccount> {
+    if (!this.lut) {
+      const arciumProgram = arc.getArciumProgram(this.program.provider as never);
+      const mxe = await (arciumProgram.account as any).mxeAccount.fetch(arc.getMXEAccAddress(PROGRAM_ID));
+      const lut = (await this.connection.getAddressLookupTable(arc.getLookupTableAddress(PROGRAM_ID, mxe.lutOffsetSlot))).value;
+      if (!lut) throw new Error("MXE lookup table missing");
+      this.lut = lut;
+    }
+    return this.lut;
+  }
+
+  // v0 with the MXE lookup table: a signed close_credit is over 1,232 bytes as a legacy transaction.
   private async send(ixs: TransactionInstruction[], signers: Keypair[], op: PublicKey, offset: BNType, circuit: string): Promise<Sent> {
-    const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }), ...ixs);
-    tx.feePayer = this.payer.publicKey;
     const { blockhash, lastValidBlockHeight } = await this.connection.getLatestBlockhash("confirmed");
-    tx.recentBlockhash = blockhash;
-    tx.sign(this.payer, ...signers);
+    const message = new TransactionMessage({
+      payerKey: this.payer.publicKey,
+      recentBlockhash: blockhash,
+      instructions: [ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }), ...ixs],
+    }).compileToV0Message([await this.lookupTable()]);
+    const tx = new VersionedTransaction(message);
+    tx.sign([this.payer, ...signers]);
     const sentAt = Date.now();
     const sig = await this.connection.sendRawTransaction(tx.serialize(), { skipPreflight: false });
     const res = await this.connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
@@ -208,23 +253,37 @@ export class ShieldClient {
     return this.send([ix], [depositor], op, offset, "deposit_credit");
   }
 
-  async closeCredit(pool: PublicKey, amount: bigint, slotId: bigint): Promise<Sent> {
+  /**
+   * Credits a return to the slot `slotId` by encrypted id. `funded` is the position's Hyperliquid
+   * key: it signs the exact credit, and the program refuses a credit it did not sign. In the app
+   * the phone holds that key and sends the signature; `signer` lets a test sign with another key.
+   */
+  async closeCredit(pool: PublicKey, amount: bigint, slotId: bigint, funded: Wallet, signer: Wallet = funded): Promise<Sent> {
     const p = await this.fetchPool(pool);
     const offset = new BN(randomBytes(8), "hex");
     const op = this.opPda(pool, offset);
     const enc = await this.encryptSlotId(slotId);
+    const destination = Array.from(getBytes(funded.address));
+    const sigIx = returnSignatureIx(signer, returnMessage(pool, amount, enc), 1); // index 0 is the compute budget
     const ix = await this.program.methods
-      .closeCredit(offset, new BN(amount.toString()), enc.pubkey, enc.nonce, enc.ct)
+      .closeCredit(offset, new BN(amount.toString()), enc.pubkey, enc.nonce, enc.ct, destination)
       .accountsPartial({
         authority: this.payer.publicKey,
         shieldPool: pool,
         vault: p.vault,
         mirror: p.mirror,
         inbox: p.inbox,
+        receipt: this.receiptPda(pool, BigInt(enc.nonce.toString())),
+        instructionsSysvar: SYSVAR_INSTRUCTIONS_PUBKEY,
         ...this.arciumAccounts("close_credit", offset),
       })
       .instruction();
-    return this.send([ix], [], op, offset, "close_credit");
+    return this.send([sigIx, ix], [], op, offset, "close_credit");
+  }
+
+  /** Returns a spent batch's rent to the payer of its first request. */
+  async closeBatch(pool: PublicKey, batch: PublicKey, payer: PublicKey) {
+    return this.program.methods.closeBatch().accountsPartial({ shieldPool: pool, batch, payer }).rpc({ commitment: "confirmed" });
   }
 
   async absorb(pool: PublicKey, slot: PublicKey, owner: Keypair): Promise<Sent> {

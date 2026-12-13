@@ -68,3 +68,16 @@ Exact next steps:
 4. Update `docs/shield.md` "Scaling limits" with Shield's measured numbers (fund_request about 21k lamports net, not G0's 16k) and the batch rent gap.
 5. Merge origin/main into the branch (G2 edits status.json), set G3 "done" in `status.json`, `gh pr merge --squash --delete-branch`.
 6. Vault note for Ion G3 (project note, index line, session line).
+
+## Session 2 (finisher, 2026-12-13)
+
+- origin/main has not moved past 1f81ed1: the merge is a no-op for now; recheck before the PR merge.
+- CCTP.md section 6: HyperCore -> Solana devnet works (2.5 of 3 USDC landed in 11.1 s), but Solana -> HyperCore fails on testnet for a fresh address (`Can only transfer up to 1000 USDC to HyperCore per mainnet user`). So `release_cctp` stays unexercised; the PR says so.
+- Plan for the two program gaps, one upgrade:
+  1. `close_batch`: Batch gains `payer`; anyone may close a batch once its window ended, nothing is pending and every entry is released; rent goes to the payer of the first request. Old-layout batches from run 1 (one account, 1.66M lamports) stay stuck; `runBatches` filters by the new size.
+  2. `close_credit` attribution: the funded destination D must sign (secp256k1 precompile, checked through the instructions sysvar) the exact credit: pool, amount, the one-time pubkey, nonce and encrypted owner. The authority still attests the amount (it must co-sign), but can no longer choose who gets a return. Replay: a receipt PDA `["ret", pool, nonce]` per credit (350,200 lamports, kept). D is already public from fund_request, and its Hyperliquid transfer back already shows the amount, so naming it in close_credit adds no link.
+- Built (711,008 bytes, no new stack-frame errors in ion_shield), extended program data by 20,000 bytes, upgraded: `4ZLRwUKbu6QHmQH1LJiCEXD1RR4AtRgwpfEpiQjPSSN41cfYiP2eH27t3CpcMbKKvdHYGD5emH1F4BNdD92gUABw`. Authority 2.366 -> 2.321 SOL.
+- Run 2a died at fund_request: the callback landed 124 s after queue (run 1: 4.7 s), past the 120 s wait. Chain state was right (op done, batch payer set). Wait raised to 300 s. Its orphaned funding was released, its batch closed (1,743,275 lamports back, `36C8tdGd...`), D's 99 USDC returned and credited with a D-signed close_credit (`4gD1e8rN...`).
+- Dead end: the signed close_credit is 1,240 bytes as a legacy transaction (limit 1,232). Fix: every Shield op now goes out as v0 with the MXE lookup table (`AQExpQKk...`, 10 Arcium accounts plus the instructions sysvar). The e2e link check now includes lookup-loaded keys.
+- Run 2 (07:31Z), all green: decrypted balances 1,000 / 250 / 400, fund_request confirmed 1,669 ms, callback 4,496 ms; close_batch refused before release (BatchUnreleased), closed after (1,743,275 back); close_credit signed by another key refused (BadReturnSignature), signed by D credited 98.967385; withdraw 50; links empty (deposit A -> slot X, fund_request -> depositor A, close_credit -> slot X). Evidence files replaced; run 1 is in git at 6a8abe8.
+- Tests: 7/7 (new: close_credit signature layout and recovery), typecheck clean (fixed a `.ts` import in cctp-probe).

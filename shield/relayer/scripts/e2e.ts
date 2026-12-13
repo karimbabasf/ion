@@ -35,6 +35,19 @@ async function expectBalance(name: string, slot: PublicKey, k: SlotKeys, want: b
   return got;
 }
 
+/** A step the program must refuse; records the error it gave. */
+async function refused(what: string, attempt: () => Promise<unknown>, code: string) {
+  try {
+    await attempt();
+  } catch (e) {
+    const msg = String((e as Error).message ?? e) + JSON.stringify((e as { logs?: string[] }).logs ?? []);
+    if (!msg.includes(code)) throw new Error(`${what}: refused, but not with ${code}: ${msg.slice(0, 400)}`);
+    log(`${what}: refused with ${code} (expected)`);
+    return code;
+  }
+  throw new Error(`${what}: the program accepted it`);
+}
+
 async function done(sent: Sent, what: string) {
   const r = await client.waitOp(sent.op);
   log(`${what}: queue ${sent.sig.slice(0, 16)}... confirmed ${sent.confirmedAt - sent.sentAt} ms, callback ${r.at - sent.sentAt} ms, ${r.state}`);
@@ -112,8 +125,14 @@ for (;;) {
   if (cur > fr.batchId) break;
   await sleep(2000);
 }
+const batchPda = client.batchPda(pool, fr.batchId);
+const batchRent = (await connection.getAccountInfo(batchPda, "confirmed"))?.lamports ?? 0;
+const earlyClose = await refused("close_batch before its funding is released", () => client.closeBatch(pool, batchPda, payer.publicKey), "BatchUnreleased");
 const released = await runBatches(client, pool, route, log);
 trail.release = released.map((r) => ({ batchId: r.batchId.toString(), index: r.index, size: r.size.toString(), destination: r.destination, receipt: r.receipt }));
+const batchGone = (await connection.getAccountInfo(batchPda, "confirmed")) === null;
+trail.batchClose = { batch: batchPda.toBase58(), rentHeld: batchRent, refusedBeforeRelease: earlyClose, closed: released.closed.map((c) => ({ ...c, batchId: c.batchId.toString() })), accountGone: batchGone };
+if (!batchGone) throw new Error("batch account still open after its release");
 let dBal = 0;
 for (let i = 0; i < 30 && dBal === 0; i++) {
   await sleep(1000);
@@ -138,8 +157,10 @@ trail.trades = { open: open.response?.data?.statuses, close: close.response?.dat
 const back = Math.floor((await hl.withdrawable(D.address)) * 1e6) / 1e6;
 const ret = await hl.usdSend(D, route.treasury().address, back.toString());
 log(`D sent ${back} USDC back to the pool treasury: ${JSON.stringify(ret)}`);
-const cc = await done(await client.closeCredit(pool, usdc(back), keys.X.slotId), `close_credit ${back}`);
-trail.closeCredit = { sig: cc.sig, amount: back };
+const impostor = new Wallet(Wallet.createRandom().privateKey);
+const forged = await refused("close_credit signed by a key other than D", () => client.closeCredit(pool, usdc(back), keys.X.slotId, D, impostor), "BadReturnSignature");
+const cc = await done(await client.closeCredit(pool, usdc(back), keys.X.slotId, D), `close_credit ${back} signed by D`);
+trail.closeCredit = { sig: cc.sig, amount: back, signedBy: D.address, refusedWhenSignedByAnotherKey: forged };
 await client.absorbAll(pool, slots.X, keys.X.owner);
 await expectBalance("X", slots.X, keys.X, amounts.A - usdc(100) + usdc(back));
 
@@ -155,7 +176,8 @@ trail.withdraw = { sig: wd.sig, recipient: fresh.publicKey.toBase58(), amount: N
 // ---- 9. The trail: what links to what ---------------------------------------------------------
 const accountsOf = async (sig: string) => {
   const t = await connection.getTransaction(sig, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
-  return t!.transaction.message.staticAccountKeys.map((k) => k.toBase58());
+  const loaded = t!.meta?.loadedAddresses ?? { writable: [], readonly: [] };
+  return [...t!.transaction.message.staticAccountKeys, ...loaded.writable, ...loaded.readonly].map((k) => k.toBase58());
 };
 const aKeys = [depositors.A.publicKey.toBase58(), getAssociatedTokenAddressSync(mint, depositors.A.publicKey).toBase58()];
 const xKeys = [slots.X.toBase58(), keys.X.owner.publicKey.toBase58()];
@@ -165,6 +187,7 @@ const aSigs = (await connection.getSignaturesForAddress(depositors.A.publicKey, 
 trail.links = {
   depositA_touches_slotX: depA.filter((k) => xKeys.includes(k)),
   fundRequest_touches_depositorA: fund.filter((k) => aKeys.includes(k)),
+  closeCredit_touches_slotX: (await accountsOf(cc.sig)).filter((k) => xKeys.includes(k)),
   depositorA_signatures: aSigs,
   hyperliquidD_ledger: (await hl.ledger(D.address)).map((u: any) => ({ hash: u.hash, time: u.time, delta: u.delta })),
   inbox: (await client.inbox(new PublicKey(st.inbox))).entries.map((e) => ({ index: e.index, amount: fmt(e.amount), encryptedSlotId: e.ct.slice(0, 16) + "..." })),

@@ -325,11 +325,50 @@
       "args": []
     },
     {
+      "name": "close_batch",
+      "docs": [
+        "Returns a batch's rent to the payer of its first request once the batch is spent: its",
+        "window has ended (so no request can join it again), nothing is pending and every approved",
+        "funding has been released. Anyone may call it."
+      ],
+      "discriminator": [
+        166,
+        174,
+        35,
+        253,
+        209,
+        211,
+        181,
+        28
+      ],
+      "accounts": [
+        {
+          "name": "shield_pool"
+        },
+        {
+          "name": "batch",
+          "writable": true
+        },
+        {
+          "name": "payer",
+          "writable": true,
+          "relations": [
+            "batch"
+          ]
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "close_credit",
       "docs": [
         "Credits USDC that came back from a closed position to an encrypted owner. Stand-in route:",
         "the pool authority attests the return on Hyperliquid and the amount moves mirror -> vault.",
-        "CCTP route: the USDC already sits in the vault, unattributed, and this attributes it."
+        "CCTP route: the USDC already sits in the vault, unattributed, and this attributes it.",
+        "Two parties must agree: the authority signs (it vouches the amount arrived) and the funded",
+        "address `destination` signs the exact credit with its Hyperliquid key in a secp256k1",
+        "instruction right before this one, so the authority cannot pick who gets the return.",
+        "The receipt PDA (seeded by the ciphertext nonce) stops a signed credit from being replayed."
       ],
       "discriminator": [
         151,
@@ -388,6 +427,34 @@
               }
             ]
           }
+        },
+        {
+          "name": "receipt",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "shield_pool"
+              },
+              {
+                "kind": "arg",
+                "path": "nonce"
+              }
+            ]
+          }
+        },
+        {
+          "name": "instructions_sysvar",
+          "address": "Sysvar1nstructions1111111111111111111111111"
         },
         {
           "name": "token_program",
@@ -494,6 +561,15 @@
             "array": [
               "u8",
               32
+            ]
+          }
+        },
+        {
+          "name": "destination",
+          "type": {
+            "array": [
+              "u8",
+              20
             ]
           }
         }
@@ -2123,6 +2199,19 @@
       ]
     },
     {
+      "name": "Receipt",
+      "discriminator": [
+        39,
+        154,
+        73,
+        106,
+        80,
+        102,
+        145,
+        153
+      ]
+    },
+    {
       "name": "Slot",
       "discriminator": [
         140,
@@ -2313,6 +2402,16 @@
       "code": 6021,
       "name": "Overflow",
       "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6022,
+      "name": "BatchUnreleased",
+      "msg": "Some funding in this batch is not released yet"
+    },
+    {
+      "code": 6023,
+      "name": "BadReturnSignature",
+      "msg": "The return is not signed by the funded address"
     }
   ],
   "types": [
@@ -2399,6 +2498,13 @@
         "fields": [
           {
             "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "payer",
+            "docs": [
+              "Paid the batch rent (first request of the window); `close_batch` returns it here."
+            ],
             "type": "pubkey"
           },
           {
@@ -3725,6 +3831,16 @@
             "type": "u64"
           }
         ]
+      }
+    },
+    {
+      "name": "Receipt",
+      "docs": [
+        "Exists once a signed return credit has been used."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": []
       }
     },
     {

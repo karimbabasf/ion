@@ -13,7 +13,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { Connection, Keypair, PublicKey, Transaction } from "@solana/web3.js";
 import { Wallet, getAddress } from "ethers";
-import * as cctp from "../src/cctp.ts";
+import * as cctp from "../src/cctp.js";
 
 const NET = cctp.NETWORKS.testnet;
 const MINT = NET.solanaUsdcMint;

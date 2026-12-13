@@ -36,7 +36,7 @@ Secrets: Solana keypairs live in `~/.config/solana/`, everything else in the mac
 ## Test
 
 ```sh
-cd shield/relayer && npm test     # Hyperliquid signing pinned to the SDK vectors, CCTP hook bytes, screening
+cd shield/relayer && npm test     # Hyperliquid signing pinned to the SDK vectors, CCTP hook bytes, screening, close_credit signature layout
 npm run typecheck
 ```
 

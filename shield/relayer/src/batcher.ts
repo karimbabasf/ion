@@ -5,7 +5,7 @@ import * as arc from "@arcium-hq/client";
 import { PublicKey, Transaction } from "@solana/web3.js";
 import { CLUSTER_OFFSET, readState, writeState } from "./config.js";
 import type { FundingRoute } from "./routes.js";
-import type { ShieldClient } from "./shield.js";
+import { BATCH_SIZE, type ShieldClient } from "./shield.js";
 
 const { BN } = anchorPkg as typeof import("@anchor-lang/core");
 const FUNDING_APPROVED = 1;
@@ -33,8 +33,9 @@ function hex20(bytes: number[]): string {
 export async function runBatches(client: ShieldClient, pool: PublicKey, route: FundingRoute, log = console.log) {
   const journal = readState<Journal>("journal.json", {});
   const current = await client.currentBatch(pool);
-  const batches = await (client.program.account as any).batch.all([{ memcmp: { offset: 8, bytes: pool.toBase58() } }]);
+  const batches = await (client.program.account as any).batch.all([{ dataSize: BATCH_SIZE }, { memcmp: { offset: 8, bytes: pool.toBase58() } }]);
   const receipts = [];
+  const closed: { batchId: bigint; rent: number; sig: string }[] = [];
   for (const { publicKey, account: b } of batches) {
     const batchId = BigInt(b.batchId.toString());
     if (batchId >= current || b.pending !== 0) continue;
@@ -56,8 +57,16 @@ export async function runBatches(client: ShieldClient, pool: PublicKey, route: F
         log(`CHECK batch ${batchId} #${i}: released on chain, payment unconfirmed; verify by hand before paying again`);
       }
     }
+    // Every funding left: the batch is spent, so its rent goes back to whoever paid it.
+    const now = await client.fetchBatch(publicKey);
+    if (now && now.entries.slice(0, now.count).every((e: { state: number }) => e.state === FUNDING_RELEASED)) {
+      const rent = (await client.connection.getAccountInfo(publicKey, "confirmed"))?.lamports ?? 0;
+      const sig = await client.closeBatch(pool, publicKey, now.payer);
+      log(`closed batch ${batchId}: ${rent} lamports back to ${now.payer.toBase58()}: ${sig}`);
+      closed.push({ batchId, rent, sig });
+    }
   }
-  return receipts;
+  return Object.assign(receipts, { closed });
 }
 
 /** Claims rent from finished computation accounts (8 per transaction) and closes finished ops. */
