@@ -83,7 +83,7 @@ test("new enclave: attest, register, store and seal the seed, reseal every live 
   e.send({ type: "hello", x25519: K1, secret_state: "empty", store_secret: offer });
   await until(() => w.attestedKey === K1);
   assert.deepEqual(chain.calls, ["set_watcher", "store_secret", "seal_secret", "reseal:6"]);
-  assert.equal(verified.length, 2, "one attest to register, one to fetch the bound offer; the early heartbeat attested nothing");
+  assert.equal(verified.length, 1, "the heartbeat before the hello waits without attesting or sending anything");
   assert.match(verified[0], /^[0-9a-f]{64}$/);
   assert.deepEqual(chain.stored, [asStored(offer)]);
   offer = undefined;
@@ -103,7 +103,8 @@ test("new enclave: attest, register, store and seal the seed, reseal every live 
   chain.calls.length = 0;
   chain.resetSecret();
   offer = { pubkey: "33".repeat(32), nonce: "06".padEnd(32, "0"), cts: ["44".repeat(32), "55".repeat(32)] };
-  e.send({ type: "hello", x25519: K1, secret_state: "offered", store_secret: offer });
+  // The host rewrites the re-offer it relays; the reseed stores the attested offer anyway.
+  e.send({ type: "hello", x25519: K1, secret_state: "offered", store_secret: { ...offer, pubkey: "99".repeat(32) } });
   await until(() => chain.calls.includes("seal_secret"));
   assert.deepEqual(chain.calls, ["store_secret", "seal_secret"]);
   assert.deepEqual(chain.stored[1], asStored(offer));
@@ -144,6 +145,7 @@ test("I5: only the offer the attested document binds is stored, never the copy t
       if (hostSwapsTheAnswerToo) {
         await new Promise((r) => setTimeout(r, 300));
         assert.deepEqual(chain.stored, [], "an offer the document does not bind is never stored");
+        assert.deepEqual(chain.calls, [], "refused before set_watcher: nothing reaches the chain");
         assert.equal(w.attestedKey, undefined);
       } else {
         await until(() => w.attestedKey === K1);
