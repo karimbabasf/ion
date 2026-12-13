@@ -135,7 +135,7 @@ enum RelayerAPI {
 enum ShieldAPI {
     static var base: URL { IonConfig.shieldBridgeURL }
 
-    struct Prepared { let txId: String; let message: Data; let extra: [String: Any] }
+    struct Prepared: Sendable { let txId: String; let message: Data }
 
     static func info() async throws -> [String: Any] { try await JSONHTTP.get(base, "info") }
     static func slot(_ slotId: UInt128) async throws -> [String: Any] { try await JSONHTTP.get(base, "slot/\(slotId)") }
@@ -147,7 +147,7 @@ enum ShieldAPI {
         guard let id = r["tx_id"] as? String, let hex = r["message"] as? String, let message = try? Data(hex: hex) else {
             throw APIError(message: "The Shield relayer sent no transaction.")
         }
-        return Prepared(txId: id, message: message, extra: r)
+        return Prepared(txId: id, message: message)
     }
 
     static func submit(_ prepared: Prepared, signature: Data) async throws -> [String: Any] {
