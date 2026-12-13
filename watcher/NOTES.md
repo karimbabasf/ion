@@ -86,3 +86,9 @@ Deviations from docs/g2-design.md (for the PR and the doc owner):
 - Closed (cancelled or retired) stops leave the armed set at the next 30 s sweep: programSubscribe does not notify a close (the account leaves the program). A cancelled stop can still fire inside that window. Fix later: accountSubscribe per armed stop, or logsSubscribe for StopCancelled.
 - Added: the clock is checked against the NSM-signed timestamp at boot and every 10 minutes and set when off by more than 1 s (HL nonces and certificate validity must not depend on the host's clock).
 - Rescue is a port, not an arcis-compiler dependency (see Decisions).
+
+## Handoff addendum (after the RETIRE-ME report)
+
+- Lead decision (b): a fresh production deployment with an empty Secret. 8qeUMZ... is the FIXTURE deployment only. `tests/fixtures/devnet-fixture.json` holds 8qeUMZ data on purpose. When the fresh deploy.json exists: `scripts/bake-config.sh <path>`, then steps 1 to 5 above. The done-line runs use the fresh program id.
+- The Secret is NOT write-once: `reset_secret()` (admin) zeroes it (g2-program, 2026-12-13). Bug to fix first: `state::Core::advance_seed` only offers a seed from `Unknown`. A watcher that booted with Secret stored (`awaiting_seal`) or `mismatch` stays there when Secret goes back to empty. Fix: on `status == EMPTY` from Awaiting or Mismatch, go to Offered (reuse our own seed if we hold one, else make a fresh one). From Ready, offer the same seed again, so store_secret restores it and every approved agent key survives; keep firing meanwhile. Add a test: boot with stored, then reset to empty, expect "offered" plus a hello with store_secret (control.rs already re-sends hello on a state change). Until then the relayer was told to restart the enclave after reset_secret.
+- g2-relayer was given the control format above. Differences from its guesses: `hb.stops` is a count; hello repeats on a state change.
