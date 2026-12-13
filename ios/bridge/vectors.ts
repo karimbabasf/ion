@@ -57,6 +57,23 @@ const withdrawElsewhere = await client.program.methods.withdraw(offset, new BN(a
   .accountsPartial({ ...base, recipient: stranger, vault, ...accounts("withdraw") }).instruction();
 const drain = SystemProgram.transfer({ fromPubkey: owner.publicKey, toPubkey: stranger, lamports: 1 });
 
+// Security review C2: the bridge puts its own key B in the owner position and the phone's key O in
+// as an extra signer the program ignores. The data bytes match what the phone asked for.
+const bridgeOwner = Keypair.fromSeed(seed("bridge-owner"));
+const phoneAsExtraSigner = [{ pubkey: owner.publicKey, isSigner: true, isWritable: false }];
+const viewPub = seed("view-pub");
+const slotNonce = new BN(seed("slot-nonce").subarray(0, 8), "le");
+const zeroCt = seed("zero-ct");
+const cursor = 3;
+const openSlot = await client.program.methods.openSlot(new BN(slotId.toString()), Array.from(viewPub), slotNonce, Array.from(zeroCt), cursor)
+  .accountsPartial({ payer: payer.publicKey, owner: owner.publicKey, shieldPool: pool, inbox }).instruction();
+const openSlotForBridge = await client.program.methods.openSlot(new BN(slotId.toString()), Array.from(viewPub), slotNonce, Array.from(zeroCt), cursor)
+  .accountsPartial({ payer: payer.publicKey, owner: bridgeOwner.publicKey, shieldPool: pool, inbox })
+  .remainingAccounts(phoneAsExtraSigner).instruction();
+const fundForBridge = await client.program.methods.fundRequest(offset, new BN(size.toString()), Array.from(Buffer.from(destination.slice(2), "hex")), new BN(7))
+  .accountsPartial({ ...base, owner: bridgeOwner.publicKey, ...accounts("fund_request") })
+  .remainingAccounts(phoneAsExtraSigner).instruction();
+
 // close_credit: the funded address signs the exact credit (shield/relayer returnSignatureIx).
 const funded = new Wallet("0x" + seed("funded").toString("hex"));
 const enc = { pubkey: Array.from(seed("enc-pub")), nonce: new BN(seed("enc-nonce").subarray(0, 8), "le"), ct: Array.from(seed("enc-ct")) };
@@ -75,6 +92,12 @@ const out = {
   fund_request_with_transfer: await message(fund, [drain]),
   withdraw: { message: await message(withdraw), amount: amount.toString() },
   withdraw_elsewhere: await message(withdrawElsewhere),
+  pool: pool.toBuffer().toString("hex"),
+  slot_id: slotId.toString(),
+  slot: slot.toBuffer().toString("hex"),
+  open_slot: { message: await message(openSlot), view_pub: viewPub.toString("hex"), nonce: slotNonce.toString(), zero_ct: zeroCt.toString("hex"), cursor },
+  open_slot_owned_by_bridge: await message(openSlotForBridge),
+  fund_request_owned_by_bridge: await message(fundForBridge),
   close_credit: {
     funded_key: "0x" + seed("funded").toString("hex"), funded_address: funded.address.toLowerCase(), pool: pool.toBuffer().toString("hex"),
     amount: returned.toString(), pubkey: Buffer.from(enc.pubkey).toString("hex"), nonce: enc.nonce.toString(), ct: Buffer.from(enc.ct).toString("hex"),

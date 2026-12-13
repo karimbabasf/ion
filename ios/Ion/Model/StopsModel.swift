@@ -22,6 +22,9 @@ struct HiddenStop: Codable, Identifiable, Hashable, Sendable {
     var note: String?
     var disasterOid: Int64?
     let createdAt: Date
+    /// The stop account's `master_nonce` when its seal was confirmed (decimal u128): binds a fire on
+    /// chain to this stop and not to a later account under the same id (security review I3).
+    var masterNonce: String? = nil
 
     var tradingAccount: TradingAccount { account == "main" ? .main : .shielded(account) }
     /// Fires when the mark is at or above the trigger (a long's take-profit, a short's stop).
@@ -82,11 +85,18 @@ final class StopsModel {
             stops = try JSONDecoder().decode([HiddenStop].self, from: raw)
         }
         listRead = true
+        watchStopMarks()
     }
 
     private func save() {
         guard listRead else { return }
         try? SecretStore.set(try JSONEncoder().encode(stops), account: Self.listAccount)
+        watchStopMarks()
+    }
+
+    /// Every coin with a stop that may still fire keeps a live mark (security review I6).
+    private func watchStopMarks() {
+        app.watchMarks(Set(stops.filter { $0.phase == .sealing || $0.phase == .live || $0.phase == .unsealed }.map(\.coin)), as: "stops")
     }
 
     func stops(for account: TradingAccount, coin: String) -> [HiddenStop] {
@@ -141,9 +151,29 @@ final class StopsModel {
     /// Fires every live stop the chain shows as fired, for events missed while disconnected.
     private func reconcile() async {
         for stop in stops where stop.phase == .live {
-            if (try? await chainStatus(stop.id)) == .some(IonConfig.Stops.statusFired) { await fireBackstop(stop) }
+            if Self.chainFire(try? await stopAccount(stop.id), expected: stop.masterNonce) != .notFired { await fireBackstop(stop) }
         }
     }
+
+    enum ChainFire: Equatable { case fired, notFired, replaced }
+
+    /// What a stop account on chain says about a fire, against the `master_nonce` recorded when this
+    /// phone confirmed the seal. The program draws it from a counter that only grows, so an account
+    /// the operator retired and re-created under the same id never matches (security review I3).
+    /// Without a recorded nonce the chain alone never counts as fired.
+    nonisolated static func chainFire(_ account: Data?, expected: String?) -> ChainFire {
+        guard let account, account.count >= IonConfig.Stops.stopSealedEpochOffset + 4,
+              let expected, let want = UInt128(expected) else { return .notFired }
+        guard masterNonce(account) == want else { return .replaced }
+        return account[IonConfig.Stops.stopStatusOffset] == IonConfig.Stops.statusFired ? .fired : .notFired
+    }
+
+    nonisolated static func masterNonce(_ account: Data) -> UInt128 {
+        let o = IonConfig.Stops.stopMasterNonceOffset
+        return account.subdata(in: o..<o + 16).withUnsafeBytes { $0.loadUnaligned(as: UInt128.self) }.littleEndian
+    }
+
+    nonisolated static let replacedNote = "This stop's account on Solana was replaced by one this phone did not create, so it no longer protects the position. Clear it and add a new stop."
 
     /// The backstop found the stop crossed while the watcher was down, or Hyperliquid refused the
     /// watcher's order: the phone closes with the account's own trading key, then retires the stop.
@@ -153,18 +183,29 @@ final class StopsModel {
         guard !firing.contains(stop.id) else { return }
         firing.insert(stop.id)
         defer { firing.remove(stop.id) }
-        var mid = app.mids[stop.coin]
-        for _ in 0..<10 where mid == nil {
-            try? await Task.sleep(for: .seconds(1))
-            mid = app.mids[stop.coin]
-        }
-        guard let market = app.market(stop.coin), let mid else {
-            update(stop.id) { $0.note = "This stop was reported as hit, but there is no \(stop.coin) price yet. Check the position." }
+        let chain = Self.chainFire(try? await stopAccount(stop.id), expected: stop.masterNonce)
+        if chain == .replaced {
+            update(stop.id) { $0.phase = .failed; $0.note = Self.replacedNote }
             return
         }
-        let chainFired = (try? await chainStatus(stop.id)) == .some(IonConfig.Stops.statusFired)
-        guard chainFired || Self.crossed(stop, mark: app.assetContext[stop.coin]?.markPx ?? mid) else {
-            update(stop.id) { $0.note = "The relayer reported this stop as hit, but the price has not reached it. It stays in place." }
+        // Fresh prices only (security review I6): the mark decides a fallback close, the mid bounds the order.
+        var mid = app.freshMid(stop.coin)
+        var mark = app.freshMark(stop.coin)
+        for _ in 0..<10 where mid == nil || (chain != .fired && mark == nil) {
+            try? await Task.sleep(for: .seconds(1))
+            mid = app.freshMid(stop.coin)
+            mark = app.freshMark(stop.coin)
+        }
+        guard let market = app.market(stop.coin), let mid else {
+            update(stop.id) { $0.note = "This stop was reported as hit, but there is no fresh \(stop.coin) price. Check the position." }
+            return
+        }
+        guard chain == .fired || (mark.map { Self.crossed(stop, mark: $0) } ?? false) else {
+            update(stop.id) {
+                $0.note = mark == nil
+                    ? "This stop was reported as hit, but there is no fresh \(stop.coin) mark to check it against. Check the position."
+                    : "The relayer reported this stop as hit, but the price has not reached it. It stays in place."
+            }
             return
         }
         guard stops.first(where: { $0.id == stop.id })?.phase == .live else { return }
@@ -212,8 +253,8 @@ final class StopsModel {
         guard let coinIndex = IonConfig.Stops.coinIndex[position.coin] else {
             return "Hidden stops cover BTC, ETH, SOL and HYPE for now."
         }
-        guard let market = app.market(position.coin), let mark = app.assetContext[position.coin]?.markPx ?? app.mids[position.coin] else {
-            return "No price for \(position.coin) yet."
+        guard let market = app.market(position.coin), let mark = app.freshMark(position.coin) else {
+            return "No fresh \(position.coin) price yet. Try again in a few seconds."
         }
         let long = position.isLong
         guard size > 0, size <= abs(position.size) else { return "Size must be above zero and at most the position." }
@@ -262,11 +303,11 @@ final class StopsModel {
                 update(stop.id) { $0.phase = .unsealed; $0.note = "No watcher right now: the backstop and the public stop cover it." }
                 return nil
             }
-            try await confirmSeal(id: idBytes, epoch: watcher.epoch)
+            let masterNonce = try await confirmSeal(id: idBytes, epoch: watcher.epoch)
             if let oid = stop.disasterOid {
                 _ = try? await app.postL1(HLActions.cancel(asset: market.index, oid: oid), key: signer)
             }
-            update(stop.id) { $0.phase = .live; $0.disasterOid = nil }
+            update(stop.id) { $0.phase = .live; $0.disasterOid = nil; $0.masterNonce = String(masterNonce) }
             return nil
         } catch {
             update(stop.id) { $0.phase = .failed; $0.note = message(error) }
@@ -282,17 +323,17 @@ final class StopsModel {
         inFlight.insert(key)
         defer { inFlight.remove(key) }
         do {
-            var status = try await chainStatus(stop.id)
+            var status = try await chainStatus(stop)
             // A fire the relayer reported: its retire_stop is usually on the way.
             if status == IonConfig.Stops.statusLive, stop.phase == .fired {
-                status = try await waitWhileLive(stop.id, seconds: 15)
+                status = try await waitWhileLive(stop, seconds: 15)
             }
             if status == IonConfig.Stops.statusLive {
                 let ciphertext = try ArciumCipher.encrypt([UInt128(stop.cancelKey)!], to: Self.mxe)
                 guard try await RelayerAPI.cancelStop(id: try Data(hex: stop.id), ciphertext: ciphertext) else {
                     return "The program rejected the cancel."
                 }
-                status = try await waitWhileLive(stop.id, seconds: 30)
+                status = try await waitWhileLive(stop, seconds: 30)
             }
             switch status {
             case nil, IonConfig.Stops.statusFired?: break
@@ -336,15 +377,16 @@ final class StopsModel {
     }
 
     /// After the seal, the stop account on chain must be live and sealed to the epoch just attested.
-    /// Public devnet RPC can lag the relayer's, so it polls for a few seconds.
-    private func confirmSeal(id: Data, epoch: UInt32) async throws {
+    /// Public devnet RPC can lag the relayer's, so it polls for a few seconds. Returns the account's
+    /// `master_nonce`, which identifies this instance of the stop.
+    private func confirmSeal(id: Data, epoch: UInt32) async throws -> UInt128 {
         for attempt in 0..<10 {
             if attempt > 0 { try await Task.sleep(for: .seconds(1.5)) }
             guard let account = try await stopAccount(id.hexString), account[IonConfig.Stops.stopStatusOffset] == IonConfig.Stops.statusLive else { continue }
             guard Self.u32(account, at: IonConfig.Stops.stopSealedEpochOffset) == epoch else {
                 throw APIError(message: "The stop was sealed to a watcher Ion did not verify. The public stop stays in place.")
             }
-            return
+            return Self.masterNonce(account)
         }
         throw APIError(message: "The sealed stop did not show up on Solana. Clear it to check it and cancel it if it is live.")
     }
@@ -358,15 +400,19 @@ final class StopsModel {
         return account
     }
 
-    private func chainStatus(_ id: String) async throws -> UInt8? {
-        try await stopAccount(id).map { $0[IonConfig.Stops.stopStatusOffset] }
+    /// The stop's status on chain; nil once its account is closed, or replaced by one this phone
+    /// did not create (the stop it sealed is then gone too).
+    private func chainStatus(_ stop: HiddenStop) async throws -> UInt8? {
+        guard let account = try await stopAccount(stop.id) else { return nil }
+        if Self.chainFire(account, expected: stop.masterNonce) == .replaced { return nil }
+        return account[IonConfig.Stops.stopStatusOffset]
     }
 
-    private func waitWhileLive(_ id: String, seconds: Int) async throws -> UInt8? {
-        var status = try await chainStatus(id)
+    private func waitWhileLive(_ stop: HiddenStop, seconds: Int) async throws -> UInt8? {
+        var status = try await chainStatus(stop)
         for _ in 0..<(seconds / 2) where status == IonConfig.Stops.statusLive {
             try await Task.sleep(for: .seconds(2))
-            status = try await chainStatus(id)
+            status = try await chainStatus(stop)
         }
         return status
     }

@@ -27,8 +27,9 @@ enum IonConfig {
         /// Config layout (docs/g2-design.md): discriminator 8, admin 32, operator 32, bump 1.
         static let configWatcherKeyOffset = 73
         static let configWatcherEpochOffset = 105
-        /// Stop layout: status at 24, sealed_epoch at 298.
+        /// Stop layout: status at 24, master_nonce (u128) at 26, sealed_epoch at 298.
         static let stopStatusOffset = 24
+        static let stopMasterNonceOffset = 26
         static let stopSealedEpochOffset = 298
         /// Stop.status values (program/programs/ion/src/lib.rs STOP_PENDING, STOP_LIVE, STOP_FIRED).
         static let statusPending: UInt8 = 0
@@ -41,6 +42,7 @@ enum IonConfig {
         static let programId = "CGARbtNupMSdeCGT1qvULvRcaxmRqZPikhY9H6y6MHDY"
         static let pool = "BABEvc6k9nAGmKdfbSLk4kbajaCTnZKDd4n9GetcwLvf"
         static let mint = "6xrXy8HFMpp4ELfUidCjEASNcbGxLDBu5EBeBAUedLSR"
+        static let inbox = "D1gPfBfGYgEgY6NAfmHxbGK1LDQieePHGR73YyCrxz6d"
         /// `getMXEPublicKey` for the Shield program on cluster 456, read 2026-12-13.
         static let mxeX25519 = "b6a40611f51244451cc40368d6c2bcbc4a8101f73a8f0105e5a53e72f9626f06"
         /// Funding set sizes in USDC (Pool.sizes).
