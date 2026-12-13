@@ -1,0 +1,16 @@
+## 2026-12-13T03:11:33Z https://iris-api-sandbox.circle.com/v2/burn/USDC/fees/5/19?forward=true&hyperCoreDeposit=true
+[{"finalityThreshold":1000,"minimumFee":1,"forwardFee":{"low":225048,"med":236016,"high":246984}},{"finalityThreshold":2000,"minimumFee":0,"forwardFee":{"low":225048,"med":236016,"high":246984}}]
+## 2026-12-13T03:11:33Z https://iris-api-sandbox.circle.com/v2/burn/USDC/fees/19/5?forward=true
+[{"finalityThreshold":1000,"minimumFee":0,"forwardFee":{"low":74540,"med":74540,"high":74540}},{"finalityThreshold":2000,"minimumFee":0,"forwardFee":{"low":74540,"med":74540,"high":74540}}]
+## 2026-12-13T03:11:34Z https://iris-api-sandbox.circle.com/v2/burn/USDC/fees/5/19
+[{"finalityThreshold":1000,"minimumFee":1},{"finalityThreshold":2000,"minimumFee":0}]
+## 2026-12-13T03:11:34Z https://iris-api-sandbox.circle.com/v2/burn/USDC/fees/19/5
+[{"finalityThreshold":1000,"minimumFee":0},{"finalityThreshold":2000,"minimumFee":0}]
+## 2026-12-13T03:11:34Z https://iris-api.circle.com/v2/burn/USDC/fees/5/19?forward=true&hyperCoreDeposit=true
+[{"finalityThreshold":1000,"minimumFee":1,"forwardFee":{"low":225048,"med":236016,"high":246984}},{"finalityThreshold":2000,"minimumFee":0,"forwardFee":{"low":225048,"med":236016,"high":246984}}]
+## 2026-12-13T03:11:34Z https://iris-api.circle.com/v2/burn/USDC/fees/19/5?forward=true
+[{"finalityThreshold":1000,"minimumFee":0,"forwardFee":{"low":71031,"med":71608,"high":85234}},{"finalityThreshold":2000,"minimumFee":0,"forwardFee":{"low":71031,"med":71608,"high":85234}}]
+## 2026-12-13T03:11:34Z https://iris-api.circle.com/v2/burn/USDC/fees/5/19
+[{"finalityThreshold":1000,"minimumFee":1},{"finalityThreshold":2000,"minimumFee":0}]
+## 2026-12-13T03:11:34Z https://iris-api.circle.com/v2/burn/USDC/fees/19/5
+[{"finalityThreshold":1000,"minimumFee":0},{"finalityThreshold":2000,"minimumFee":0}]

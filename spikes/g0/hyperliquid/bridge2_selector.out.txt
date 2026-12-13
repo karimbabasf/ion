@@ -1,0 +1,14 @@
+signature: batchedDepositWithPermit((address,uint64,uint64,(uint256,uint256,uint8))[])
+selector:  0xb30b5bce (computed locally with cast sig)
+keccak256: 0xb30b5bce908159bc8e607c83ac2e0ea8d99be8a653a15273ecb6296d3df68fe9
+
+## Arbitrum One mainnet Bridge2 0x2Df1c51E09aECF9cacB7bc98cB1742757f163dF7 via https://arb1.arbitrum.io/rpc
+chainId: 42161  code bytes: 19394
+PUSH4 0xb30b5bce found in runtime bytecode: YES
+eip1967 impl slot: 0x0000000000000000000000000000000000000000000000000000000000000000
+
+## Arbitrum Sepolia testnet Bridge2 0x08cfc1B6b2dCF36A1480b99353A354AA8AC56f89 via https://sepolia-rollup.arbitrum.io/rpc
+chainId: 421614  code bytes: 19394
+PUSH4 0xb30b5bce found in runtime bytecode: YES
+eip1967 impl slot: 0x0000000000000000000000000000000000000000000000000000000000000000
+

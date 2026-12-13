@@ -1,0 +1,94 @@
+{
+  "check_1": {
+    "comp_def": "BkV3BHW6iCiSzHYTLL9P4hnDKRwJznjEV2GiPJ2R25rG",
+    "sig": "2uJ6LfzZxCaTwLpz7HXs4AAeqjo9uZdGydsgc1A2mDztsg2bHzJ41bC7FSxnpFFaTivfrMUZuaBstfHERCBWykVN",
+    "cost_lamports": 898525,
+    "tx_fee": 5000,
+    "comp_def_rent": 800825,
+    "comp_def_bytes": 183,
+    "at": "2026-12-13T04:01:29.000Z",
+    "source": "chain history"
+  },
+  "check_8": {
+    "comp_def": "5GKirXqyXFhqNm2Js2qdD7QHrSSwojSjBkf3DdAehPEG",
+    "sig": "4ssTpq5ufShp3WgZEeE2MzeanDj7HScjH7xuVJeccfj6n1vLNfdeLKN5tub46QPN8C2WHpJnbxVrV4q6BVu1b1Yw",
+    "cost_lamports": 934575,
+    "tx_fee": 5000,
+    "comp_def_rent": 836875,
+    "comp_def_bytes": 197,
+    "at": "2026-12-13T04:01:30.000Z",
+    "source": "chain history"
+  },
+  "check_32": {
+    "comp_def": "DMParGw2pg5S1E6NfLrCpAd3rhvtoVPPMXfG7XpKkzYi",
+    "sig": "25mdSsMKNd3E1cs24GupLMuyQDgWjyfpn7a1CBZ59d1akzhkNY7t2r3BZr5d13eWNw7HtWsU3FpT6LBrbUmvyyNH",
+    "cost_lamports": 1060750,
+    "tx_fee": 5000,
+    "comp_def_rent": 963050,
+    "comp_def_bytes": 246,
+    "at": "2026-12-13T04:01:31.000Z",
+    "source": "chain history"
+  },
+  "check_128": {
+    "comp_def": "6DH4Gb49vXeKFEeB1M2D3tEo9qTrDcADuSJDjVyzK3b8",
+    "sig": "5Knw998SL6Uat942dN7eAnnLy3bi9NPd4yjQDqAYGMq1rk27tAL6jmN66qyR962MVxuBRFx8bJbbCTkDwkbpnASi",
+    "cost_lamports": 1560300,
+    "tx_fee": 5000,
+    "comp_def_rent": 1462600,
+    "comp_def_bytes": 440,
+    "at": "2026-12-13T04:01:32.000Z",
+    "source": "chain history"
+  },
+  "check_512": {
+    "comp_def": "E6MoUJocmNUqkb1PfBLNwpsxi2P32W1ncpEHrnE6DPHf",
+    "error": "Simulation failed. ",
+    "logs": [
+      "Program log: Error: memory allocation failed, out of memory",
+      "Program Arcj82pX7HxYKLR92qvgZUAd7vGS1k4hQvAFcPATFdEQ consumed 36122 of 173276 compute units",
+      "Program Arcj82pX7HxYKLR92qvgZUAd7vGS1k4hQvAFcPATFdEQ failed: SBF program panicked",
+      "Program EFuet5qSmYeuJbxhxmC4eeurGwRVeT3wMR1QkSCaat1j consumed 62846 of 200000 compute units",
+      "Program EFuet5qSmYeuJbxhxmC4eeurGwRVeT3wMR1QkSCaat1j failed: Program failed to complete"
+    ],
+    "at": "2026-12-13T04:07:40.667Z"
+  },
+  "probe_out_96": {
+    "comp_def": "ESCurcmsa3ofjTAMPPNLx48qXFRBXEZkrcpu85xDWY9N",
+    "sig": "cAcymubehKSuDiXMStyAnqp5m21jpi3HkmWtHysfk3AdSV2p7BAZWmVThMVMBMquyS7hsJDF7fLcxCKK97cMGg2",
+    "cost_lamports": 1145725,
+    "comp_def_rent": 1048025,
+    "comp_def_bytes": 279,
+    "at": "2026-12-13T04:07:42.172Z"
+  },
+  "probe_out_128": {
+    "comp_def": "ExpGEuqQNfoJjSNG46yCJWVNEZWUnjm1149wJorz9RJT",
+    "sig": "hG6y5H7QvdZdZ8qmxxDy6ESAKegKe8p4gGKjXDp6QgTaWLLjQjKQ9W9PL45pktF7WMSKjpVjaU8hVrn9HcUwdky",
+    "cost_lamports": 1230700,
+    "comp_def_rent": 1133000,
+    "comp_def_bytes": 312,
+    "at": "2026-12-13T04:07:43.710Z"
+  },
+  "seal_1": {
+    "comp_def": "ExXL4Xp8MuVqUEfoYND1LyTLGjMzp55FMe8v6MoJ9WzE",
+    "sig": "3dMj8NjGk53EYEErZqGEaS37AoaAjf6qqVmviBUK7hY9HVRZfj5pfoJAQwMzjEKd7VfnCkbCUa4wcvzSnsLSVA9a",
+    "cost_lamports": 906250,
+    "comp_def_rent": 808550,
+    "comp_def_bytes": 186,
+    "at": "2026-12-13T04:19:12.465Z"
+  },
+  "seal_8": {
+    "comp_def": "BSKWmNtu9oEhqEg7KEwNPVhR6eC1viu54Rgzw51TT2xP",
+    "sig": "57JwhKTQ9mxVJSAnm6sP34oRqQNvyyAe4HGT8MX1fxtqMQfFn5aHU6NMgH6gPZhFhbofLnLPwi3qDMiA2eAxLt5j",
+    "cost_lamports": 978350,
+    "comp_def_rent": 880650,
+    "comp_def_bytes": 214,
+    "at": "2026-12-13T04:19:13.852Z"
+  },
+  "seal_16": {
+    "comp_def": "7amQbmTxAAWCsBSnSkWjwPAd8FQRmmM1so8XoqKmvFoC",
+    "sig": "5fr5LqswV2o6EFAKmPLTTd9NFFfMmi5K7AaRzDuTFp83mi6d3b7E62M51jNd8qKVD9GLRcTWBxgDq8crzHu1NZQ7",
+    "cost_lamports": 1063325,
+    "comp_def_rent": 965625,
+    "comp_def_bytes": 247,
+    "at": "2026-12-13T04:19:15.185Z"
+  }
+}

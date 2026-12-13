@@ -1,0 +1,507 @@
+{
+  "read_at": "2026-12-13T04:01:13.523Z",
+  "devnet": {
+    "cluster": {
+      "tdInfo": {
+        "ip": [
+          212,
+          132,
+          98,
+          32
+        ],
+        "peerId": [
+          216,
+          115,
+          43,
+          52,
+          5,
+          82,
+          49,
+          240,
+          141,
+          242,
+          222,
+          43,
+          171,
+          132,
+          87,
+          85,
+          241,
+          31,
+          154,
+          235,
+          52,
+          58,
+          155,
+          32,
+          63,
+          10,
+          50,
+          53,
+          154,
+          74,
+          164,
+          34
+        ],
+        "location": 0
+      },
+      "authority": "CkgyeACNCpPMzDt2b8n41jTit63VehY1ghPXNU9Lnz8L",
+      "clusterSize": 2,
+      "activation": {
+        "activationEpoch": {
+          "0": "00"
+        },
+        "deactivationEpoch": {
+          "0": "ffffffffffffffff"
+        }
+      },
+      "maxCapacity": "00",
+      "cuPrice": "01",
+      "cuPriceProposals": [
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01"
+      ],
+      "lastUpdatedEpoch": {
+        "0": "0297"
+      },
+      "nodes": [
+        {
+          "offset": 45548129,
+          "padding": [
+            99,
+            77,
+            203,
+            22,
+            5,
+            0,
+            0,
+            0
+          ],
+          "vote": 0
+        },
+        {
+          "offset": 743829,
+          "padding": [
+            251,
+            170,
+            236,
+            6,
+            0,
+            0,
+            0,
+            0
+          ],
+          "vote": 0
+        }
+      ],
+      "pendingNodes": [],
+      "blsPublicKey": {
+        "set": {
+          "0": {
+            "0": [
+              22,
+              58,
+              174,
+              151,
+              113,
+              29,
+              228,
+              106,
+              188,
+              225,
+              91,
+              180,
+              52,
+              220,
+              58,
+              56,
+              236,
+              120,
+              66,
+              147,
+              59,
+              149,
+              202,
+              223,
+              64,
+              62,
+              240,
+              74,
+              31,
+              135,
+              52,
+              51,
+              4,
+              72,
+              98,
+              162,
+              199,
+              64,
+              163,
+              109,
+              207,
+              67,
+              54,
+              204,
+              161,
+              166,
+              16,
+              10,
+              221,
+              46,
+              158,
+              9,
+              44,
+              153,
+              135,
+              113,
+              51,
+              20,
+              14,
+              112,
+              24,
+              41,
+              210,
+              140
+            ]
+          }
+        }
+      },
+      "bump": 255,
+      "currentEpochTotalRewards": "575a57",
+      "rewardsEpoch": {
+        "0": "0150"
+      },
+      "leaderSelector": {
+        "stakingEpoch": {
+          "0": "0150"
+        },
+        "info": [
+          {
+            "stake": "2328",
+            "count": "0c3d",
+            "lastCounterPlusOne": "094940",
+            "choice": {
+              "offset": "00",
+              "slotIdx": 0
+            }
+          },
+          {
+            "stake": "0fa0",
+            "count": "0571",
+            "lastCounterPlusOne": "09493f",
+            "choice": {
+              "offset": "00",
+              "slotIdx": 0
+            }
+          }
+        ]
+      }
+    }
+  },
+  "mainnet": {
+    "cluster": {
+      "tdInfo": {
+        "ip": [
+          85,
+          215,
+          215,
+          210
+        ],
+        "peerId": [
+          91,
+          73,
+          249,
+          20,
+          67,
+          116,
+          177,
+          139,
+          67,
+          65,
+          201,
+          73,
+          14,
+          219,
+          9,
+          199,
+          40,
+          207,
+          173,
+          196,
+          123,
+          42,
+          96,
+          26,
+          207,
+          213,
+          59,
+          177,
+          240,
+          221,
+          49,
+          193
+        ],
+        "location": 0
+      },
+      "authority": "8botAR4kBEDV5mbgXAgekkHNNtWSiaiMvsUzCCg6MqFE",
+      "clusterSize": 3,
+      "activation": {
+        "activationEpoch": {
+          "0": "00"
+        },
+        "deactivationEpoch": {
+          "0": "ffffffffffffffff"
+        }
+      },
+      "maxCapacity": "00",
+      "cuPrice": "01",
+      "cuPriceProposals": [
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01",
+        "01"
+      ],
+      "lastUpdatedEpoch": {
+        "0": "0248"
+      },
+      "nodes": [
+        {
+          "offset": 13371337,
+          "padding": [
+            64,
+            220,
+            216,
+            48,
+            0,
+            0,
+            0,
+            0
+          ],
+          "vote": 0
+        },
+        {
+          "offset": 1337,
+          "padding": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "vote": 0
+        },
+        {
+          "offset": 783,
+          "padding": [
+            236,
+            239,
+            75,
+            5,
+            0,
+            0,
+            0,
+            0
+          ],
+          "vote": 0
+        }
+      ],
+      "pendingNodes": [],
+      "blsPublicKey": {
+        "set": {
+          "0": {
+            "0": [
+              41,
+              118,
+              145,
+              202,
+              82,
+              253,
+              254,
+              67,
+              186,
+              201,
+              36,
+              124,
+              159,
+              151,
+              66,
+              206,
+              180,
+              203,
+              246,
+              247,
+              221,
+              22,
+              132,
+              41,
+              189,
+              159,
+              49,
+              37,
+              58,
+              237,
+              231,
+              13,
+              22,
+              245,
+              12,
+              143,
+              248,
+              119,
+              156,
+              114,
+              154,
+              65,
+              40,
+              46,
+              73,
+              9,
+              5,
+              184,
+              186,
+              81,
+              189,
+              243,
+              127,
+              45,
+              217,
+              245,
+              86,
+              165,
+              165,
+              34,
+              75,
+              66,
+              195,
+              168
+            ]
+          }
+        }
+      },
+      "bump": 253,
+      "currentEpochTotalRewards": "00",
+      "rewardsEpoch": {
+        "0": "01ff"
+      },
+      "leaderSelector": {
+        "stakingEpoch": {
+          "0": "028f"
+        },
+        "info": [
+          {
+            "stake": "15cac1073310",
+            "count": "01",
+            "lastCounterPlusOne": "0225e9",
+            "choice": {
+              "offset": "00",
+              "slotIdx": 0
+            }
+          },
+          {
+            "stake": "2aba3198ca7a",
+            "count": "01",
+            "lastCounterPlusOne": "0225f2",
+            "choice": {
+              "offset": "00",
+              "slotIdx": 0
+            }
+          },
+          {
+            "stake": "4abe31a8d0ed",
+            "count": "01",
+            "lastCounterPlusOne": "0225e8",
+            "choice": {
+              "offset": "00",
+              "slotIdx": 0
+            }
+          }
+        ]
+      }
+    }
+  },
+  "comp_defs": {
+    "check_1": {
+      "error": "Account does not exist or has no data BkV3BHW6iCiSzHYTLL9P4hnDKRwJznjEV2GiPJ2R25rG"
+    },
+    "check_8": {
+      "error": "Account does not exist or has no data 5GKirXqyXFhqNm2Js2qdD7QHrSSwojSjBkf3DdAehPEG"
+    },
+    "check_32": {
+      "error": "Account does not exist or has no data DMParGw2pg5S1E6NfLrCpAd3rhvtoVPPMXfG7XpKkzYi"
+    },
+    "check_128": {
+      "error": "Account does not exist or has no data 6DH4Gb49vXeKFEeB1M2D3tEo9qTrDcADuSJDjVyzK3b8"
+    },
+    "check_512": {
+      "error": "Account does not exist or has no data E6MoUJocmNUqkb1PfBLNwpsxi2P32W1ncpEHrnE6DPHf"
+    },
+    "probe_out_96": {
+      "error": "Account does not exist or has no data ESCurcmsa3ofjTAMPPNLx48qXFRBXEZkrcpu85xDWY9N"
+    },
+    "probe_out_128": {
+      "error": "Account does not exist or has no data ExpGEuqQNfoJjSNG46yCJWVNEZWUnjm1149wJorz9RJT"
+    }
+  }
+}
