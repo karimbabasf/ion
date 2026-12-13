@@ -20,8 +20,7 @@ const anchor = anchorPkg;
 export const BN = anchor.BN;
 type BNType = InstanceType<typeof anchor.BN>;
 
-// ION_IDL=ion-fixture.json targets the fixture deployment (8qeUMZ...); the default is production.
-export const IDL = JSON.parse(fs.readFileSync(new URL(`./idl/${process.env.ION_IDL ?? "ion.json"}`, import.meta.url), "utf8"));
+export const IDL = JSON.parse(fs.readFileSync(new URL("./idl/ion.json", import.meta.url), "utf8"));
 export const PROGRAM_ID = new PublicKey(IDL.address);
 export const CLUSTER_OFFSET = 456;
 export const PYTH_RECEIVER = new PublicKey("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");

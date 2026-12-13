@@ -3,8 +3,8 @@
 Status: decided 2026-12-13 (gate owner). This file is the contract between `program/`, `watcher/`, `relayer/` and the test client. Change it in the same PR as any code that departs from it.
 
 Deployments (Solana devnet, Arcium cluster 456, addresses in `program/deploy.json`):
-- Production: program `BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU`, MXE x25519 `d22d581b2b17fa2108f0a24b158610e79b0e29e2a13db9bda3c4e060d9d3587e`. Secret empty until the production enclave's first boot.
-- Fixture only: program `8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU`, MXE x25519 `a58bb6de5f19e3bc3d2394db6ec09360269eb528be5840c228a721033ba6631f`. Its Secret and one stop are sealed to a published TEST key; never point a production watcher at it.
+- Production: program `BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU`, MXE x25519 `d22d581b2b17fa2108f0a24b158610e79b0e29e2a13db9bda3c4e060d9d3587e`. Secret empty until the production enclave's first boot. Upgraded in place with the PR #11 review fixes (binary sha256 in `program/deploy.json`).
+- The smoke fixture deployment (`8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU`, MXE `a58bb6de...631f`) is closed; its Stop, Secret and Config bytes and the TEST key live in the watcher's tests (`watcher/tests/fixtures/devnet-fixture.json`). `relayer/scripts/smoke.ts` refuses to run unless `ION_ALLOW_SMOKE` names the program id, because it registers a TEST key and stores a test seed.
 
 ## Trust model (G2)
 

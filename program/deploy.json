@@ -67,45 +67,17 @@
     }
   },
   "updated_at": "2026-12-13T07:38:08.341Z",
-  "fixture": {
-    "note": "Public TEST material for the watcher agent; the real watcher registers its own key (set_watcher) and the Secret must be reset before real use.",
-    "created_by_run": "2026-12-13T07:21:01.082Z",
-    "test_x25519_priv_hex": "5afe49a0f905a974ccad3100ddacbb330c28ba484613b8357153c3ce7cfe1924",
-    "test_x25519_pub_hex": "a3ded91bfda91b69ebb2de12daf53bc30fc9a0a8e66eeabfe2cfe11eb6b2c736",
-    "watcher_epoch": 2,
-    "stop_pda": "FCjkpQDSeK3bVt6bNtnPJkEnsKCaTybnLf1ZKJPwLyd5",
-    "stop_id": "ba4752f40366507ca57a20f9f7480a4b",
-    "sealed_index": 0,
-    "expected_stop": {
-      "key_id": "8712799918562807707",
-      "coin": 0,
-      "is_buy": false,
-      "above": false,
-      "reduce_only": true,
-      "trigger": "2423145630911",
-      "size": "100000"
-    },
-    "expected_seed_hex": "95a478cb11450900cf28d817a8570748ba404bcac67615222a06f3ed300a3b7a",
-    "secret_pda": "52zNye9J29udBurF2trbRaFreppvcgB2fQMHNVuTwSnj",
-    "deployment": "FIXTURE ONLY: its Secret holds a published test seed. Never point a production watcher at it.",
-    "program_id": "8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU",
-    "mxe_x25519": "a58bb6de5f19e3bc3d2394db6ec09360269eb528be5840c228a721033ba6631f",
-    "mxe_account": "2UUbHGsu5wvcgMTi7t4xvRX3Z6dofztJA9VyAkFmnTCq",
-    "pdas": {
-      "config": "Fm7ohEXHgWH7JUmAcnLPtVyacBGjRYHSMpSHBUmcbdSA",
-      "secret": "52zNye9J29udBurF2trbRaFreppvcgB2fQMHNVuTwSnj",
-      "window": "Bjv9xSNyaKGguvz2QVEegzVAjPrtWntZno8MMjkpG3fv"
-    },
-    "comp_defs": {
-      "add_stop": "4numixviueJuHT9Fq1B3dirMDMqxek6JWVmj4djT3D7c",
-      "seal_to_watcher": "AxYTx5g4CLpzpt3eZeFQYgfvBV19Pt94BCJBJuVjTX5z",
-      "reseal_all": "7S9G1EAdxUTka7DKEho6KE6xjsEZUvjFhi4gQzRhFQ7r",
-      "check": "F4wCiU69CJiy69sSXt23pnNUJwVEWCmsGx2vNhQStZBY",
-      "cancel_stop": "25ezSyPCL99sUgXYZQFZXWbE3JHAmGQZRT5u6mUwx3GS",
-      "store_secret": "Gmi9WcexE1kUBRHV7Uge9xEDUSVcAqQMf2ZdTm953zxP",
-      "seal_secret": "AumrYAw9dKapf3LnvYgZcDsRiZLgVTmrY2ummytcAasV"
-    },
-    "idl": "relayer/src/idl/ion-fixture.json"
+  "deployment": "PRODUCTION: Secret empty until the production enclave first boots (store_secret).",
+  "program_binary_sha256": "cf7598c614627f4474ff3e9e98865e31d659de8dd224344cb6b2c4311375c7d9",
+  "program_binary_bytes": 725712,
+  "last_upgrade": {
+    "tx": "5i1DqdKcVXg2yF69TJhLjDAXaZEzTzzgMww9vSbmqcBVUFsrgMkF7zYiv6V58HKZVnVHfL45fGCqM8RmmAePTe9q",
+    "slot": 532561892,
+    "why": "PR #11 review fixes (WindowBeforeStop, ClientNonce, sealed_nonce priming)"
   },
-  "deployment": "PRODUCTION: Secret empty until the production enclave first boots (store_secret)."
+  "roles": {
+    "admin": "7RVSC9qtV6JY1WjcJMdcaHV7M2vyp8cg6xWt6ARYzMME",
+    "operator": "7RVSC9qtV6JY1WjcJMdcaHV7M2vyp8cg6xWt6ARYzMME",
+    "upgrade_authority": "5mx3rhWx6hm5dgCFcKiykAt3ErtvkpKkJkDUCGNPJWNL"
+  }
 }

@@ -118,3 +118,12 @@ Steps for whoever deploys the production program (same code, new id):
 - Docs only: I1 (operator malleability plus check probing; the real fix is the MAC deferred to the admin/relayer split; the old "cannot learn stops through check" line was wrong), M3 (sentinel limit), M5 (upgrade authority row, reseal callback 560 B).
 - Not fixed, documented: check/cancel callbacks are not bound to a stop instance (closed and re-created address within about 4 s; malicious operator only).
 - New binary 725,712 bytes (sha cf7598c6...), declare_id BR8j. The fixture 8qeUMZ keeps the pre-review binary (decrypt paths unchanged). Upgrade of BR8j in place needs about 1.88 SOL in hand; asked the lead for 743,000,000 lamports. Fallback: close BR8j, deploy a new id.
+
+## Self-funded upgrade (2026-12-13, instruction from coordinator a09a71846a41b68c8)
+
+- Checked first: the watcher's `watcher/tests/fixtures/devnet-fixture.json` holds the fixture Stop (391 B), Secret (173 B) and Config (426 B) bytes with correct discriminators; no account layout changed between the deployed and reviewed binaries (only the `STOP_CREATED_AT` constant was added).
+- Closed the fixture program 8qeUMZ: 1.861140475 SOL back to ion-g2. Its accounts stay readable on chain; no instruction can touch them any more.
+- `solana program extend` refuses less than 10,240 bytes, so ProgramData grew by 10,240 (the binary needed 3,112).
+- Upgrade: buffer `8u1FZpP1...` hash-checked, `solana program upgrade` tx `5i1DqdKcVXg2yF69TJhLjDAXaZEzTzzgMww9vSbmqcBVUFsrgMkF7zYiv6V58HKZVnVHfL45fGCqM8RmmAePTe9q`, slot 532,561,892; the deployed bytes hash to cf7598c6... (full sha in deploy.json).
+- sanity.ts cannot run any more: the relayer's set_roles (07:40Z) made its host key admin and operator, and roles stay as they are. Instead `scripts/sim-upgrade.ts` simulates add_stop as that operator with signature checks off: a nonce below 2^64 reaches QueueComputation (152,400 CU), and 2^64 fails with ClientNonce (6023). Result in `program/results/sanity.jsonl`.
+- smoke.ts now refuses to run unless `ION_ALLOW_SMOKE` names the program id (it registers a TEST key and stores a test seed). The fixture IDL and the ION_IDL switch are gone.

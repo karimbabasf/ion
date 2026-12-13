@@ -35,6 +35,12 @@ import {
 } from "../src/ion.ts";
 
 const WALLET = `${os.homedir()}/.config/solana/ion-g2.json`;
+// smoke registers a TEST watcher key and stores a test seed in the write-once-per-reset Secret:
+// never on a deployment a production watcher uses. Opt in per program id.
+if (process.env.ION_ALLOW_SMOKE !== PROGRAM_ID.toBase58()) {
+  console.error(`refusing: smoke.ts writes test keys and a test seed; set ION_ALLOW_SMOKE=${PROGRAM_ID.toBase58()} only for a throwaway deployment`);
+  process.exit(2);
+}
 const payer = loadKeypair(WALLET);
 const ion = new Ion(keychain("ion-solana-devnet-rpc"), payer);
 const pythKey = keychain("ion-pyth-api-key");
