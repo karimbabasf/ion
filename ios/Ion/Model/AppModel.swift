@@ -148,26 +148,39 @@ final class AppModel {
         inFlight.insert("approve")
         defer { inFlight.remove("approve") }
         do {
-            if fastKey == nil || FastKeyStore.isApproved {
-                fastKey = try FastKeyStore.createFresh()
-                fastAddress = fastKey?.address
-                agentApproved = false
+            // The pending (never approved) key is reused; an approved key is only replaced by a
+            // new one held in memory until the venue accepts it.
+            let candidate: SecpKey
+            let rotating: Bool
+            if !FastKeyStore.isApproved, let current = fastKey {
+                (candidate, rotating) = (current, false)
+            } else if !FastKeyStore.isApproved, FastKeyStore.address != nil {
+                (candidate, rotating) = (try await FastKeyStore.unlock(reason: "Unlock trading"), false)
+            } else {
+                (candidate, rotating) = (try SecpKey.generate(), true)
             }
-            guard let agent = fastKey?.address else { return "No trading key." }
+            let agent = candidate.address
             let nonce = nextNonce()
             let signature = try await VaultKeyStore.withVaultKey(reason: "Approve this phone's trading key") { vault in
                 try HLSigner.signApproveAgent(agentAddress: agent, agentName: Self.agentName, nonce: nonce, vaultKey: vault)
             }
             let action = HLActions.approveAgent(agentAddress: agent, agentName: Self.agentName, nonce: nonce)
             let outcome = try await send(HLActions.exchangePayload(action: action, nonce: nonce, signature: signature))
-            switch outcome {
-            case .rejected(let message):
+            if case .rejected(let message) = outcome {
                 return message.hasPrefix("Must deposit") ? "Fund this wallet with testnet USDC first, then approve." : message
-            default:
-                agentApproved = true
-                FastKeyStore.isApproved = true
-                return nil
             }
+            if rotating {
+                do { try FastKeyStore.store(candidate) } catch {
+                    // The venue now trusts a key this phone failed to keep: approving again fixes it.
+                    return "Approved, but the new key could not be saved. Approve again."
+                }
+            }
+            fastKey = candidate
+            fastAddress = agent
+            tradingUnlocked = true
+            agentApproved = true
+            FastKeyStore.isApproved = true
+            return nil
         } catch DeviceAuthError.cancelled {
             return nil
         } catch {
@@ -266,11 +279,12 @@ final class AppModel {
         }
     }
 
-    /// WebSocket first; HTTPS only when the socket is down, which is safe because nothing was sent.
+    /// WebSocket first; HTTPS only when the socket is down or the frame failed to go out, both of
+    /// which mean nothing reached the venue, so the fallback cannot double an order.
     private func send(_ payload: MsgValue) async throws -> ExchangeOutcome {
         do {
             return try await socket.post(payload)
-        } catch HLClientError.notConnected {
+        } catch HLClientError.notConnected, HLClientError.sendFailed {
             return try await HLHTTP.exchange(payload)
         }
     }

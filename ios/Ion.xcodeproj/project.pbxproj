@@ -28,6 +28,7 @@
 		9F14508A5391E1606831B651 /* SecpKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16B3160B94DBF335259E8170 /* SecpKey.swift */; };
 		A54A7F0DD4CDA9444B1B611D /* CryptoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC76552D9B9CE8E913EF101F /* CryptoTests.swift */; };
 		B469DB0EB86EA1FFEABEF7E6 /* HLWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = D491B1379A49A285A7156485 /* HLWire.swift */; };
+		B524DB5AC8C79B2F5AEC024D /* WalletTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE1B4FB37BC6667C28425156 /* WalletTests.swift */; };
 		B561E9DFCE7C9A3954AB8B9C /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 748D41D1E54898AFDAA05897 /* Keychain.swift */; };
 		BBF52B02D1E83A1A0F21ABEF /* MsgValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A8B8FF10E1F7514EC4B47BE /* MsgValue.swift */; };
 		BE22DF9F5C8560313B376E04 /* GeistMono-Variable.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5AF0CCAFC511901E0133E0E2 /* GeistMono-Variable.ttf */; };
@@ -98,6 +99,7 @@
 		DAF7D1D5FC8C0017196B5563 /* OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL.txt; sourceTree = "<group>"; };
 		E104D28E205EB87C2BB38414 /* VaultKeyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultKeyStore.swift; sourceTree = "<group>"; };
 		E299D0E49E8CBDFDA0E5982E /* HLNetwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HLNetwork.swift; sourceTree = "<group>"; };
+		EE1B4FB37BC6667C28425156 /* WalletTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletTests.swift; sourceTree = "<group>"; };
 		F053EB9C611AB1C493F64F8C /* DeviceAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceAuth.swift; sourceTree = "<group>"; };
 		FEE97F577BEA407D9570D678 /* LeverageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeverageView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -225,6 +227,7 @@
 				CC76552D9B9CE8E913EF101F /* CryptoTests.swift */,
 				0A4A79ABA17AF23F12ECD530 /* HLSignerTests.swift */,
 				0668E63E3782DC3A6C335687 /* HLWireTests.swift */,
+				EE1B4FB37BC6667C28425156 /* WalletTests.swift */,
 			);
 			path = IonTests;
 			sourceTree = "<group>";
@@ -399,6 +402,7 @@
 				A54A7F0DD4CDA9444B1B611D /* CryptoTests.swift in Sources */,
 				054B4B14DE4120267B8BA8AF /* HLSignerTests.swift in Sources */,
 				4AC11B7E28894C235BEECCFB /* HLWireTests.swift in Sources */,
+				B524DB5AC8C79B2F5AEC024D /* WalletTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

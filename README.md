@@ -22,4 +22,17 @@ Status: G0 (devnet spike). Testnet and devnet only.
 
 ## How to run
 
-Nothing runnable yet. Each gate adds its own run and test commands here.
+iPhone app (G1), Hyperliquid testnet only. Needs Xcode 26+ and xcodegen.
+
+```sh
+cd ios && xcodegen generate && open Ion.xcodeproj   # run the Ion scheme on an iPhone or simulator
+```
+
+## How to test
+
+```sh
+cd ios && xcodebuild test -project Ion.xcodeproj -scheme Ion -destination 'platform=iOS Simulator,name=<iPhone>'
+ios/scripts/bench.sh <simulator-udid> <out-dir>     # 20 orders through the real buttons on testnet, prints p50/p95
+```
+
+Signing tests pin every signature to the Hyperliquid Python SDK's vectors. Decisions and testnet facts: `ios/NOTES.md`.

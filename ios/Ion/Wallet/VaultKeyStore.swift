@@ -7,12 +7,14 @@ enum VaultError: Error, LocalizedError {
     case secureEnclaveUnavailable
     case missing
     case corrupt
+    case alreadyExists
 
     var errorDescription: String? {
         switch self {
         case .secureEnclaveUnavailable: "This phone has no Secure Enclave, so Ion cannot hold a key on it."
         case .missing: "No vault key on this phone."
         case .corrupt: "The vault key on this phone could not be read."
+        case .alreadyExists: "This phone already holds a vault key."
         }
     }
 }
@@ -50,6 +52,8 @@ enum VaultKeyStore {
 
     /// Generates the vault key on this phone and stores it wrapped. Returns its address.
     static func create() throws -> String {
+        // Never overwrite: a second create would silently destroy the key that owns the account.
+        guard address == nil, (try? Keychain.get(wrappedAccount)) == nil else { throw VaultError.alreadyExists }
         let vault = try SecpKey.generate()
         let recipient = try makeEnclaveKey()
         let blob = try wrap(vault.rawRepresentation, to: recipient, address: vault.address)

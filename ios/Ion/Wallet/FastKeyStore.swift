@@ -32,16 +32,27 @@ enum FastKeyStore {
     @discardableResult
     static func createFresh() throws -> SecpKey {
         let key = try SecpKey.generate()
+        try store(key)
+        return key
+    }
+
+    /// Replaces the stored fast key. Rotation calls this only after the venue accepted the new
+    /// key's approval, so a cancelled or failed approval never costs the key that works today.
+    static func store(_ key: SecpKey) throws {
         try Keychain.set(key.rawRepresentation, account: keyAccount, accessControl: try accessControl())
         try Keychain.set(Data(key.address.utf8), account: addressAccount)
         UserDefaults.standard.removeObject(forKey: approvedKey)
-        return key
     }
 
     /// Reads the key once for this session. Face ID or passcode on a device.
     @concurrent
     static func unlock(reason: String) async throws -> SecpKey {
-        let context = try await DeviceAuth.owner(reason: reason)
+        try read(context: try await DeviceAuth.owner(reason: reason))
+    }
+
+    /// The read behind `unlock`. On a device the item's access control refuses it without the
+    /// evaluated context; tests call it directly because a passcode sheet cannot be answered there.
+    static func read(context: LAContext?) throws -> SecpKey {
         guard let raw = try Keychain.get(keyAccount, context: context) else { throw VaultError.missing }
         let key = try SecpKey(rawRepresentation: raw)
         guard key.address == address else { throw VaultError.corrupt }

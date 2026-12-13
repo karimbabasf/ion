@@ -3,6 +3,8 @@ import OSLog
 
 enum HLClientError: Error, LocalizedError {
     case notConnected
+    /// The frame never went out (the socket was already closed). Nothing reached the venue.
+    case sendFailed
     /// No answer in time. The action may still have reached the venue.
     case noAnswer
     /// The socket dropped with the action in flight. It may still have reached the venue.
@@ -11,7 +13,7 @@ enum HLClientError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notConnected: "Not connected to Hyperliquid."
+        case .notConnected, .sendFailed: "Not connected to Hyperliquid."
         case .noAnswer: "No answer from Hyperliquid in 5 seconds. Check Positions before you retry."
         case .connectionLost: "The connection dropped mid-order. Check Positions before you retry."
         case .http(let code): "Hyperliquid answered HTTP \(code)."
@@ -21,7 +23,7 @@ enum HLClientError: Error, LocalizedError {
     var isAmbiguous: Bool {
         switch self {
         case .noAnswer, .connectionLost: true
-        case .notConnected, .http: false
+        case .notConnected, .sendFailed, .http: false
         }
     }
 }
@@ -152,7 +154,7 @@ actor HLSocket {
             // The completion-handler send puts the frame on the wire without another actor hop.
             task.send(.string(text)) { [weak self] error in
                 guard error != nil else { return }
-                Task { await self?.finish(id, .failure(HLClientError.connectionLost)) }
+                Task { await self?.finish(id, .failure(HLClientError.sendFailed)) }
             }
             timeouts[id] = Task { [weak self] in
                 try? await Task.sleep(for: timeout)
