@@ -122,6 +122,7 @@ async fn session(core: &Arc<Mutex<Core>>, times: &MarkTimes, refresh: &mpsc::Sen
         s
     };
     let h = hello(&core.lock().unwrap());
+    let mut hello_state = h["secret_state"].clone();
     wr.write_all(send(h).as_bytes()).await.map_err(|e| e.to_string())?;
     log!("control: connected, hello sent");
     let mut hb = tokio::time::interval(HEARTBEAT_EVERY);
@@ -130,6 +131,13 @@ async fn session(core: &Arc<Mutex<Core>>, times: &MarkTimes, refresh: &mpsc::Sen
     loop {
         tokio::select! {
             _ = hb.tick() => {
+                // A new hello whenever the Secret state moved since the last one, so the relayer
+                // always holds the current store_secret offer (or knows there is none).
+                let h = hello(&core.lock().unwrap());
+                if h["secret_state"] != hello_state {
+                    hello_state = h["secret_state"].clone();
+                    wr.write_all(send(h).as_bytes()).await.map_err(|e| e.to_string())?;
+                }
                 *seq += 1;
                 let m = heartbeat(&core.lock().unwrap(), *seq, &times.lock().unwrap());
                 wr.write_all(send(m).as_bytes()).await.map_err(|e| e.to_string())?;

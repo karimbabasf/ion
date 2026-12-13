@@ -1,0 +1,5 @@
+# vsock-proxy allowlist for the Ion watcher enclave: the only places the enclave can reach.
+allowlist:
+- {address: api.hyperliquid-testnet.xyz, port: 443}
+- {address: api.devnet.solana.com, port: 443}
+- {address: 127.0.0.1, port: 7000}
