@@ -5,7 +5,7 @@ use arcium_anchor::prelude::*;
 use arcium_client::idl::arcium::types::{CallbackAccount, CircuitSource, OffChainCircuitSource};
 use arcium_macros::circuit_hash;
 
-declare_id!("8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU");
+declare_id!("BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU");
 
 const COMP_DEF_OFFSET_ADD_STOP: u32 = comp_def_offset("add_stop");
 const COMP_DEF_OFFSET_SEAL_TO_WATCHER: u32 = comp_def_offset("seal_to_watcher");

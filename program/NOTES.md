@@ -103,3 +103,10 @@ Steps for whoever deploys the production program (same code, new id):
 3. Buffer deploy with the 4.4.2 CLI (`write-buffer`, hash-check the dump, `program deploy --buffer ... --max-len <size>`), then `arcium deploy --skip-deploy --cluster-offset 456 --recovery-set-size 4 --program-keypair ... --program-name ion -u <helius>`.
 4. relayer: keep the fixture IDL as a separate file, point `src/idl/ion.json` at the new IDL, run `node scripts/setup.ts` (initialize + comp defs + MXE key). Never run smoke.ts steps 4 (secret) on production; Secret stays empty for the enclave's first boot.
 5. deploy.json: top level = production; move the current values under `fixture` with its own program_id and mxe_x25519 (`8qeUMZUU...`, `a58bb6de...`). Send the new program id and MXE key to g2-watcher.
+
+## Production deployment (2026-12-13 ~08:00Z, after the lead topped ion-g2 up to 2.565 SOL)
+
+- Program `BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU` (same code, new `declare_id!`; circuits not rebuilt, hashes unchanged), buffer `5HKumC3e...` hash-checked (3efb1595...), deploy tx `3yZPNiWa...`. MXE txs `4KsxrWep...`, `Rf949wuJ...`; MXE x25519 `d22d581b...587e`. setup.ts: initialize + 7 comp defs, 9,675,650 lamports.
+- `scripts/sanity.ts` (no watcher key, no Secret): add_stop then check with the empty window (nothing fired), retire, 2 claims. Secret empty, watcher_epoch 0. Results in `program/results/sanity.jsonl`.
+- deploy.json: top level = production; `fixture` carries the 8qeUMZ deployment (program_id, mxe_x25519, pdas, comp_defs, `relayer/src/idl/ion-fixture.json`). Relayer scripts target production by default; `ION_IDL=ion-fixture.json` targets the fixture.
+- The fixture keypair moved to `program/target/deploy/ion-fixture-keypair.json` (gitignored).

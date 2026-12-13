@@ -1,5 +1,5 @@
 {
-  "address": "8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU",
+  "address": "BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU",
   "metadata": {
     "name": "ion",
     "version": "0.1.0",
@@ -1312,7 +1312,7 @@
         },
         {
           "name": "program",
-          "address": "8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU"
+          "address": "BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU"
         },
         {
           "name": "program_data"

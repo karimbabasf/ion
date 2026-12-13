@@ -6,10 +6,10 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-ion = "8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU"
+ion = "BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU"
 
 [programs.devnet]
-ion = "8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU"
+ion = "BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU"
 
 [provider]
 cluster = "devnet"

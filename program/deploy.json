@@ -1,13 +1,13 @@
 {
   "network": "solana-devnet",
-  "program_id": "8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU",
-  "mxe_x25519": "a58bb6de5f19e3bc3d2394db6ec09360269eb528be5840c228a721033ba6631f",
+  "program_id": "BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU",
+  "mxe_x25519": "d22d581b2b17fa2108f0a24b158610e79b0e29e2a13db9bda3c4e060d9d3587e",
   "cluster_offset": 456,
-  "mxe_account": "2UUbHGsu5wvcgMTi7t4xvRX3Z6dofztJA9VyAkFmnTCq",
+  "mxe_account": "4hFWWx11JGpo3EB2sLuZ65BmRg6eaaoj7ZWGUVnsoX29",
   "pdas": {
-    "config": "Fm7ohEXHgWH7JUmAcnLPtVyacBGjRYHSMpSHBUmcbdSA",
-    "secret": "52zNye9J29udBurF2trbRaFreppvcgB2fQMHNVuTwSnj",
-    "window": "Bjv9xSNyaKGguvz2QVEegzVAjPrtWntZno8MMjkpG3fv"
+    "config": "TQimkgykA2z8Z2VvZnQ5Z28KTzDna48bdwcb1ybcP4m",
+    "secret": "7jv2RYxtowb6wJ21ZtRrDirt3Z6U7Ghe3rTDr7foaKLZ",
+    "window": "GJK7WgivCMdGdv4Z5fppcBQdRuc1Dk4afFAfWwwyyuoX"
   },
   "coins": [
     {
@@ -36,13 +36,13 @@
     }
   ],
   "comp_defs": {
-    "add_stop": "4numixviueJuHT9Fq1B3dirMDMqxek6JWVmj4djT3D7c",
-    "seal_to_watcher": "AxYTx5g4CLpzpt3eZeFQYgfvBV19Pt94BCJBJuVjTX5z",
-    "reseal_all": "7S9G1EAdxUTka7DKEho6KE6xjsEZUvjFhi4gQzRhFQ7r",
-    "check": "F4wCiU69CJiy69sSXt23pnNUJwVEWCmsGx2vNhQStZBY",
-    "cancel_stop": "25ezSyPCL99sUgXYZQFZXWbE3JHAmGQZRT5u6mUwx3GS",
-    "store_secret": "Gmi9WcexE1kUBRHV7Uge9xEDUSVcAqQMf2ZdTm953zxP",
-    "seal_secret": "AumrYAw9dKapf3LnvYgZcDsRiZLgVTmrY2ummytcAasV"
+    "add_stop": "3c9DUKZEsipM8K5rgBnHmpG8sxTvaNEfHkpjf8aX3fxo",
+    "seal_to_watcher": "DD55ksbMy5qi8T8FGSr3Myd15konm3gPD3McCuhnrp9M",
+    "reseal_all": "Gc4sv73tD4xeZQ32jLkCDJ1cJBDTPH7xpgRpqeL8gUFZ",
+    "check": "Atv4wvSaZAbNtKBXjEXPokS7cK7VUzc6SUnk9GfAoGgF",
+    "cancel_stop": "3sd4hXw2e5Gzi7dmFkN7j4z6E6mJSWghKz5PEPUsaHM4",
+    "store_secret": "5QAbRrhjUQqg3Xpdwd8E6psBJrGpPkqdyBpwHaW3kXD2",
+    "seal_secret": "5skweuApHgnFRWjtudkbb1GLX7TxpqV7rbNdbivivLuB"
   },
   "circuits_url": "https://github.com/karimbabasf/ion-circuits/releases/download/g2",
   "idl": "relayer/src/idl/ion.json",
@@ -66,7 +66,7 @@
       "fired": 2
     }
   },
-  "updated_at": "2026-12-13T07:22:30.785Z",
+  "updated_at": "2026-12-13T07:38:08.341Z",
   "fixture": {
     "note": "Public TEST material for the watcher agent; the real watcher registers its own key (set_watcher) and the Secret must be reset before real use.",
     "created_by_run": "2026-12-13T07:21:01.082Z",
@@ -86,6 +86,26 @@
       "size": "100000"
     },
     "expected_seed_hex": "95a478cb11450900cf28d817a8570748ba404bcac67615222a06f3ed300a3b7a",
-    "secret_pda": "52zNye9J29udBurF2trbRaFreppvcgB2fQMHNVuTwSnj"
-  }
+    "secret_pda": "52zNye9J29udBurF2trbRaFreppvcgB2fQMHNVuTwSnj",
+    "deployment": "FIXTURE ONLY: its Secret holds a published test seed. Never point a production watcher at it.",
+    "program_id": "8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU",
+    "mxe_x25519": "a58bb6de5f19e3bc3d2394db6ec09360269eb528be5840c228a721033ba6631f",
+    "mxe_account": "2UUbHGsu5wvcgMTi7t4xvRX3Z6dofztJA9VyAkFmnTCq",
+    "pdas": {
+      "config": "Fm7ohEXHgWH7JUmAcnLPtVyacBGjRYHSMpSHBUmcbdSA",
+      "secret": "52zNye9J29udBurF2trbRaFreppvcgB2fQMHNVuTwSnj",
+      "window": "Bjv9xSNyaKGguvz2QVEegzVAjPrtWntZno8MMjkpG3fv"
+    },
+    "comp_defs": {
+      "add_stop": "4numixviueJuHT9Fq1B3dirMDMqxek6JWVmj4djT3D7c",
+      "seal_to_watcher": "AxYTx5g4CLpzpt3eZeFQYgfvBV19Pt94BCJBJuVjTX5z",
+      "reseal_all": "7S9G1EAdxUTka7DKEho6KE6xjsEZUvjFhi4gQzRhFQ7r",
+      "check": "F4wCiU69CJiy69sSXt23pnNUJwVEWCmsGx2vNhQStZBY",
+      "cancel_stop": "25ezSyPCL99sUgXYZQFZXWbE3JHAmGQZRT5u6mUwx3GS",
+      "store_secret": "Gmi9WcexE1kUBRHV7Uge9xEDUSVcAqQMf2ZdTm953zxP",
+      "seal_secret": "AumrYAw9dKapf3LnvYgZcDsRiZLgVTmrY2ummytcAasV"
+    },
+    "idl": "relayer/src/idl/ion-fixture.json"
+  },
+  "deployment": "PRODUCTION: Secret empty until the production enclave first boots (store_secret)."
 }
