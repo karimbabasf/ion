@@ -21,7 +21,7 @@ const cfg = await chain.ion.config();
 const feeds = cfg.coins.slice(0, cfg.nCoins).map((c: any, index: number) => ({ index, feed: hex(c.pythFeed) }));
 
 const backstop = new Backstop(feeds, pythKey, async (windows, reason) => {
-  const fired = await chain.backstopCheck(windows, reason, watcher.firedIds);
+  const fired = await chain.backstopCheck(windows, reason, watcher.firedIds, () => backstop.windows.commit(windows));
   if (fired.length) emit("backstop_fired", { ids: fired, reason });
 });
 const watcher = new Watcher(chain, backstop);

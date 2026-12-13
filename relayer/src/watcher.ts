@@ -77,7 +77,9 @@ export class Watcher {
     if (this.#offsets.length > 24) this.#offsets.shift();
     const ours = m.x25519 === this.attestedKey;
     emit("hb", { seq: m.seq, x25519: m.x25519, attested: ours, stops: m.ids ?? null, n_stops: m.stops, secret_state: m.secret_state, clock_offset_ms: this.clockOffsetMs });
-    if (ours) this.#backstop.heartbeat();
+    // Healthy means armed: the attested key with its seed in hand (secret_state "ready"). An
+    // enclave that lost its seed cannot fire, so its heartbeats leave the backstop to take over.
+    if (ours) { if (m.secret_state === "ready") this.#backstop.heartbeat(); }
     else this.#maybeOnboard(m.x25519);
   }
 

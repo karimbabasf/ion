@@ -55,19 +55,50 @@ export class PriceWindows {
 
   /**
    * Take the windows for a check and start empty ones. Coins with no update since their last check
-   * are left out (the program gives them the no-fire sentinel).
+   * are left out (the program gives them the no-fire sentinel). Call `commit` once `post_window`
+   * lands, or `restore` if the check failed before that.
    */
-  take(now: number): Array<{ index: number; feed: string; high: PythUpdate; low: PythUpdate }> {
+  take(now: number): TakenWindow[] {
     const out = [];
     for (const c of this.coins) {
       if (!c.high || !c.low || !c.last) continue;
       out.push({ index: c.index, feed: c.feed, high: c.high, low: c.low });
       c.lastCheckPx = c.last.priceE8;
-      c.postedPublish = Math.max(c.high.publishTime, c.low.publishTime);
       c.lastCheckAt = now;
       c.high = undefined;
       c.low = undefined;
     }
     return out;
   }
+
+  /** The program now holds these updates: later windows must be strictly newer. */
+  commit(taken: TakenWindow[]): void {
+    for (const t of taken) {
+      const c = this.byFeed(t.feed);
+      if (!c) continue;
+      c.postedPublish = Math.max(c.postedPublish, t.high.publishTime, t.low.publishTime);
+      // Rebuild the open window from what is still newer than the program's window.
+      const keep = [c.high, c.low, c.last].filter((u): u is PythUpdate => !!u && u.publishTime > c.postedPublish);
+      c.high = keep.reduce<PythUpdate | undefined>((a, u) => (!a || u.priceE8 > a.priceE8 ? u : a), undefined);
+      c.low = keep.reduce<PythUpdate | undefined>((a, u) => (!a || u.priceE8 < a.priceE8 ? u : a), undefined);
+    }
+  }
+
+  /**
+   * A check failed before `post_window`: fold its extremes back in so a crossing inside it is not
+   * lost. Updates the program already holds (committed) are skipped.
+   */
+  restore(taken: TakenWindow[]): void {
+    for (const t of taken) {
+      const c = this.byFeed(t.feed);
+      if (!c) continue;
+      for (const u of [t.high, t.low]) {
+        if (u.publishTime <= c.postedPublish) continue;
+        if (!c.high || u.priceE8 > c.high.priceE8) c.high = u;
+        if (!c.low || u.priceE8 < c.low.priceE8) c.low = u;
+      }
+    }
+  }
 }
+
+export interface TakenWindow { index: number; feed: string; high: PythUpdate; low: PythUpdate }

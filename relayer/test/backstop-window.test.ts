@@ -47,9 +47,32 @@ test("timer is due 60 s after the last check, only for coins with a window", () 
 test("an update with the same publish time as the last window is not reused", () => {
   const w = new PriceWindows([{ index: 0, feed: F }]);
   w.update(u(100n, 7));
-  w.take(0);
+  w.commit(w.take(0));
   w.update(u(101n, 7));
   assert.deepEqual(w.take(1), []);
   w.update(u(102n, 8));
   assert.equal(w.take(2)[0].low.publishTime, 8);
+});
+
+test("a check that failed before post_window gives its extremes back", () => {
+  const w = new PriceWindows([{ index: 0, feed: F }]);
+  w.update(u(100n, 1)); w.update(u(90n, 2));
+  const taken = w.take(0);
+  w.update(u(95n, 3));
+  w.restore(taken);
+  const [c] = w.take(1);
+  assert.equal(c.low.publishTime, 2, "the crossing low survives the failed check");
+  assert.equal(c.high.publishTime, 1);
+});
+
+test("restore skips windows the program already holds; commit drops same-second leftovers", () => {
+  const w = new PriceWindows([{ index: 0, feed: F }]);
+  w.update(u(100n, 1)); w.update(u(90n, 2));
+  const taken = w.take(0);
+  w.update(u(91n, 2)); w.update(u(92n, 3));
+  w.commit(taken);
+  w.restore(taken);
+  const [c] = w.take(1);
+  assert.equal(c.low.publishTime, 3, "publish time 2 is in the program's window: not reused");
+  assert.equal(c.high.publishTime, 3, "one remaining update serves as both high and low");
 });

@@ -78,6 +78,8 @@ export class Chain {
         .then((late) => {
           record("late_callback", { circuit, ...label, sig: late.callback_sig, queue_to_callback_ms: late.queue_to_callback_ms, ok: !late.callback_err });
           if (late.rent_held > 0) this.#claims.push(q.offset);
+          // Its program events (a StopStored the caller gave up on) still reach clients.
+          for (const e of late.events.map(pascal).map(plainEvent)) { emit("chain", e); this.onEvent?.(e); }
         })
         .catch((e) => record("late_callback_error", { circuit, err: errText(e) }));
     }
@@ -194,7 +196,7 @@ export class Chain {
    * `post_window`, then `check` over every live stop in batches of 8, then closes the Pyth
    * accounts. Returns the fired ids.
    */
-  async backstopCheck(windows: Windows, reason: string, skip: ReadonlySet<string> = new Set()): Promise<string[]> {
+  async backstopCheck(windows: Windows, reason: string, skip: ReadonlySet<string> = new Set(), onPosted: () => void = () => {}): Promise<string[]> {
     const t0 = Date.now();
     // The program rejects a batch (WindowBeforeStop) unless every posted update is at or after
     // each stop's created_at: a stop is checked only against prices from its own lifetime.
@@ -219,6 +221,7 @@ export class Chain {
           { pubkey: h.account, isSigner: false, isWritable: false },
           { pubkey: l.account, isSigner: false, isWritable: false },
         ])));
+      onPosted();
       const tWindow = Date.now();
       for (let i = 0; i < live.length; i += CHECK_BATCH) {
         const batch = live.slice(i, i + CHECK_BATCH);

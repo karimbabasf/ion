@@ -63,8 +63,11 @@ test("new enclave: attest, register, store and seal the seed, reseal every live 
   assert.equal(verified.length, 1, "the heartbeat before the hello waits without attesting or sending anything");
   assert.match(verified[0], /^[0-9a-f]{64}$/);
   const beats = backstop.beats;
-  e.send({ type: "hb", seq: 1, ts: Date.now(), x25519: K1, stops: 1, ids: ["aa"], secret_state: "stored" });
+  e.send({ type: "hb", seq: 1, ts: Date.now(), x25519: K1, stops: 1, ids: ["aa"], secret_state: "awaiting_seal" });
+  e.send({ type: "hb", seq: 2, ts: Date.now(), x25519: K1, stops: 1, ids: ["aa"], secret_state: "ready" });
   await until(() => backstop.beats === beats + 1);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(backstop.beats, beats + 1, "a heartbeat without a ready seed does not count as healthy");
   e.send({ type: "fired", id: "aa", recv_ms: 1, sent_ms: 2, ack_ms: 3, recv_to_ack_us: 2000, ok: true, oid: 9 });
   e.send({ type: "fired", id: "aa", recv_ms: 1, sent_ms: 2, ack_ms: 3, recv_to_ack_us: 2000, ok: true, oid: 9 });
   e.send({ type: "fired", id: "bb", recv_ms: 1, sent_ms: 2, ack_ms: 3, recv_to_ack_us: 2000, ok: false, err_kind: "rejected" });

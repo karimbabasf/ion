@@ -9,6 +9,7 @@ import { PriceWindows } from "./window.ts";
 export const HEARTBEAT_MISSING_MS = 12_000;
 
 export type Windows = ReturnType<PriceWindows["take"]>;
+/** Runs one check; must call `windows.commit(w)` as soon as `post_window` lands. */
 export type CheckRunner = (windows: Windows, reason: string) => Promise<void>;
 
 export class Backstop {
@@ -87,10 +88,13 @@ export class Backstop {
 
   async #runOnce(reason: string): Promise<void> {
     this.#running = true;
+    let w: Windows = [];
     try {
-      const w = this.windows.take(Date.now());
+      w = this.windows.take(Date.now());
       if (w.length) await this.#run(w, reason);
     } catch (e) {
+      // No-op for coins whose window already reached the program (committed by the runner).
+      this.windows.restore(w);
       record("check_error", { reason, err: errText(e) });
     } finally {
       this.#running = false;
