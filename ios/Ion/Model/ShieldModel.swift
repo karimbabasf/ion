@@ -373,12 +373,7 @@ final class ShieldModel {
     private func credit(micros: UInt64, key: SecpKey) async throws {
         let s = try loadSecrets()
         let enc = try ArciumCipher.encrypt([UInt128(s.slotId)!], to: Self.mxe)
-        var message = Data("ion-shield close_credit v1".utf8)
-        message.append(try Base58.decode(IonConfig.Shield.pool))
-        message.append(Borsh.u64(micros))
-        message.append(enc.publicKey)
-        message.append(Borsh.u128(enc.nonce))
-        message.append(enc.ciphertexts[0])
+        let message = Self.returnMessage(pool: try Base58.decode(IonConfig.Shield.pool), micros: micros, encrypted: enc)
         let sig = try key.sign(digest: Keccak256.hash(message))
         let body: [String: Any] = [
             "amount": String(micros), "pubkey": enc.publicKey.hexString, "nonce": String(enc.nonce), "ct": enc.ciphertexts[0].hexString,
@@ -394,6 +389,17 @@ final class ShieldModel {
                 try await Task.sleep(for: .seconds(2))
             }
         }
+    }
+
+    /// The bytes the funded address signs to claim a return (shield/relayer `returnMessage`).
+    static func returnMessage(pool: Data, micros: UInt64, encrypted: ArciumCiphertext) -> Data {
+        var message = Data("ion-shield close_credit v1".utf8)
+        message.append(pool)
+        message.append(Borsh.u64(micros))
+        message.append(encrypted.publicKey)
+        message.append(Borsh.u128(encrypted.nonce))
+        message.append(encrypted.ciphertexts[0])
+        return message
     }
 
     private func update(_ id: String, _ change: (inout PrivatePosition) -> Void) {

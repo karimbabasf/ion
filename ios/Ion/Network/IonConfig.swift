@@ -46,7 +46,7 @@ enum IonConfig {
 
     enum Solana {
         static let computeBudgetProgram = "ComputeBudget111111111111111111111111111111"
-        static let tokenProgram = "TokenkegQfeZyiNwAJbNbGftFg5aRKa4LqjWHy1NzdVGu"
+        static let tokenProgram = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         static let associatedTokenProgram = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
     }
 }
