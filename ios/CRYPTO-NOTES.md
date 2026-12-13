@@ -1,6 +1,6 @@
 # Ion iOS: G4 crypto notes (Rescue, Nitro attestation, trade key)
 
-To fold into NOTES.md. Code: `Ion/Crypto/{Field25519,Shake256,Rescue,ArciumCipher,CBOR,NitroAttestation,TradeKey}.swift`. Tests: `IonTests/{RescueTests,AttestationTests}.swift`. Vectors: `IonTests/Vectors/` (copies of `watcher/vectors/rescue_ts.json`, `watcher/verify/fixtures/{attestation,trade-key-vector}.json`, `watcher/pcrs.json`, plus `stop_ts.json` from `scripts/vectors/gen-stop.mjs`). When the watcher image or its fixtures change, recopy them and update `WatcherPCRs.production`; a test compares it to `pcrs.json`.
+To fold into NOTES.md. Code: `Ion/Crypto/{Field25519,Shake256,Rescue,ArciumCipher,CBOR,NitroAttestation,TradeKey,Base58,SolanaPDA}.swift`. Tests: `IonTests/{RescueTests,AttestationTests,SolanaTests}.swift`. Vectors: `IonTests/Vectors/` (copies of `watcher/vectors/rescue_ts.json`, `watcher/verify/fixtures/{attestation,trade-key-vector}.json`, `watcher/pcrs.json`, plus `stop_ts.json` from `scripts/vectors/gen-stop.mjs` and `solana_ts.json` from `scripts/vectors/gen-solana.mjs`). When the watcher image or its fixtures change, recopy them and update `WatcherPCRs.production`; a test compares it to `pcrs.json`.
 
 ## Decisions
 
@@ -22,6 +22,9 @@ To fold into NOTES.md. Code: `Ion/Crypto/{Field25519,Shake256,Rescue,ArciumCiphe
 | `AttestationError` also carries `badAddress` for `TradeKeyRequest.check` | One error type for the whole "is this answer trustworthy" step; the spec left trade-key errors open. `build` throws `ArciumCipherError` (`lowOrderPoint`, `badLength` for a nonce not 12 bytes or a challenge not 16). |
 | `verify(... root:rootSHA256:)` and `verifyChain` are internal | Only so tests can pin another root and move the clock; the public entry point always uses the AWS root. |
 | Wrong-root test uses a throwaway self-signed P-384 cert (openssl, embedded in the test) | Forging a document under another root would need a new signature; the test covers both `cabundle[0]` mismatch and a corrupted pin, and `verifyChain` with that root as anchor. |
+| `SolanaPDA.isOnCurve` = y (sign bit cleared) below p, then (y^2 - 1) / (d y^2 + 1) is zero or a square (Euler criterion), and x = 0 must not carry the sign bit | That is exactly when noble's `fromHex` (zip215 off, which web3.js 1.99 uses) succeeds; checking squareness skips the square root. Vectors cover 24 random keys (14 on the curve), real keys, and the y = 1, p - 1, p, p + 1, 2^255 - 1 edges with and without the sign bit. |
+| `SolanaPDA.find` mirrors web3.js: seeds over 32 bytes throw, bumps 255 down to 1 (never 0), no 16-seed limit | The 16-seed cap is the runtime's, not web3.js's; the phone only rederives addresses it already expects, so matching web3.js is the useful contract. ATA vectors come from `getAssociatedTokenAddressSync` with spl-token's `TOKEN_PROGRAM_ID` and `ASSOCIATED_TOKEN_PROGRAM_ID`. |
+| `gen-solana.mjs` loads the CommonJS builds from `shield/relayer/node_modules` | The web3.js ESM build has a directory import (jayson) that Node's ESM loader refuses. |
 
 ## Measurements
 
