@@ -50,7 +50,7 @@ Backup: the vault key is encrypted with a passkey and stored in iCloud, and the 
 4. `seal_to_watcher` re-encrypts the stop once to the watcher's attested X25519 key.
 5. The watcher decrypts it in enclave memory and compares it against every Hyperliquid mark price update.
 6. When the price crosses, the watcher signs the order with its trade key and sends it to Hyperliquid. Target: under 1 s from the cross to the order.
-7. Backstop: the Arcium `check` runs on every 0.1% move per coin (or every 60 s, whichever comes first), with the high and low since the last check, and fires anything the watcher missed.
+7. Backstop: the watcher sends a heartbeat every 5 s. Only when heartbeats stop does the relayer start the Arcium `check`, on every 0.1% move per coin or every 60 s (whichever comes first), with the high and low since the last check. Normal days run zero checks and cost nothing. Every check is followed by `claim_computation_rent`: each computation locks 1,588,775 lamports of rent that only comes back through that claim.
 
 Watcher restarts lose all memory by design. The new enclave proves itself with a fresh attestation, and `reseal_all` re-seals every live stop to its new key from the Arcium master copy.
 
@@ -112,7 +112,7 @@ Compliance: deposit screening against sanctioned addresses, and viewing keys so 
 | Weak point | Answer |
 |---|---|
 | The watcher's privacy rests on AWS Nitro hardware (TDX attestation was broken with physical access in 2025) | Reproducible builds, attestation checked on the phone, Arcium stays the master copy |
-| Watcher down, stops not watched | The Arcium backstop fires them within one check; a public, further-out disaster stop covers the rest |
+| Watcher down, stops not watched | Missed heartbeats switch on the Arcium backstop (3.4 to 3.8 s per check, measured in G0); a public, further-out disaster stop covers the rest |
 | Pyth push feeds are 30 s stale on devnet | The backstop posts a Pyth pull update in the same flow |
 | Arcium 0.16 toolchain builds programs that devnet rejects since SIMD-0500 (SBPF v3 only) | Patched build (see spikes/g0/NOTES.md); mainnet will need the same until Arcium ships a fix |
 | Pyth price differs from the Hyperliquid mark price | The watcher uses the mark price; only the backstop uses Pyth |
