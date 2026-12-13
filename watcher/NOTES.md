@@ -142,6 +142,6 @@ Decisions and why:
 ### Gate owner design call on the two open items (2026-12-13)
 
 - No lease. A lease (relayer acks hb, watcher fires only within 8 s of an ack) turns "relayer down" into "nothing fires", and stop availability beats double-fire risk. Consequence kept: a control-only outage of 12 s or more can turn the backstop on while the watcher still fires.
-- Double fire across an enclave restart before `retire_stop` lands: accepted for G2, because every hidden order the client creates is reduce-only, so a repeat on a flat position is rejected. Caveat (watcher agent): a stop smaller than the position can reduce it once more; reduce-only never flips or grows it.
+- Double fire across an enclave restart before `retire_stop` lands: accepted for G2, because every hidden order the client creates is reduce-only, so a repeat on a flat position is rejected. Caveat: a repeat fire of a stop smaller than the position reduces it once more (reduce-only never flips or grows it).
 - Entry orders (`reduce_only` false) stay off until fire dedup exists: a write-ahead `firing{id}` the relayer records and excludes from reseal, or a deterministic cloid proven to dedupe on Hyperliquid.
 - No image change for either: the running image stays PCR0 a3c7ebc0 (pcrs.json). The swap to it happened at 09:16:11 UTC, before the gate owner's "ask before touching the enclave" and the relayer's go reached this agent; the relayer had already re-pinned and was rejecting the old enclave, and 0 stops were live.
