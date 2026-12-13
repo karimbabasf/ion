@@ -44,11 +44,18 @@ pub const STATE_CANCELLED: u8 = 3;
 
 pub const FUNDING_APPROVED: u8 = 1;
 pub const FUNDING_RELEASED: u8 = 2;
+/// Paid back to a Solana account by its destination through `reclaim_funding`.
+pub const FUNDING_RECLAIMED: u8 = 3;
+/// Windows after a batch's own window during which only a release can spend its fundings; after
+/// that, the destination of a funding nobody released can reclaim it (300 s windows: 50 minutes).
+pub const RECLAIM_WINDOWS: u64 = 10;
 
 /// Native secp256k1 signature-verify program (Ethereum-style addresses).
 pub const SECP256K1_PROGRAM_ID: Pubkey = pubkey!("KeccakSecp256k11111111111111111111111111111");
 /// Prefix of the message a funded Hyperliquid address signs to attribute its return.
 pub const RETURN_DOMAIN: &[u8] = b"ion-shield close_credit v1";
+/// Prefix of the message a funded address signs to take back a funding nobody released.
+pub const RECLAIM_DOMAIN: &[u8] = b"ion-shield reclaim_funding v1";
 
 #[arcium_program]
 pub mod ion_shield {
@@ -214,13 +221,14 @@ pub mod ion_shield {
         )
     }
 
-    /// Credits USDC that came back from a closed position to an encrypted owner. Stand-in route:
-    /// the pool authority attests the return on Hyperliquid and the amount moves mirror -> vault.
-    /// CCTP route: the USDC already sits in the vault, unattributed, and this attributes it.
-    /// Two parties must agree: the authority signs (it vouches the amount arrived) and the funded
-    /// address `destination` signs the exact credit with its Hyperliquid key in a secp256k1
-    /// instruction right before this one, so the authority cannot pick who gets the return.
-    /// The receipt PDA (seeded by the ciphertext nonce) stops a signed credit from being replayed.
+    /// Credits USDC that came back from funded address `destination` (D) to an encrypted owner.
+    /// The USDC must already sit in D's return account, a token account owned by D's `Funded` PDA:
+    /// CCTP mints returns there (production), `attest_return` moves them there (stand-in). D signs
+    /// the exact credit (pool, amount, encrypted owner) with its Hyperliquid key in a secp256k1
+    /// instruction right before this one, and exactly `amount` moves from D's return account into
+    /// the vault. Anyone may submit it: no party can credit USDC that did not reach D's account,
+    /// credit another address's return, or pick the owner D signed. The receipt PDA (seeded by the
+    /// ciphertext nonce) stops a signed credit from being used twice.
     pub fn close_credit(
         ctx: Context<CloseCredit>,
         computation_offset: u64,
@@ -232,21 +240,24 @@ pub mod ion_shield {
     ) -> Result<()> {
         require!(amount >= MIN_CREDIT, ShieldError::TooSmall);
         let message = return_message(&ctx.accounts.shield_pool.key(), amount, &pubkey, nonce, &slot_ct);
-        check_return_signature(&ctx.accounts.instructions_sysvar, &destination, &message)?;
+        check_eth_signature(&ctx.accounts.instructions_sysvar, &destination, &message)?;
+        require!(ctx.accounts.return_token.amount >= amount, ShieldError::NothingToCredit);
         reserve_inbox(&ctx.accounts.inbox)?;
-        let pool = &ctx.accounts.shield_pool;
-        if pool.route == ROUTE_STANDIN {
-            pool_transfer(
-                &ctx.accounts.token_program,
-                &ctx.accounts.mirror,
-                &ctx.accounts.vault,
-                pool,
-                amount,
-            )?;
-        } else {
-            let unattributed = ctx.accounts.vault.amount.saturating_sub(pool.backed);
-            require!(unattributed >= amount, ShieldError::NothingToCredit);
-        }
+        let pool_key = ctx.accounts.shield_pool.key();
+        let bump = [ctx.accounts.funded.bump];
+        let seeds: &[&[u8]] = &[b"funded", pool_key.as_ref(), destination.as_ref(), &bump];
+        token::transfer(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.key(),
+                token::Transfer {
+                    from: ctx.accounts.return_token.to_account_info(),
+                    to: ctx.accounts.vault.to_account_info(),
+                    authority: ctx.accounts.funded.to_account_info(),
+                },
+                &[seeds],
+            ),
+            amount,
+        )?;
         let pool = &mut ctx.accounts.shield_pool;
         pool.backed = pool.backed.checked_add(amount).ok_or(ShieldError::Overflow)?;
         pool.returns = pool.returns.checked_add(amount).ok_or(ShieldError::Overflow)?;
@@ -254,9 +265,11 @@ pub mod ion_shield {
         let op = &mut ctx.accounts.op;
         op.kind = OP_CLOSE;
         op.pool = pool.key();
-        op.payer = ctx.accounts.authority.key();
+        op.payer = ctx.accounts.payer.key();
         op.amount = amount;
-        op.refund_to = ctx.accounts.mirror.key();
+        // A failed or cancelled credit goes back to D's return account, where D can credit it again.
+        op.refund_to = ctx.accounts.return_token.key();
+        op.destination = destination;
         op.created_at = Clock::get()?.slot;
         op.bump = ctx.bumps.op;
 
@@ -271,7 +284,7 @@ pub mod ion_shield {
             writable(ctx.accounts.inbox.key()),
             writable(ctx.accounts.shield_pool.key()),
             writable(ctx.accounts.vault.key()),
-            writable(ctx.accounts.mirror.key()),
+            writable(ctx.accounts.return_token.key()),
             readonly(ctx.accounts.token_program.key()),
         ];
         queue_computation(
@@ -287,6 +300,21 @@ pub mod ion_shield {
             0,
             0,
         )?;
+        Ok(())
+    }
+
+    /// TESTNET STAND-IN, must not ship: the pool authority vouches that funded address
+    /// `destination` sent `amount` back to the pool treasury on Hyperliquid, and moves that much
+    /// from the mirror into the address's return account, where `close_credit` (signed by the
+    /// address) can credit it. The authority still decides stand-in amounts (custodial, like the
+    /// treasury key); on the CCTP route returns are minted into the return account and this
+    /// instruction is refused.
+    pub fn attest_return(ctx: Context<AttestReturn>, destination: [u8; 20], amount: u64) -> Result<()> {
+        require!(ctx.accounts.shield_pool.route == ROUTE_STANDIN, ShieldError::WrongRoute);
+        require!(amount >= MIN_CREDIT, ShieldError::TooSmall);
+        let a = &ctx.accounts;
+        pool_transfer(&a.token_program, &a.mirror, &a.return_token, &a.shield_pool, amount)?;
+        emit!(ReturnEvent { destination, amount });
         Ok(())
     }
 
@@ -561,9 +589,10 @@ pub mod ion_shield {
     /// the vault to the mirror account. The relayer then pays the destination on Hyperliquid
     /// from the pool treasury key it holds (a custody shortcut: nothing on chain forces that
     /// payment). Production uses `release_cctp`.
-    pub fn release_standin(mut ctx: Context<ReleaseStandin>, index: u16) -> Result<()> {
+    pub fn release_standin(mut ctx: Context<ReleaseStandin>, index: u16, destination: [u8; 20]) -> Result<()> {
         require!(ctx.accounts.shield_pool.route == ROUTE_STANDIN, ShieldError::WrongRoute);
-        let size = take_funding(&ctx.accounts.shield_pool, &mut ctx.accounts.batch, index)?;
+        let size = take_funding(&ctx.accounts.shield_pool, &mut ctx.accounts.batch, index, &destination)?;
+        mark_funded(&mut ctx.accounts.funded, ctx.bumps.funded, size)?;
         let a = &mut ctx.accounts;
         pool_transfer(&a.token_program, &a.vault, &a.mirror, &a.shield_pool, size)?;
         book_release(&mut a.shield_pool, size)?;
@@ -578,19 +607,21 @@ pub mod ion_shield {
     }
 
     /// Production route: burns one approved funding from the vault through CCTP V2
-    /// `deposit_for_burn_with_hook` to the HyperCore forwarder. The destination comes from the
-    /// batch account, so the authority that submits this cannot redirect the funds.
+    /// `deposit_for_burn_with_hook` to the HyperCore forwarder. Anyone may submit it once the
+    /// batch window has closed: the destination must equal the batch entry, and the CPI target,
+    /// forwarder and hook are fixed, so the submitter cannot redirect the funds.
     pub fn release_cctp<'info>(
         mut ctx: Context<'info, ReleaseCctp<'info>>,
         index: u16,
         max_fee: u64,
+        destination: [u8; 20],
     ) -> Result<()> {
         require!(ctx.accounts.shield_pool.route == ROUTE_CCTP, ShieldError::WrongRoute);
-        let size = take_funding(&ctx.accounts.shield_pool, &mut ctx.accounts.batch, index)?;
+        let size = take_funding(&ctx.accounts.shield_pool, &mut ctx.accounts.batch, index, &destination)?;
+        mark_funded(&mut ctx.accounts.funded, ctx.bumps.funded, size)?;
         // Circle charges the actual fee, at most max_fee. 1% covers the Fast fee (1 bp) and the
         // forwarder's gas (about 0.25 USDC) on the 100 size with room to spare.
         require!(max_fee > 0 && max_fee <= size / 100, ShieldError::BadConfig);
-        let destination = ctx.accounts.batch.entries[index as usize].destination;
         cctp::burn_to_hypercore(&ctx, size, max_fee, destination)?;
         book_release(&mut ctx.accounts.shield_pool, size)?;
         emit!(ReleaseEvent {
@@ -599,6 +630,37 @@ pub mod ion_shield {
             size,
             destination,
             route: ROUTE_CCTP,
+        });
+        Ok(())
+    }
+
+    /// Rescue for an approved funding nobody released (a relayer that stalls, a burn Circle
+    /// refuses). RECLAIM_WINDOWS windows after its batch window ended, the funded address D may
+    /// send the funding's size to any token account of the pool's mint by signing (secp256k1, in
+    /// the instruction right before this one) the pool, batch, index and recipient. Anyone may
+    /// submit it. The payout is public like a withdrawal; D and its slot are already public from
+    /// the request.
+    pub fn reclaim_funding(mut ctx: Context<ReclaimFunding>, index: u16) -> Result<()> {
+        let pool = &ctx.accounts.shield_pool;
+        let batch = &mut ctx.accounts.batch;
+        require!(reclaim_open(batch.batch_id, current_batch(pool)?), ShieldError::ReclaimTooEarly);
+        require!(index < batch.count, ShieldError::BadIndex);
+        let f = batch.entries[index as usize];
+        require!(f.state == FUNDING_APPROVED, ShieldError::AlreadyReleased);
+        let message = reclaim_message(&pool.key(), batch.batch_id, index, &ctx.accounts.recipient.key());
+        check_eth_signature(&ctx.accounts.instructions_sysvar, &f.destination, &message)?;
+        batch.entries[index as usize].state = FUNDING_RECLAIMED;
+        let a = &mut ctx.accounts;
+        pool_transfer(&a.token_program, &a.vault, &a.recipient, &a.shield_pool, f.size)?;
+        let pool = &mut a.shield_pool;
+        pool.backed = pool.backed.checked_sub(f.size).ok_or(ShieldError::Overflow)?;
+        pool.withdrawn = pool.withdrawn.checked_add(f.size).ok_or(ShieldError::Overflow)?;
+        emit!(ReclaimEvent {
+            batch_id: a.batch.batch_id,
+            index,
+            size: f.size,
+            destination: f.destination,
+            recipient: a.recipient.key(),
         });
         Ok(())
     }
@@ -639,13 +701,13 @@ pub mod ion_shield {
 
     /// Returns a batch's rent to the payer of its first request once the batch is spent: its
     /// window has ended (so no request can join it again), nothing is pending and every approved
-    /// funding has been released. Anyone may call it.
+    /// funding has been released or reclaimed. Anyone may call it.
     pub fn close_batch(ctx: Context<CloseBatch>) -> Result<()> {
         let b = &ctx.accounts.batch;
         require!(current_batch(&ctx.accounts.shield_pool)? > b.batch_id, ShieldError::BatchOpen);
         require!(b.pending == 0, ShieldError::BatchOpen);
         require!(
-            b.entries[..b.count as usize].iter().all(|f| f.state == FUNDING_RELEASED),
+            b.entries[..b.count as usize].iter().all(|f| funding_spent(f.state)),
             ShieldError::BatchUnreleased
         );
         Ok(())
@@ -717,10 +779,34 @@ pub fn return_message(pool: &Pubkey, amount: u64, pubkey: &[u8; 32], nonce: u128
     m
 }
 
+/// The bytes a funded address signs to take back an unreleased funding: domain, pool, batch id,
+/// entry index and the token account that receives it.
+pub fn reclaim_message(pool: &Pubkey, batch_id: u64, index: u16, recipient: &Pubkey) -> Vec<u8> {
+    let mut m = Vec::with_capacity(RECLAIM_DOMAIN.len() + 74);
+    m.extend_from_slice(RECLAIM_DOMAIN);
+    m.extend_from_slice(pool.as_ref());
+    m.extend_from_slice(&batch_id.to_le_bytes());
+    m.extend_from_slice(&index.to_le_bytes());
+    m.extend_from_slice(recipient.as_ref());
+    m
+}
+
+/// A funding left in batch `batch_id` may be reclaimed once RECLAIM_WINDOWS full windows have
+/// passed after the batch's own window.
+pub fn reclaim_open(batch_id: u64, now_batch: u64) -> bool {
+    now_batch > batch_id.saturating_add(RECLAIM_WINDOWS)
+}
+
+/// A batch entry that can no longer leave the pool again.
+pub fn funding_spent(state: u8) -> bool {
+    state == FUNDING_RELEASED || state == FUNDING_RECLAIMED
+}
+
 /// Requires the instruction right before this one to be a secp256k1 verify of exactly one
-/// signature by `destination` over `message`, with the signature, address and message all inside
-/// that instruction. The runtime has already verified the signature if this transaction runs.
-fn check_return_signature(ixs: &AccountInfo, destination: &[u8; 20], message: &[u8]) -> Result<()> {
+/// signature by `signer` (an Ethereum address) over `message`, with the signature, address and
+/// message all inside that instruction. The runtime has already verified the signature if this
+/// transaction runs.
+fn check_eth_signature(ixs: &AccountInfo, signer: &[u8; 20], message: &[u8]) -> Result<()> {
     use ::arcium_anchor::solana_instructions_sysvar::{load_current_index_checked, load_instruction_at_checked};
     let current = load_current_index_checked(ixs)? as usize;
     require!(current > 0, ShieldError::BadReturnSignature);
@@ -737,7 +823,7 @@ fn check_return_signature(ixs: &AccountInfo, destination: &[u8; 20], message: &[
         [d[3], d[6], d[11]].iter().all(|&i| i as usize == index),
         ShieldError::BadReturnSignature
     );
-    require!(d.get(eth_off..eth_off + 20) == Some(&destination[..]), ShieldError::BadReturnSignature);
+    require!(d.get(eth_off..eth_off + 20) == Some(&signer[..]), ShieldError::BadReturnSignature);
     require!(d.get(msg_off..msg_off + msg_len) == Some(message), ShieldError::BadReturnSignature);
     Ok(())
 }
@@ -838,8 +924,9 @@ fn finish_credit<'info>(
     Ok(())
 }
 
-/// Undoes a credit whose computation failed or was cancelled: the deposit goes back to the
-/// depositor, a stand-in return goes back to the mirror, a CCTP return becomes unattributed.
+/// Undoes a credit whose computation failed or was cancelled: the USDC goes back to where the
+/// op took it from (the depositor's account, or the return account of the funded address; an op
+/// queued before returns had their own accounts names the mirror).
 fn refund_credit<'info>(
     op: &Account<'info, Op>,
     pool: &mut Account<'info, Pool>,
@@ -847,12 +934,9 @@ fn refund_credit<'info>(
     refund_to: Option<&Account<'info, TokenAccount>>,
     token_program: &Program<'info, Token>,
 ) -> Result<()> {
-    let moves_tokens = op.kind == OP_DEPOSIT || pool.route == ROUTE_STANDIN;
-    if moves_tokens {
-        let to = refund_to.ok_or(ShieldError::MissingAccount)?;
-        require_keys_eq!(to.key(), op.refund_to, ShieldError::MissingAccount);
-        pool_transfer(token_program, vault, to, pool, op.amount)?;
-    }
+    let to = refund_to.ok_or(ShieldError::MissingAccount)?;
+    require_keys_eq!(to.key(), op.refund_to, ShieldError::MissingAccount);
+    pool_transfer(token_program, vault, to, pool, op.amount)?;
     pool.backed = pool.backed.checked_sub(op.amount).ok_or(ShieldError::Overflow)?;
     if op.kind == OP_DEPOSIT {
         pool.deposits = pool.deposits.checked_sub(op.amount).ok_or(ShieldError::Overflow)?;
@@ -886,16 +970,24 @@ fn pool_transfer<'info>(
 }
 
 /// Checks that a funding may leave (its batch window has closed and no computation is still
-/// adding to it) and marks it released. Returns its size.
-fn take_funding(pool: &Account<Pool>, batch: &mut Batch, index: u16) -> Result<u64> {
+/// adding to it) to `destination`, and marks it released. Returns its size.
+fn take_funding(pool: &Account<Pool>, batch: &mut Batch, index: u16, destination: &[u8; 20]) -> Result<u64> {
     require!(batch.pool == pool.key(), ShieldError::MissingAccount);
     require!(current_batch(pool)? > batch.batch_id, ShieldError::BatchOpen);
     require!(batch.pending == 0, ShieldError::BatchOpen);
     require!(index < batch.count, ShieldError::BadIndex);
     let f = &mut batch.entries[index as usize];
     require!(f.state == FUNDING_APPROVED, ShieldError::AlreadyReleased);
+    require!(f.destination == *destination, ShieldError::BadDestination);
     f.state = FUNDING_RELEASED;
     Ok(f.size)
+}
+
+/// Records a release to the funded address's marker (created by the release if new).
+fn mark_funded(funded: &mut Funded, bump: u8, size: u64) -> Result<()> {
+    funded.bump = bump;
+    funded.released = funded.released.checked_add(size).ok_or(ShieldError::Overflow)?;
+    Ok(())
 }
 
 fn book_release(pool: &mut Pool, size: u64) -> Result<()> {
@@ -1016,6 +1108,17 @@ pub struct Denied {}
 #[account]
 #[derive(InitSpace)]
 pub struct Receipt {}
+
+/// PDA `["funded", pool, destination]`: exists once the pool released a funding to that address.
+/// Token accounts it owns are the address's return accounts: returns land there (CCTP mint, or
+/// the stand-in's `attest_return`) and only `close_credit`, signed by the address, moves them.
+#[account]
+#[derive(InitSpace)]
+pub struct Funded {
+    /// Sum of the fundings released to the address.
+    pub released: u64,
+    pub bump: u8,
+}
 
 // ---------------------------------------------------------------------------------------------
 // Instruction accounts
@@ -1148,29 +1251,33 @@ pub struct DepositCreditCallback<'info> {
     pub token_program: Program<'info, Token>,
 }
 
-#[queue_computation_accounts("close_credit", authority)]
+#[queue_computation_accounts("close_credit", payer)]
 #[derive(Accounts)]
-#[instruction(computation_offset: u64, amount: u64, pubkey: [u8; 32], nonce: u128)]
+#[instruction(computation_offset: u64, amount: u64, pubkey: [u8; 32], nonce: u128, slot_ct: [u8; 32], destination: [u8; 20])]
 pub struct CloseCredit<'info> {
+    /// Any fee payer: the funded address's signature and its return account decide the credit.
     #[account(mut)]
-    pub authority: Signer<'info>,
-    #[account(mut, has_one = authority)]
+    pub payer: Signer<'info>,
+    #[account(mut)]
     pub shield_pool: Box<Account<'info, Pool>>,
     #[account(mut, address = shield_pool.vault)]
     pub vault: Box<Account<'info, TokenAccount>>,
-    #[account(mut, address = shield_pool.mirror)]
-    pub mirror: Box<Account<'info, TokenAccount>>,
+    /// Must exist: only an address the pool funded has returns to credit.
+    #[account(seeds = [b"funded", shield_pool.key().as_ref(), destination.as_ref()], bump = funded.bump)]
+    pub funded: Box<Account<'info, Funded>>,
+    #[account(mut, token::mint = shield_pool.mint, token::authority = funded)]
+    pub return_token: Box<Account<'info, TokenAccount>>,
     #[account(mut, address = shield_pool.inbox)]
     pub inbox: AccountLoader<'info, Inbox>,
-    #[account(init, payer = authority, space = 8 + Op::INIT_SPACE, seeds = [b"op", shield_pool.key().as_ref(), &computation_offset.to_le_bytes()], bump)]
+    #[account(init, payer = payer, space = 8 + Op::INIT_SPACE, seeds = [b"op", shield_pool.key().as_ref(), &computation_offset.to_le_bytes()], bump)]
     pub op: Box<Account<'info, Op>>,
-    #[account(init, payer = authority, space = 8 + Receipt::INIT_SPACE, seeds = [b"ret", shield_pool.key().as_ref(), &nonce.to_le_bytes()], bump)]
+    #[account(init, payer = payer, space = 8 + Receipt::INIT_SPACE, seeds = [b"ret", shield_pool.key().as_ref(), &nonce.to_le_bytes()], bump)]
     pub receipt: Box<Account<'info, Receipt>>,
     #[account(address = ::arcium_anchor::solana_instructions_sysvar::ID)]
     /// CHECK: the instructions sysvar, read for the destination's signature.
     pub instructions_sysvar: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token>,
-    #[account(init_if_needed, space = 9, payer = authority, seeds = [&SIGN_PDA_SEED], bump, address = derive_sign_pda!())]
+    #[account(init_if_needed, space = 9, payer = payer, seeds = [&SIGN_PDA_SEED], bump, address = derive_sign_pda!())]
     pub sign_pda_account: Box<Account<'info, ArciumSignerAccount>>,
     #[account(address = derive_mxe_pda!())]
     pub mxe_account: Box<Account<'info, MXEAccount>>,
@@ -1218,8 +1325,25 @@ pub struct CloseCreditCallback<'info> {
     pub shield_pool: Box<Account<'info, Pool>>,
     #[account(mut, address = shield_pool.vault)]
     pub vault: Box<Account<'info, TokenAccount>>,
-    #[account(mut, address = shield_pool.mirror)]
+    /// The funded address's return account (has_one on op).
+    #[account(mut)]
     pub refund_to: Box<Account<'info, TokenAccount>>,
+    pub token_program: Program<'info, Token>,
+}
+
+#[derive(Accounts)]
+#[instruction(destination: [u8; 20])]
+pub struct AttestReturn<'info> {
+    pub authority: Signer<'info>,
+    #[account(has_one = authority)]
+    pub shield_pool: Box<Account<'info, Pool>>,
+    #[account(mut, address = shield_pool.mirror)]
+    pub mirror: Box<Account<'info, TokenAccount>>,
+    /// Must exist: the pool funded this address.
+    #[account(seeds = [b"funded", shield_pool.key().as_ref(), destination.as_ref()], bump = funded.bump)]
+    pub funded: Box<Account<'info, Funded>>,
+    #[account(mut, token::mint = shield_pool.mint, token::authority = funded)]
+    pub return_token: Box<Account<'info, TokenAccount>>,
     pub token_program: Program<'info, Token>,
 }
 
@@ -1420,7 +1544,9 @@ pub struct WithdrawCallback<'info> {
 }
 
 #[derive(Accounts)]
+#[instruction(index: u16, destination: [u8; 20])]
 pub struct ReleaseStandin<'info> {
+    #[account(mut)]
     pub authority: Signer<'info>,
     #[account(mut, has_one = authority)]
     pub shield_pool: Box<Account<'info, Pool>>,
@@ -1430,18 +1556,22 @@ pub struct ReleaseStandin<'info> {
     pub vault: Box<Account<'info, TokenAccount>>,
     #[account(mut, address = shield_pool.mirror)]
     pub mirror: Box<Account<'info, TokenAccount>>,
+    #[account(init_if_needed, payer = authority, space = 8 + Funded::INIT_SPACE, seeds = [b"funded", shield_pool.key().as_ref(), destination.as_ref()], bump)]
+    pub funded: Box<Account<'info, Funded>>,
     pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
 }
 
 /// Accounts for the CCTP V2 burn are listed in `cctp.rs`; they follow the pool's own accounts
 /// as remaining accounts in TokenMessengerMinterV2 order.
 #[derive(Accounts)]
+#[instruction(index: u16, max_fee: u64, destination: [u8; 20])]
 pub struct ReleaseCctp<'info> {
-    /// Pool authority. It pays the MessageSent rent and picks `max_fee` from Circle's fee API;
-    /// it cannot change the destination or the size.
+    /// Anyone. It pays the MessageSent rent and the funded marker, and picks `max_fee` (at most
+    /// 1% of the size) from Circle's fee API; it cannot change the destination or the size.
     #[account(mut)]
     pub payer: Signer<'info>,
-    #[account(mut, constraint = shield_pool.authority == payer.key() @ ShieldError::NotOwner)]
+    #[account(mut)]
     pub shield_pool: Box<Account<'info, Pool>>,
     #[account(mut, constraint = batch.pool == shield_pool.key() @ ShieldError::MissingAccount)]
     pub batch: Box<Account<'info, Batch>>,
@@ -1452,8 +1582,27 @@ pub struct ReleaseCctp<'info> {
     /// Fresh keypair that CCTP writes the MessageSent event into.
     #[account(mut)]
     pub message_sent_event_data: Signer<'info>,
+    #[account(init_if_needed, payer = payer, space = 8 + Funded::INIT_SPACE, seeds = [b"funded", shield_pool.key().as_ref(), destination.as_ref()], bump)]
+    pub funded: Box<Account<'info, Funded>>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct ReclaimFunding<'info> {
+    #[account(mut)]
+    pub shield_pool: Box<Account<'info, Pool>>,
+    #[account(mut, constraint = batch.pool == shield_pool.key() @ ShieldError::MissingAccount)]
+    pub batch: Box<Account<'info, Batch>>,
+    #[account(mut, address = shield_pool.vault)]
+    pub vault: Box<Account<'info, TokenAccount>>,
+    /// Named in the destination's signature.
+    #[account(mut, token::mint = shield_pool.mint)]
+    pub recipient: Box<Account<'info, TokenAccount>>,
+    #[account(address = ::arcium_anchor::solana_instructions_sysvar::ID)]
+    /// CHECK: the instructions sysvar, read for the destination's signature.
+    pub instructions_sysvar: UncheckedAccount<'info>,
+    pub token_program: Program<'info, Token>,
 }
 
 #[derive(Accounts)]
@@ -1634,6 +1783,21 @@ pub struct ReleaseEvent {
 }
 
 #[event]
+pub struct ReturnEvent {
+    pub destination: [u8; 20],
+    pub amount: u64,
+}
+
+#[event]
+pub struct ReclaimEvent {
+    pub batch_id: u64,
+    pub index: u16,
+    pub size: u64,
+    pub destination: [u8; 20],
+    pub recipient: Pubkey,
+}
+
+#[event]
 pub struct DenyEvent {
     pub address: Pubkey,
     pub denied: bool,
@@ -1689,4 +1853,94 @@ pub enum ShieldError {
     BatchUnreleased,
     #[msg("The return is not signed by the funded address")]
     BadReturnSignature,
+    #[msg("This funding can be reclaimed only after its batch has waited RECLAIM_WINDOWS windows")]
+    ReclaimTooEarly,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ::arcium_anchor::solana_instructions_sysvar::{construct_instructions_data, store_current_index_checked};
+    use anchor_lang::solana_program::instruction::{BorrowedAccountMeta, BorrowedInstruction};
+
+    const SIGNER: [u8; 20] = [0xd1; 20];
+
+    /// Instruction data of a secp256k1 verify of one signature with every part inside it, laid
+    /// out as `Secp256k1Program.createInstructionWithEthAddress` does: offsets, address, signature
+    /// plus recovery id, message. `own_index` is the instruction index each offset points at.
+    fn secp_data(signer: &[u8; 20], message: &[u8], own_index: u8) -> Vec<u8> {
+        let (eth_off, sig_off, msg_off) = (12u16, 32u16, 97u16);
+        let mut d = vec![1u8];
+        d.extend_from_slice(&sig_off.to_le_bytes());
+        d.push(own_index);
+        d.extend_from_slice(&eth_off.to_le_bytes());
+        d.push(own_index);
+        d.extend_from_slice(&msg_off.to_le_bytes());
+        d.extend_from_slice(&(message.len() as u16).to_le_bytes());
+        d.push(own_index);
+        d.extend_from_slice(signer);
+        d.extend_from_slice(&[0x5a; 65]);
+        d.extend_from_slice(message);
+        d
+    }
+
+    /// Runs `check_eth_signature` as the instruction at index 1, after `first`.
+    fn check(first_program: &Pubkey, first_data: &[u8], signer: &[u8; 20], message: &[u8]) -> Result<()> {
+        let this = crate::ID;
+        let ixs = [
+            BorrowedInstruction { program_id: first_program, accounts: vec![], data: first_data },
+            BorrowedInstruction {
+                program_id: &this,
+                accounts: vec![BorrowedAccountMeta { pubkey: &this, is_signer: false, is_writable: false }],
+                data: &[],
+            },
+        ];
+        let mut data = construct_instructions_data(&ixs);
+        store_current_index_checked(&mut data, 1).unwrap();
+        let key = ::arcium_anchor::solana_instructions_sysvar::ID;
+        let owner = Pubkey::default();
+        let mut lamports = 0u64;
+        let info = AccountInfo::new(&key, false, false, &mut lamports, &mut data, &owner, false);
+        check_eth_signature(&info, signer, message)
+    }
+
+    #[test]
+    fn eth_signature_must_be_the_named_signer_over_the_exact_message() {
+        let m = b"credit".to_vec();
+        assert!(check(&SECP256K1_PROGRAM_ID, &secp_data(&SIGNER, &m, 0), &SIGNER, &m).is_ok());
+        // Another address, another message, an offset into another instruction, another program.
+        assert!(check(&SECP256K1_PROGRAM_ID, &secp_data(&[0xd2; 20], &m, 0), &SIGNER, &m).is_err());
+        assert!(check(&SECP256K1_PROGRAM_ID, &secp_data(&SIGNER, b"credix", 0), &SIGNER, &m).is_err());
+        assert!(check(&SECP256K1_PROGRAM_ID, &secp_data(&SIGNER, &m, 1), &SIGNER, &m).is_err());
+        assert!(check(&crate::ID, &secp_data(&SIGNER, &m, 0), &SIGNER, &m).is_err());
+    }
+
+    /// Shared vector with shield/relayer/test/shield.test.ts (`reclaimMessage`).
+    #[test]
+    fn reclaim_message_layout() {
+        let m = reclaim_message(&Pubkey::new_from_array([7; 32]), 0x0102_0304_0506_0708, 0x0a0b, &Pubkey::new_from_array([9; 32]));
+        let mut want = RECLAIM_DOMAIN.to_vec();
+        want.extend_from_slice(&[7; 32]);
+        want.extend_from_slice(&[8, 7, 6, 5, 4, 3, 2, 1]);
+        want.extend_from_slice(&[0x0b, 0x0a]);
+        want.extend_from_slice(&[9; 32]);
+        assert_eq!(m, want);
+        assert_eq!(m.len(), RECLAIM_DOMAIN.len() + 74);
+    }
+
+    #[test]
+    fn reclaim_opens_only_after_the_waiting_windows() {
+        assert!(!reclaim_open(100, 100));
+        assert!(!reclaim_open(100, 100 + RECLAIM_WINDOWS));
+        assert!(reclaim_open(100, 101 + RECLAIM_WINDOWS));
+        assert!(!reclaim_open(u64::MAX, u64::MAX));
+    }
+
+    #[test]
+    fn released_and_reclaimed_fundings_are_spent() {
+        assert!(!funding_spent(0));
+        assert!(!funding_spent(FUNDING_APPROVED));
+        assert!(funding_spent(FUNDING_RELEASED));
+        assert!(funding_spent(FUNDING_RECLAIMED));
+    }
 }

@@ -269,6 +269,95 @@
       ]
     },
     {
+      "name": "attest_return",
+      "docs": [
+        "TESTNET STAND-IN, must not ship: the pool authority vouches that funded address",
+        "`destination` sent `amount` back to the pool treasury on Hyperliquid, and moves that much",
+        "from the mirror into the address's return account, where `close_credit` (signed by the",
+        "address) can credit it. The authority still decides stand-in amounts (custodial, like the",
+        "treasury key); on the CCTP route returns are minted into the return account and this",
+        "instruction is refused."
+      ],
+      "discriminator": [
+        207,
+        134,
+        28,
+        216,
+        144,
+        48,
+        134,
+        250
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "signer": true,
+          "relations": [
+            "shield_pool"
+          ]
+        },
+        {
+          "name": "shield_pool"
+        },
+        {
+          "name": "mirror",
+          "writable": true
+        },
+        {
+          "name": "funded",
+          "docs": [
+            "Must exist: the pool funded this address."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "shield_pool"
+              },
+              {
+                "kind": "arg",
+                "path": "destination"
+              }
+            ]
+          }
+        },
+        {
+          "name": "return_token",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "destination",
+          "type": {
+            "array": [
+              "u8",
+              20
+            ]
+          }
+        },
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "cancel_op",
       "docs": [
         "Anyone may cancel a computation that has been pending for STALE_SLOTS: it unlocks the",
@@ -329,7 +418,7 @@
       "docs": [
         "Returns a batch's rent to the payer of its first request once the batch is spent: its",
         "window has ended (so no request can join it again), nothing is pending and every approved",
-        "funding has been released. Anyone may call it."
+        "funding has been released or reclaimed. Anyone may call it."
       ],
       "discriminator": [
         166,
@@ -362,13 +451,14 @@
     {
       "name": "close_credit",
       "docs": [
-        "Credits USDC that came back from a closed position to an encrypted owner. Stand-in route:",
-        "the pool authority attests the return on Hyperliquid and the amount moves mirror -> vault.",
-        "CCTP route: the USDC already sits in the vault, unattributed, and this attributes it.",
-        "Two parties must agree: the authority signs (it vouches the amount arrived) and the funded",
-        "address `destination` signs the exact credit with its Hyperliquid key in a secp256k1",
-        "instruction right before this one, so the authority cannot pick who gets the return.",
-        "The receipt PDA (seeded by the ciphertext nonce) stops a signed credit from being replayed."
+        "Credits USDC that came back from funded address `destination` (D) to an encrypted owner.",
+        "The USDC must already sit in D's return account, a token account owned by D's `Funded` PDA:",
+        "CCTP mints returns there (production), `attest_return` moves them there (stand-in). D signs",
+        "the exact credit (pool, amount, encrypted owner) with its Hyperliquid key in a secp256k1",
+        "instruction right before this one, and exactly `amount` moves from D's return account into",
+        "the vault. Anyone may submit it: no party can credit USDC that did not reach D's account,",
+        "credit another address's return, or pick the owner D signed. The receipt PDA (seeded by the",
+        "ciphertext nonce) stops a signed credit from being used twice."
       ],
       "discriminator": [
         151,
@@ -382,12 +472,12 @@
       ],
       "accounts": [
         {
-          "name": "authority",
+          "name": "payer",
+          "docs": [
+            "Any fee payer: the funded address's signature and its return account decide the credit."
+          ],
           "writable": true,
-          "signer": true,
-          "relations": [
-            "shield_pool"
-          ]
+          "signer": true
         },
         {
           "name": "shield_pool",
@@ -398,7 +488,36 @@
           "writable": true
         },
         {
-          "name": "mirror",
+          "name": "funded",
+          "docs": [
+            "Must exist: only an address the pool funded has returns to credit."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "shield_pool"
+              },
+              {
+                "kind": "arg",
+                "path": "destination"
+              }
+            ]
+          }
+        },
+        {
+          "name": "return_token",
           "writable": true
         },
         {
@@ -626,6 +745,9 @@
         },
         {
           "name": "refund_to",
+          "docs": [
+            "The funded address's return account (has_one on op)."
+          ],
           "writable": true,
           "relations": [
             "op"
@@ -1759,11 +1881,68 @@
       ]
     },
     {
+      "name": "reclaim_funding",
+      "docs": [
+        "Rescue for an approved funding nobody released (a relayer that stalls, a burn Circle",
+        "refuses). RECLAIM_WINDOWS windows after its batch window ended, the funded address D may",
+        "send the funding's size to any token account of the pool's mint by signing (secp256k1, in",
+        "the instruction right before this one) the pool, batch, index and recipient. Anyone may",
+        "submit it. The payout is public like a withdrawal; D and its slot are already public from",
+        "the request."
+      ],
+      "discriminator": [
+        247,
+        12,
+        126,
+        149,
+        91,
+        114,
+        244,
+        109
+      ],
+      "accounts": [
+        {
+          "name": "shield_pool",
+          "writable": true
+        },
+        {
+          "name": "batch",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "recipient",
+          "docs": [
+            "Named in the destination's signature."
+          ],
+          "writable": true
+        },
+        {
+          "name": "instructions_sysvar",
+          "address": "Sysvar1nstructions1111111111111111111111111"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "index",
+          "type": "u16"
+        }
+      ]
+    },
+    {
       "name": "release_cctp",
       "docs": [
         "Production route: burns one approved funding from the vault through CCTP V2",
-        "`deposit_for_burn_with_hook` to the HyperCore forwarder. The destination comes from the",
-        "batch account, so the authority that submits this cannot redirect the funds."
+        "`deposit_for_burn_with_hook` to the HyperCore forwarder. Anyone may submit it once the",
+        "batch window has closed: the destination must equal the batch entry, and the CPI target,",
+        "forwarder and hook are fixed, so the submitter cannot redirect the funds."
       ],
       "discriminator": [
         136,
@@ -1779,8 +1958,8 @@
         {
           "name": "payer",
           "docs": [
-            "Pool authority. It pays the MessageSent rent and picks `max_fee` from Circle's fee API;",
-            "it cannot change the destination or the size."
+            "Anyone. It pays the MessageSent rent and the funded marker, and picks `max_fee` (at most",
+            "1% of the size) from Circle's fee API; it cannot change the destination or the size."
           ],
           "writable": true,
           "signer": true
@@ -1810,6 +1989,33 @@
           "signer": true
         },
         {
+          "name": "funded",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "shield_pool"
+              },
+              {
+                "kind": "arg",
+                "path": "destination"
+              }
+            ]
+          }
+        },
+        {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
         },
@@ -1826,6 +2032,15 @@
         {
           "name": "max_fee",
           "type": "u64"
+        },
+        {
+          "name": "destination",
+          "type": {
+            "array": [
+              "u8",
+              20
+            ]
+          }
         }
       ]
     },
@@ -1850,6 +2065,7 @@
       "accounts": [
         {
           "name": "authority",
+          "writable": true,
           "signer": true,
           "relations": [
             "shield_pool"
@@ -1872,14 +2088,54 @@
           "writable": true
         },
         {
+          "name": "funded",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  117,
+                  110,
+                  100,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "shield_pool"
+              },
+              {
+                "kind": "arg",
+                "path": "destination"
+              }
+            ]
+          }
+        },
+        {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
         }
       ],
       "args": [
         {
           "name": "index",
           "type": "u16"
+        },
+        {
+          "name": "destination",
+          "type": {
+            "array": [
+              "u8",
+              20
+            ]
+          }
         }
       ]
     },
@@ -2160,6 +2416,19 @@
       ]
     },
     {
+      "name": "Funded",
+      "discriminator": [
+        232,
+        26,
+        184,
+        11,
+        230,
+        241,
+        135,
+        189
+      ]
+    },
+    {
       "name": "Inbox",
       "discriminator": [
         41,
@@ -2266,6 +2535,19 @@
       ]
     },
     {
+      "name": "ReclaimEvent",
+      "discriminator": [
+        39,
+        141,
+        238,
+        11,
+        117,
+        49,
+        186,
+        87
+      ]
+    },
+    {
       "name": "ReleaseEvent",
       "discriminator": [
         112,
@@ -2276,6 +2558,19 @@
         223,
         229,
         6
+      ]
+    },
+    {
+      "name": "ReturnEvent",
+      "discriminator": [
+        71,
+        113,
+        86,
+        188,
+        152,
+        52,
+        97,
+        234
       ]
     },
     {
@@ -2412,6 +2707,11 @@
       "code": 6023,
       "name": "BadReturnSignature",
       "msg": "The return is not signed by the funded address"
+    },
+    {
+      "code": 6024,
+      "name": "ReclaimTooEarly",
+      "msg": "This funding can be reclaimed only after its batch has waited RECLAIM_WINDOWS windows"
     }
   ],
   "types": [
@@ -3058,6 +3358,30 @@
           {
             "name": "field_1",
             "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Funded",
+      "docs": [
+        "PDA `[\"funded\", pool, destination]`: exists once the pool released a funding to that address.",
+        "Token accounts it owns are the address's return accounts: returns land there (CCTP mint, or",
+        "the stand-in's `attest_return`) and only `close_credit`, signed by the address, moves them."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "released",
+            "docs": [
+              "Sum of the fundings released to the address."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
           }
         ]
       }
@@ -3844,6 +4168,39 @@
       }
     },
     {
+      "name": "ReclaimEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "batch_id",
+            "type": "u64"
+          },
+          {
+            "name": "index",
+            "type": "u16"
+          },
+          {
+            "name": "size",
+            "type": "u64"
+          },
+          {
+            "name": "destination",
+            "type": {
+              "array": [
+                "u8",
+                20
+              ]
+            }
+          },
+          {
+            "name": "recipient",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
       "name": "ReleaseEvent",
       "type": {
         "kind": "struct",
@@ -3872,6 +4229,27 @@
           {
             "name": "route",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ReturnEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "destination",
+            "type": {
+              "array": [
+                "u8",
+                20
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "type": "u64"
           }
         ]
       }

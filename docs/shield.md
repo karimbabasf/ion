@@ -29,6 +29,7 @@ On chain an observer sees: depositor to vault; inbox entries with amounts; slots
 | Op | PDA `["op", pool, computation_offset]` | what a queued computation does when its callback lands |
 | Batch | PDA `["batch", pool, batch_id]` | up to 16 approved fundings of one time window, and who paid its rent |
 | Receipt | PDA `["ret", pool, nonce]` | exists: the signed return credit with this ciphertext nonce was used |
+| Funded | PDA `["funded", pool, address]` | exists once the pool released a funding to that Hyperliquid address; the total released. Token accounts it owns are the address's **return accounts** |
 | Denied | PDA `["deny", pool, address]` | exists: the address may not deposit |
 
 The slot key and the view key are random per slot. Nothing ties them to a Hyperliquid key, a depositor or each other.
@@ -53,8 +54,10 @@ Each output fits one callback transaction (80 bytes for a balance, 48 for an inb
 | Deposit | `deposit` -> `deposit_credit` callback | depositor (token transfer) and relayer | depositor, amount, a new inbox entry |
 | Read credits | `absorb` -> callback | relayer and slot key | slot X read inbox window [a, b) |
 | Fund | `fund_request` -> callback | relayer and slot key | slot X asked for size S to destination D; approved or not |
-| Release | `release_cctp` (production) or `release_standin` (testnet) | anyone (CCTP) or pool authority (stand-in) | size S left the pool for D |
-| Return | `close_credit` -> callback | pool authority and the funded address D (secp256k1, in the same transaction) | D, amount R returned, a new inbox entry |
+| Release | `release_cctp` (production) or `release_standin` (testnet) | anyone (CCTP) or pool authority (stand-in); creates D's Funded marker | size S left the pool for D |
+| Return arrives | CCTP mint into D's return account (production) or `attest_return` (testnet: mirror to D's return account) | Circle, or the pool authority after it sees D's transfer to the treasury | amount R reached D's return account |
+| Return | `close_credit` -> callback | anyone (fees) and the funded address D (secp256k1, in the same transaction) | D, amount R moved from D's return account into the vault, a new inbox entry |
+| Reclaim | `reclaim_funding` | anyone (fees) and the funded address D (secp256k1, in the same transaction) | an approved funding nobody released, paid to a Solana token account |
 | Close a batch | `close_batch` | anyone | the spent batch's rent goes back to its first requester |
 | Withdraw | `withdraw` -> callback pays out | relayer and slot key | slot X paid amount W to a Solana account |
 
@@ -65,7 +68,8 @@ Rules the program enforces:
 - A computation pending for 1,500 slots (about 10 minutes) can be cancelled by anyone: the slot unlocks, the batch seat frees, a deposit goes back to the depositor.
 - Callbacks never create, resize or close accounts (Arcium rule); `close_op` returns op rent afterwards.
 - A batch closes once its window has ended, nothing is pending and every approved funding has been released; its rent (1,743,275 lamports) goes back to whoever paid the window's first request.
-- A return needs two signatures. The pool authority vouches that the amount arrived. The funded address D signs the exact credit (pool, amount, the one-time key, nonce and encrypted owner) with its Hyperliquid key; the program reads that secp256k1 instruction through the instructions sysvar. The authority cannot pick who gets a return, and D cannot credit an amount the authority did not sign for. A receipt per ciphertext nonce stops a signed credit from being used twice.
+- A return is credited only from the funded address's own return account. The funded address D signs the exact credit (pool, amount, the one-time key, nonce and encrypted owner) with its Hyperliquid key; the program reads that secp256k1 instruction through the instructions sysvar, requires D's Funded marker, and moves exactly the signed amount from D's return account into the vault. No authority signs a credit, so nobody can credit an amount that did not reach D's account, credit another address's return, or pick the owner D signed. A failed or cancelled credit goes back to D's return account. A receipt per ciphertext nonce stops a signed credit from being used twice.
+- An approved funding nobody released (a relayer that stalls, a burn Circle refuses) can be reclaimed: 10 windows after its batch window ended (50 minutes at 300 s), D signs the pool, batch, index and a Solana token account, and the size is paid there. Anyone may submit it. The payout is public like a withdrawal; D and its slot are already public from the request.
 
 ## Funding routes
 
@@ -73,8 +77,8 @@ Relayer interface `FundingRoute` with two implementations.
 
 | Route | How the fresh address gets USDC | Trust |
 |---|---|---|
-| CCTP (production) | `release_cctp` CPIs Circle CCTP V2 `deposit_for_burn_with_hook` from the vault: Solana domain 5 to HyperEVM domain 19, mint recipient and destination caller the HyperCore forwarder, hook data names D. Circle's forwarder credits D on HyperCore | The destination comes from the batch account, so the relayer cannot redirect funds |
-| Stand-in (testnet only) | `release_standin` moves S from the vault to the mirror; the relayer pays D with `usdSend` from a pool treasury key it holds on Hyperliquid testnet | **Custody shortcut, must not ship.** The relayer holds the treasury key and could pay anyone or no one; return amounts are attested by the pool authority (D signs who gets them) |
+| CCTP (production) | `release_cctp` CPIs Circle CCTP V2 `deposit_for_burn_with_hook` from the vault: Solana domain 5 to HyperEVM domain 19, mint recipient and destination caller the HyperCore forwarder, hook data names D. Circle's forwarder credits D on HyperCore. The return leg is `sendToEvmWithData` with `destinationRecipient` the USDC ATA of D's Funded PDA and the createATA hook naming that PDA (shield/CCTP.md section 4) | The destination comes from the batch account and the release is open to anyone, so the relayer can neither redirect nor hold a funding. Returns are credited from what CCTP minted into D's return account, with no authority |
+| Stand-in (testnet only) | `release_standin` moves S from the vault to the mirror; the relayer pays D with `usdSend` from a pool treasury key it holds on Hyperliquid testnet | **Custody shortcut, must not ship.** The relayer holds the treasury key and could pay anyone or no one; return amounts are vouched for by the pool authority (`attest_return` moves them from the mirror into D's return account; D signs who gets them) |
 
 Fees on the CCTP route (G0, measured): about 0.24 USDC plus 1 bp in, about 0.07 out, plus 1 USDC once per new HyperCore address. On the stand-in, the first `usdSend` to a new address arrives 1 USDC short.
 
@@ -114,7 +118,9 @@ A user must be able to prove their own history to an auditor without exposing an
 
 ## Known gaps
 
-- Return amounts are trusted on both routes: the pool authority vouches that R arrived. It cannot credit more than the mirror (stand-in) or the vault's unattributed USDC (CCTP) holds, and since 2026-12-13 it cannot choose who gets a return. Removing the amount trust needs the return itself (CCTP hook data on the way back) to carry the encrypted owner, so the program can credit exactly what the CCTP message minted.
+- Stand-in return amounts are vouched for by the pool authority (`attest_return`), custodial like the treasury key: it can move mirror USDC into the return account of any address the pool funded. On the CCTP route the authority has no part in returns.
+- USDC sent straight to the vault, or to any account but D's return account, can never be credited.
+- The CCTP return leg into a PDA-owned ATA (Circle's forwarder running the createATA hook for an owner off the curve) is built but not run live yet, like `release_cctp` (shield/CCTP.md section 6).
 - One return per signed credit: a D that wants to split a return signs one credit per part.
 - The inbox is append-only and capped at 512 entries.
 - Arcium devnet requires the SBPF v3 build workaround (see `spikes/g0/NOTES.md`).

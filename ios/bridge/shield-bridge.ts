@@ -133,25 +133,8 @@ routes["GET /info"] = async () => {
   };
 };
 
-routes["GET /slot"] = async (_b, slotId) => {
-  need(!!slotId && DEC.test(slotId), "slot id");
-  const address = client.slotPda(pool, BigInt(slotId));
-  const info = await connection.getAccountInfo(address, "confirmed");
-  if (!info) return { exists: false, address: address.toBase58() };
-  const s = await client.fetchSlot(address);
-  const ib = await client.inbox(inbox);
-  return {
-    exists: true, address: address.toBase58(), owner: s.owner.toBase58(), cursor: s.cursor, inbox_count: ib.count,
-    nonce: s.nonce.toString(), balance_ct: Buffer.from(s.balanceCt).toString("hex"), busy: s.busy,
-  };
-};
-
-routes["GET /wallet"] = async (_b, owner) => {
-  need(!!owner && HEX(32).test(owner), "owner");
-  const ata = getAssociatedTokenAddressSync(mint, key(owner));
-  const bal = await connection.getTokenAccountBalance(ata, "confirmed").catch(() => null);
-  return { ata: ata.toBase58(), amount: bal?.value.amount ?? "0" };
-};
+// No slot or wallet reads here: the phone reads both from public RPC, never in one flow, so the
+// relayer cannot pair a deposit key with a slot (security review I7).
 
 // Test USDC from the stand-in mint (the pool authority is its mint authority). Devnet only.
 routes["POST /faucet"] = async (b) => {
@@ -228,10 +211,12 @@ routes["POST /submit"] = async (b) => {
 };
 
 // A return: the funded address D sent its USDC to the stand-in treasury on Hyperliquid and signs
-// the credit. The authority vouches for the amount only after it sees that transfer in D's ledger,
-// and credits each transfer once (state/bridge-returns.json). Requests for one address run one
-// at a time, and a transfer's record is dropped only when no credit can have landed: the
-// close_credit transaction never created its Op, or its computation ended other than done.
+// the credit. The authority vouches for the amount only after it sees that transfer in D's ledger:
+// `attest_return` moves it from the mirror into D's return account, once per transfer
+// (state/bridge-returns.json, "attested:<sig>"). `close_credit` then moves exactly that amount
+// from D's return account into the pool under D's signature; a failed credit goes back to D's
+// return account, so a retry credits it again without a second attest. Requests for one address
+// run one at a time.
 const returnLocks = new Map<string, Promise<unknown>>();
 routes["POST /close_credit"] = (b) => {
   const prev = returnLocks.get(b?.destination) ?? Promise.resolve();
@@ -244,14 +229,24 @@ async function closeCredit(b: any) {
   need(DEC.test(b.amount ?? "") && HEX(32).test(b.pubkey ?? "") && DEC.test(b.nonce ?? "") && HEX(32).test(b.ct ?? "") && /^0x[0-9a-f]{40}$/.test(b.destination ?? "") && HEX(64).test(b.signature ?? "") && (b.recovery_id === 0 || b.recovery_id === 1), "amount, pubkey, nonce, ct, destination, signature, recovery_id");
   const credited = readState<Record<string, string>>("bridge-returns.json", {});
   const ledger = await hl.ledger(b.destination);
-  const transfer = ledger.find((u: any) =>
-    u.delta?.type === "internalTransfer" && u.delta.user?.toLowerCase() === b.destination && u.delta.destination?.toLowerCase() === treasury &&
-    usdc(Number(u.delta.usdc)).toString() === b.amount && !credited[u.hash]);
+  const ours = (u: any) => u.delta?.type === "internalTransfer" && u.delta.user?.toLowerCase() === b.destination &&
+    u.delta.destination?.toLowerCase() === treasury && usdc(Number(u.delta.usdc)).toString() === b.amount;
+  const transfer = ledger.find((u: any) => ours(u) && (!credited[u.hash] || credited[u.hash].startsWith("attested")));
   if (!transfer) {
-    const open = ledger.some((u: any) => u.delta?.type === "internalTransfer" && u.delta.user?.toLowerCase() === b.destination &&
-      usdc(Number(u.delta.usdc)).toString() === b.amount && String(credited[u.hash] ?? "").startsWith("pending"));
-    if (open) throw new Error("That return is still being credited. Try again in a minute.");
+    if (ledger.some((u: any) => ours(u) && String(credited[u.hash] ?? "").startsWith("pending"))) {
+      throw new Error("That return is still being credited. Try again in a minute.");
+    }
     throw new Error("No uncredited transfer of that amount from this address to the pool yet.");
+  }
+  const save = (v: string | undefined) => {
+    if (v === undefined) delete credited[transfer.hash];
+    else credited[transfer.hash] = v;
+    writeState("bridge-returns.json", credited);
+  };
+  let attested = credited[transfer.hash];
+  if (!attested) {
+    attested = `attested:${await client.attestReturn(pool, b.destination, BigInt(b.amount))}`;
+    save(attested);
   }
   const enc = { pubkey: bytes(b.pubkey), nonce: new BN(b.nonce), ct: bytes(b.ct) };
   const message = returnMessage(pool, BigInt(b.amount), enc);
@@ -259,36 +254,31 @@ async function closeCredit(b: any) {
     ethAddress: b.destination, message, signature: Buffer.from(b.signature, "hex"), recoveryId: b.recovery_id, instructionIndex: 1,
   });
   const p = await client.fetchPool(pool);
+  const funded = client.fundedPda(pool, b.destination);
   const a = arcium("close_credit");
   const ix = await client.program.methods
     .closeCredit(a.offset, new BN(b.amount), enc.pubkey, enc.nonce, enc.ct, bytes(b.destination.slice(2)))
     .accountsPartial({
-      authority: payer.publicKey, shieldPool: pool, vault: p.vault, mirror: p.mirror, inbox: p.inbox,
+      payer: payer.publicKey, shieldPool: pool, vault: p.vault, funded, returnToken: client.returnAccount(funded, mint), inbox: p.inbox,
       receipt: client.receiptPda(pool, BigInt(b.nonce)), instructionsSysvar: SYSVAR_INSTRUCTIONS_PUBKEY, ...a.accounts,
     })
     .instruction();
   const tx = await build([sigIx, ix], true);
-  credited[transfer.hash] = `pending:${a.op.toBase58()}`;
-  writeState("bridge-returns.json", credited);
+  save(`pending:${a.op.toBase58()}`);
   let r;
   try {
     r = await sendAndWait(tx, a.op, a.offset, "close_credit");
   } catch (e) {
-    // A timeout after the transaction landed keeps the record: crediting again would pay twice.
-    if (!(await client.fetchOp(a.op).catch(() => null))) {
-      delete credited[transfer.hash];
-      writeState("bridge-returns.json", credited);
-    }
+    // A timeout after the transaction landed keeps the record: the op may still credit.
+    if (!(await client.fetchOp(a.op).catch(() => null))) save(attested);
     throw e;
   }
   if (r.state !== "done") {
-    // The computation failed and the mirror was refunded: the transfer can be credited again.
-    delete credited[transfer.hash];
-    writeState("bridge-returns.json", credited);
+    // The computation failed and the amount went back to D's return account: credit it again.
+    save(attested);
     throw new Error(`The pool's credit computation ended ${r.state}. Tap Return funds again.`);
   }
-  credited[transfer.hash] = r.sig;
-  writeState("bridge-returns.json", credited);
+  save(r.sig);
   return { ...r, hl_hash: transfer.hash };
 }
 
