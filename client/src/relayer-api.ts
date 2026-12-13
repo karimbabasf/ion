@@ -2,7 +2,7 @@
 // `ssh -L 8787:127.0.0.1:8787` to the host (see client/README.md).
 export const RELAYER = process.env.ION_RELAYER ?? "http://127.0.0.1:8787";
 
-export async function call<T = any>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = 120_000): Promise<T> {
+export async function call<T = any>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs = 600_000): Promise<T> {
   const res = await fetch(RELAYER + path, {
     method,
     headers: body ? { "content-type": "application/json" } : undefined,

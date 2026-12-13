@@ -11,6 +11,9 @@ type BNType = InstanceType<typeof BN>;
 
 export const RESEAL_BATCH = 5;
 export const CHECK_BATCH = 8;
+/** Callback wait before a call answers with an error; then a background wait to claim the rent. */
+export const CALLBACK_WAIT_MS = 240_000;
+export const LATE_CALLBACK_MS = 900_000;
 
 const unhex = (h: string, bytes: number): number[] => {
   const b = Buffer.from(h.replace(/^0x/, ""), "hex");
@@ -67,7 +70,17 @@ export class Chain {
     const t0 = Date.now();
     const q = await this.ion.queue(circuit, build);
     record("queued", { circuit, ...label, sig: q.queue.sig, ms: Date.now() - t0 });
-    const cb = await this.ion.awaitCallback(q);
+    const cb = await this.ion.awaitCallback(q, CALLBACK_WAIT_MS);
+    if (cb.callback_err === "timeout") {
+      // The cluster can still finalize it (devnet once took 125 s): keep watching so its rent is
+      // claimed, but answer the caller now.
+      this.ion.awaitCallback(q, LATE_CALLBACK_MS)
+        .then((late) => {
+          record("late_callback", { circuit, ...label, sig: late.callback_sig, queue_to_callback_ms: late.queue_to_callback_ms, ok: !late.callback_err });
+          if (late.rent_held > 0) this.#claims.push(q.offset);
+        })
+        .catch((e) => record("late_callback_error", { circuit, err: errText(e) }));
+    }
     cb.events = cb.events.map(pascal);
     if (cb.rent_held > 0) this.#claims.push(q.offset);
     const events = cb.events.map(plainEvent);

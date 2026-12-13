@@ -2,7 +2,7 @@
 //   node client/scripts/done-line.ts setup            attest, trade key, approve fast + trade keys
 //   node client/scripts/done-line.ts runs [n] [bps]   item 1: n valid hidden-stop runs (default 10, 3 bps)
 //   node client/scripts/done-line.ts backstop         item 2: enclave terminated, backstop fires, fast key closes
-//   node client/scripts/done-line.ts restart          item 3: >= 3 live stops through an enclave restart
+//   node client/scripts/done-line.ts restart [bps]    item 3: 3 live stops through an enclave restart, all fire after it
 //   node client/scripts/done-line.ts grep             item 4: plaintext grep over relayer storage, logs, journal
 //   node client/scripts/done-line.ts cleanup          close every test position and order, retire live stops
 // Raw rows go to client/results/*.jsonl; client/scripts/summary.ts recomputes every number.
@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { streamMarks } from "../../relayer/src/hl/client.ts";
-import { parseE8, slipped, wire } from "../../relayer/src/hl/wire.ts";
+import { floorSize, parseE8, slipped, wire } from "../../relayer/src/hl/wire.ts";
 import { asset, cancelOrder, closeEverything, disasterStop, fastKey, fillsFor, markE8, openPosition, positionSize, vault } from "../src/hl-test.ts";
 import { getOrCreateHexSecret } from "../src/keys.ts";
 import { call, events, waitFor, type RelayerEvent } from "../src/relayer-api.ts";
@@ -193,47 +193,80 @@ async function pythE8(): Promise<bigint> {
   return shift >= 0 ? BigInt(p.price) * 10n ** BigInt(shift) : BigInt(p.price) / 10n ** BigInt(-shift);
 }
 
-async function cmdRestart(relaunch: string) {
+async function cmdRestart(relaunch: string, bps: number) {
   startStreams();
   await sleep(3000);
   const fast = fastKey();
   const user = vault().address;
   const isLong = true;
-  const pos = await openPosition(fast, COIN, isLong, 14);
+  const m = await asset(COIN);
+  // Three reduce-only stops, a third of the position each, all `bps` under the mark and all sealed
+  // to the old enclave. The old enclave is terminated as soon as the seals land, so a crossing
+  // after the restart can fire all three only through the new enclave. The backstop is paused for
+  // this item. A stop the old enclave fired first makes the run invalid (retry).
+  const pos = await openPosition(fast, COIN, isLong, 39);
+  const part = floorSize(pos.sz / 3n, m.szDecimals);
   const disasterOid = await disasterStop(fast, COIN, isLong, pos.sz, 300);
-  const mark = lastMark() ?? (await markE8(COIN));
-  // Two far stops (2% and 2.5% under) and one near (4 bps under) that should cross after the
-  // restart. The backstop is paused for this item so only the new enclave can fire.
-  const placed: Placed[] = [];
-  for (const bps of [200, 250, 4]) placed.push(await placeHidden(isLong, pos.sz, mark - (mark * BigInt(bps)) / 10_000n));
-  const near = placed[2];
   await call("POST", "/backstop", { enabled: false });
+  const mark = lastMark() ?? (await markE8(COIN));
+  const trigger = mark - (mark * BigInt(bps)) / 10_000n;
+  const placed = await Promise.all([0, 1, 2].map(() => placeHidden(isLong, part, trigger)));
+  const ids = placed.map((p) => p.id);
   const before = await call("GET", "/watcher");
   const tTerm = Date.now();
   ssh("sudo nitro-cli terminate-enclave --all >/dev/null 2>&1; echo ok");
-  ssh(relaunch);
-  const onboard = await waitFor(evs, (e) => e.event === "watcher" && e.data.onboarded === true && !e.data.adopted && e.recvMs > tTerm, 10 * 60_000);
-  const after = await call("GET", "/watcher");
-  const v = await attestWatcher();
-  const ids = placed.map((p) => p.id);
-  const live = (await call("GET", "/stops")).filter((s: any) => s.status === "live").map((s: any) => s.id);
-  const hb = await waitFor(evs, (e) => e.event === "hb" && e.recvMs > onboard.recvMs && e.data.attested && ids.every((id) => (e.data.stops ?? []).includes(id) || !live.includes(id)), 120_000);
-  const fired = await waitFor(evs, (e) => e.event === "fired" && e.data.id === near.id && e.recvMs > onboard.recvMs, 20 * 60_000).catch(() => undefined);
-  const f = fired?.data.oid ? await fillsFor(user, fired.data.oid) : [];
-  await call("POST", "/backstop", { enabled: true });
-  for (const p of placed) if (p !== near) await call("POST", `/stops/${p.id}/retire`).catch(() => undefined);
-  await cancelOrder(fast, COIN, disasterOid).catch(() => "");
-  if ((await positionSize(user, COIN)) !== 0n) await closeEverything(fast, user);
-  out("restart.jsonl", {
-    kind: "result", stops: placed.map((p) => ({ id: p.id, trigger_e8: p.trigger.toString(), size_e8: p.size.toString(), above: p.above })),
-    live_before: placed.length, old_key: before.x25519, new_key: after.x25519, epoch_before: before.epoch, epoch_after: after.epoch,
-    attestation_verified: v.x25519 === after.x25519, pcr0: v.pcr0, onboard: onboard.data,
-    hb_stops: hb.data.stops, reported_all_live: ids.filter((id) => live.includes(id)).every((id) => hb.data.stops.includes(id)),
-    fired_after_restart: fired ? { id: near.id, ok: fired.data.ok, oid: fired.data.oid, recv_to_ack_us: fired.data.recv_to_ack_us, fill_time: f[0]?.time ?? null } : null,
-    terminate_ms: tTerm, onboarded_ms: onboard.recvMs,
-  });
-  console.log(JSON.stringify({ new_key: after.x25519.slice(0, 16), epoch: after.epoch, hb_stops: hb.data.stops.length, fired_after_restart: fired?.data.ok ?? false }));
-  stopStreams();
+  await sleep(1000);
+  const early = evs.filter((e) => e.event === "fired" && ids.includes(e.data.id)).map((e) => e.data.id);
+  const row: any = {
+    kind: "result", bps, stops: placed.map((p) => ({ id: p.id, trigger_e8: p.trigger.toString(), size_e8: p.size.toString(), above: p.above, sealed_ms: p.resp.sealed_ms })),
+    live_before: placed.length, old_key: before.x25519, epoch_before: before.epoch, terminate_ms: tTerm, fired_by_old_enclave: early,
+  };
+  try {
+    if (early.length) throw new Error(`old enclave fired ${early.length} before the terminate: run invalid`);
+    ssh(relaunch);
+    const onboard = await waitFor(evs, (e) => e.event === "watcher" && e.data.onboarded === true && !e.data.adopted && e.recvMs > tTerm, 10 * 60_000);
+    const after = await call("GET", "/watcher");
+    const v = await attestWatcher();
+    const sealed = (await call("GET", "/stops")).filter((s: any) => ids.includes(s.id)).map((s: any) => ({ id: s.id, status: s.status, sealedEpoch: s.sealedEpoch }));
+    Object.assign(row, {
+      new_key: after.x25519, epoch_after: after.epoch, attestation_verified: v.x25519 === after.x25519, pcr0: v.pcr0, onboard: onboard.data, onboarded_ms: onboard.recvMs,
+      resealed_to_new_epoch: ids.every((id) => onboard.data.live_ids?.includes(id)) && sealed.every((s: any) => s.status !== "live" || s.sealedEpoch === after.epoch), stops_after: sealed,
+    });
+    // Re-seal proof from the enclave side: each id shows up in a heartbeat of the new key, or the
+    // new enclave fires it (which needs the decrypted stop).
+    const fires = new Map<string, RelayerEvent>();
+    const seen = new Set<string>();
+    const deadline = Date.now() + 30 * 60_000;
+    while (Date.now() < deadline && fires.size < ids.length) {
+      for (const e of evs) {
+        if (e.recvMs <= onboard.recvMs) continue;
+        if (e.event === "hb" && e.data.x25519 === after.x25519) for (const id of e.data.stops ?? []) if (ids.includes(id)) seen.add(id);
+        if (e.event === "fired" && ids.includes(e.data.id) && !fires.has(e.data.id)) fires.set(e.data.id, e);
+      }
+      await sleep(500);
+    }
+    row.reported_all_live = ids.every((id) => seen.has(id) || fires.has(id));
+    row.hb_reported = [...seen];
+    row.fired_after_restart = await Promise.all(ids.map(async (id) => {
+      const f = fires.get(id);
+      if (!f) return { id, ok: false, fired: false };
+      const fill = f.data.oid ? await fillsFor(user, f.data.oid) : [];
+      return { id, ok: f.data.ok, oid: f.data.oid, err_kind: f.data.err_kind, recv_ms: f.data.recv_ms, recv_to_ack_us: f.data.recv_to_ack_us, fill_time: fill[0]?.time ?? null };
+    }));
+    row.all_fired = row.fired_after_restart.every((f: any) => f.ok);
+  } catch (e) {
+    row.error = String((e as Error).message).slice(0, 300);
+  } finally {
+    await call("POST", "/backstop", { enabled: true });
+    await sleep(3000);
+    const live = (await call("GET", "/stops")).filter((s: any) => ids.includes(s.id));
+    for (const s of live) await call("POST", `/stops/${s.id}/retire`).catch(() => undefined);
+    await cancelOrder(fast, COIN, disasterOid).catch(() => "");
+    if ((await positionSize(user, COIN)) !== 0n) await closeEverything(fast, user);
+    out("restart.jsonl", row);
+    console.log(JSON.stringify({ error: row.error, new_key: row.new_key?.slice(0, 16), epoch: row.epoch_after, resealed: row.resealed_to_new_epoch, reported_all_live: row.reported_all_live, all_fired: row.all_fired }));
+    stopStreams();
+  }
 }
 
 function cmdGrep() {
@@ -242,8 +275,14 @@ function cmdGrep() {
   for (const r of read("runs.jsonl")) if (r.stop_id) stops.push({ id: r.stop_id, trigger_e8: r.trigger_e8, size_e8: r.size_e8 });
   for (const r of read("backstop.jsonl")) if (r.stop_id) stops.push({ id: r.stop_id, trigger_e8: r.trigger_e8, size_e8: r.size_e8 });
   for (const r of read("restart.jsonl")) for (const s of r.stops ?? []) stops.push(s);
-  const pats = new Set<string>();
-  for (const s of stops) for (const v of [s.trigger_e8, s.size_e8]) { pats.add(v); pats.add(wire(BigInt(v))); }
+  // Every trigger and size of every test stop (1e8 integer and wire decimal) plus the key_id that
+  // sits inside each stop. Sizes like 0.00024 are common strings, so the whole-disk sweep uses only
+  // the values unique to a stop: triggers and the key_id.
+  const keyId = [KEY_ID.toString(), KEY_ID.toString(16).padStart(16, "0")];
+  const unique = new Set<string>(keyId);
+  for (const s of stops) { unique.add(s.trigger_e8); unique.add(wire(BigInt(s.trigger_e8))); }
+  const pats = new Set<string>(unique);
+  for (const s of stops) { pats.add(s.size_e8); pats.add(wire(BigInt(s.size_e8))); }
   const patterns = [...pats].join("\n") + "\n";
   const ids = stops.map((s) => s.id).join("\n") + "\n";
   // Patterns travel on stdin and live only in a shell variable on the host: never in argv (sudo
@@ -254,13 +293,16 @@ function cmdGrep() {
     `echo "${label} varlog $(printf '%s\\n' "$P" | sudo grep -rFwoh -f /dev/stdin /var/log 2>/dev/null | wc -l)"; ` +
     `echo "${label} home $(f ~ --exclude-dir=node_modules --exclude-dir=.npm --exclude-dir=.cache)"; ` +
     `echo "${label} tmp $(f /tmp)"`;
+  const disk = (label: string) => `printf '%s\\n' "$(cat)" | sudo grep -raFwoh -f /dev/stdin / --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev --exclude-dir=run 2>/dev/null | wc -l | sed 's/^/${label} disk /'`;
   const res = ssh(`bash -c '${script("plain").replace(/'/g, "'\\''")}'`, patterns);
   const ctl = ssh(`bash -c '${script("control").replace(/'/g, "'\\''")}'`, ids);
-  const parse = (s: string) => Object.fromEntries(s.trim().split("\n").map((l) => { const [, where, n] = l.split(" "); return [where, Number(n)]; }));
-  const plain = parse(res);
-  const control = parse(ctl);
+  const diskRes = ssh(`bash -c '${disk("plain").replace(/'/g, "'\\''")}'`, [...unique].join("\n") + "\n");
+  const diskCtl = ssh(`bash -c '${disk("control").replace(/'/g, "'\\''")}'`, ids);
+  const parse = (s: string) => Object.fromEntries(s.trim().split("\n").map((l) => { const [, where, n] = l.trim().split(/\s+/); return [where, Number(n)]; }));
+  const plain = { ...parse(res), ...parse(diskRes) };
+  const control = { ...parse(ctl), ...parse(diskCtl) };
   const hits = Object.values(plain).reduce((a, b) => a + b, 0);
-  out("grep.jsonl", { kind: "result", stops: stops.length, patterns: pats.size, hits, per_source: plain, positive_control_stop_ids: control, command: script("plain") });
+  out("grep.jsonl", { kind: "result", stops: stops.length, patterns: pats.size, disk_patterns: unique.size, hits, per_source: plain, positive_control_stop_ids: control, command: script("plain"), disk_command: disk("plain") });
   console.log(JSON.stringify({ stops: stops.length, patterns: pats.size, hits, per_source: plain, positive_control_stop_ids: control }));
 }
 
@@ -281,7 +323,7 @@ const relaunch = process.env.ION_RELAUNCH ?? "bash ~/ion-relayer/relaunch-enclav
 if (cmd === "setup") await cmdSetup();
 else if (cmd === "runs") await cmdRuns(Number(a1 ?? 10), Number(a2 ?? 3));
 else if (cmd === "backstop") await cmdBackstop();
-else if (cmd === "restart") await cmdRestart(relaunch);
+else if (cmd === "restart") await cmdRestart(relaunch, Number(a1 ?? 8));
 else if (cmd === "grep") cmdGrep();
 else if (cmd === "cleanup") await cmdCleanup();
 else console.log("usage: done-line.ts setup | runs [n] [bps] | backstop | restart | grep | cleanup");

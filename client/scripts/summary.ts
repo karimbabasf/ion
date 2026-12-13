@@ -74,18 +74,20 @@ const pass1 = ten.length === 10 && latency.within_1s === 10 && (pct(enclaveMs, 9
 
 // 2. Backstop timeline.
 const bs = rows("backstop.jsonl");
-const bsEnd = bs.find((r) => r.kind === "result");
+const bsEnd = bs.findLast((r) => r.kind === "result");
 const pass2 = !!bsEnd?.fired_by_fast_key && !!bsEnd?.fill;
 
 // 3. Restart.
 const rs = rows("restart.jsonl");
-const rsEnd = rs.find((r) => r.kind === "result");
-const pass3 = !!rsEnd && rsEnd.live_before >= 3 && rsEnd.attestation_verified && rsEnd.reported_all_live && !!rsEnd.fired_after_restart?.ok;
+const rsEnd = rs.findLast((r) => r.kind === "result");
+const pass3 = !!rsEnd && !rsEnd.error && rsEnd.live_before >= 3 && rsEnd.attestation_verified && rsEnd.resealed_to_new_epoch && rsEnd.reported_all_live && rsEnd.all_fired;
 
 // 4. Grep proof.
 const gp = rows("grep.jsonl");
-const gpEnd = gp.find((r) => r.kind === "result");
-const pass4 = !!gpEnd && gpEnd.patterns > 0 && gpEnd.hits === 0;
+const gpEnd = gp.findLast((r) => r.kind === "result");
+// The positive control (stop ids, which storage and logs do hold) must hit, or the grep proves nothing.
+const controlHits = gpEnd ? Object.values(gpEnd.positive_control_stop_ids as Record<string, number>).reduce((a, b) => a + b, 0) : 0;
+const pass4 = !!gpEnd && gpEnd.patterns > 0 && gpEnd.hits === 0 && controlHits > 0;
 
 console.log(JSON.stringify({
   "1_latency": { pass: pass1, ...latency, runs: verdicts },

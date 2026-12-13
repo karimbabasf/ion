@@ -81,6 +81,16 @@ route("POST", "/stops", async (b) => {
   return { id: b.id, add_sig: add.callback_sig, seal_sig: seal.callback_sig, stored_ms: tStored, sealed_ms: Date.now(), sealed, epoch: st.epoch, total_ms: Date.now() - t0 };
 });
 
+// A stop stored by POST /stops whose seal failed is live but unarmed until the next watcher
+// onboards: the phone retries the seal here.
+route("POST", "/stops/:id/seal", async (_b, p) => {
+  need(HEX(16).test(p.id), "id");
+  const st = await chain.watcherState();
+  if (/^0+$/.test(st.x25519)) throw new Error("no watcher registered");
+  const seal = await chain.sealStop(p.id);
+  return { id: p.id, seal_sig: seal.callback_sig, sealed: seal.events.some((e) => e.name === "StopSealed"), epoch: st.epoch, sealed_ms: Date.now() };
+});
+
 route("POST", "/stops/:id/cancel", async (b, p) => {
   need(HEX(16).test(p.id) && HEX(32).test(b.pubkey ?? "") && /^\d+$/.test(b.nonce ?? "") && HEX(32).test(b.ct ?? ""), "pubkey, nonce, ct");
   const cb = await chain.cancelStop(p.id, b.pubkey, b.nonce, b.ct);
