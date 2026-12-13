@@ -1,0 +1,140 @@
+# Watcher notes: decisions, dead ends, evidence
+
+Gate: Ion G2 watcher (branch `g2-watcher`, worktree `../ion-g2-watcher`). Contract: `docs/g2-design.md` (Watcher section; not edited here). Deviations from it are listed at the end.
+
+## Decisions and why
+
+- Rescue is ported (`src/rescue.rs`, about 250 lines), not taken from `arcis-compiler`. arcis-compiler 0.16.0 pulls Arcium's MPC `primitives` and `core-utils` with dev features, rayon, zk-elgamal-proof and rc-pinned crypto crates (der, pkcs8, sec1, block-buffer). All of that would sit inside the enclave that holds every stop, for a 250-line cipher. The port is pinned instead by vectors from Arcium's own TS client in both directions (`vectors/`), and by the devnet fixture once the program exists.
+- Field arithmetic: crypto-bigint 0.5.5 constant-modulus Montgomery residues (constant time, no alloc).
+- Crypto crates stay on the mature RustCrypto line (k256 0.13, x25519-dalek 2, chacha20poly1305 0.10, hkdf 0.12): one rand_core (0.6) and one generic-array across them.
+- TLS: rustls 0.23 with the ring provider and webpki-roots compiled in. The image has no CA files, no DNS: the enclave dials vsock ports and uses the host name only for SNI and certificate checks.
+- `panic = "abort"`: a bug anywhere stops the process, so heartbeats stop and the backstop takes over, instead of a half-alive watcher reporting healthy.
+- Feature `local` (TCP instead of vsock, no NSM) exists for Mac dev runs and the Mac-side order example. The enclave image is built without it.
+- Chain reads find Config, Secret and Stops by Anchor discriminator through getProgramAccounts, so the watcher needs no PDA math.
+
+## Plan
+
+1. Rescue port plus TS vectors (both directions). 2. HL signer plus SDK vectors, wire rules. 3. Account parsing, seed state machine, trade keys, trade_key box. 4. Net: vsock, TLS, HTTP keep-alive, WS. 5. Control channel. 6. NSM. 7. Reproducible EIF (Mac Docker for the binary and image, host nitro-cli for the EIF). 8. Host scripts and stub. 9. TS verifier. 10. Runs, PR, review, merge.
+
+## Open
+
+- deploy.json from the program agent does not exist yet (checked at start). Placeholders until then.
+
+## Evidence
+
+### Acceptance 2: a Rust-signed IOC lands on Hyperliquid testnet (2026-12-13)
+
+`security find-generic-password -s ion-hl-testnet-wallet-2 -a ion -w | cargo run --example hl_order --features local` (from the Mac). The example runs the production path: a stop sealed with a test MXE key, decrypted and armed by `state::Core`, fired by a live activeAssetCtx mark, signed with a trade key from the production HKDF derivation that wallet 2 approved as agent `ionwatch`.
+
+```
+approveAgent signer matches the SDK vector
+wallet 2: 0x125abbe9b626c1515c7392f1b2b27f9f40192c6d
+trade key for a random key_id: 0x29fbd58b58166c0b61402c47989dd63d94be4811
+approveAgent: http 200 {"status":"ok","response":{"type":"default"}}
+BTC mark 49069 ; size 0.00025
+order 1 (open): 1141 ms http 200 {..."filled":{"totalSz":"0.00025","avgPx":"49077.0","oid":67061553445}}
+order 2 (reduce-only close): 1242 ms http 200 {..."filled":{"totalSz":"0.00025","avgPx":"49074.0","oid":67061555924}}
+```
+Both filled: the wire format, signature, HKDF trade key, sealed-stop decrypt and the 5% IOC limit (51521 buy, 46613 sell, 5 significant figures) are right. Times are from SF, not Tokyo.
+
+### Reproducibility so far (2026-12-13)
+
+- Two clean image builds (second after `docker builder prune -af`) of the placeholder config: identical image tar `64e1803d...f172` and binary `3e733bd8...818c` (2,429,272 bytes). Build: `scripts/build-image.sh` (rust@sha256:a41f7740..., `--locked`, `rewrite-timestamp=true`, SOURCE_DATE_EPOCH=0).
+- Two `nitro-cli build-enclave` runs (Nitro CLI 1.5.4, host) from one tar give identical PCR0/1/2, while the EIF files differ (`6994...` vs `ac72...`): the EIF metadata section carries the build time, which no PCR covers. Compare PCRs, never EIF hashes.
+- Real-config image (program 8qeUMZ..., commit 0bddd21): tar `fb9c2e86ccbbd1d25c6a2f64d85c8462a3a4641df62092aceb910a13071bfc0d`, binary `1ea1812ca9200d0bca3d6bd6ea81c970c5193274e65e22a06e829bf610ee83d3`, PCR0 `e86c4554f332dbc8b49cb7dad2e4dac4b1c82ba487567b0764c2b90630a5b29cd1879474f20ecfc1e2899be2bc4e9594`, PCR1 `3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03`, PCR2 `18acbe3bf65cc3d5a21d5bd0c875f019227103c85767cc0975097af91d598880bdedb4e7daac3d9100e09fb5ea15c17c`. Not yet recorded in pcrs.json (needs the final two-build pass, below).
+
+### Acceptance 5: from inside the enclave (debug run, real config, host console)
+
+```
+[1797146924519] clock: within -324 ms of the NSM timestamp
+[1797146924547] boot: hyperliquid meta, 213 perps
+[1797146925219] boot: getProgramAccounts config=true secret=true stops=1 armed=0 in 670 ms; secret_state=awaiting_seal
+[1797146925224] control: connected, hello sent
+[1797146925241] marks: subscribed ["BTC", "ETH", "SOL", "HYPE"]
+[1797146925271] marks: first activeAssetCtx mark for BTC
+[1797146925613] chain: programSubscribe ok (199712)
+```
+Stub on the host saw `hb` every 5000 +/- 1 ms with `mark_age_ms` 135 to 1056 for all four coins. The one stop is the fixture stop, sealed to the TEST key's epoch 2, so it is correctly not armed.
+
+### Acceptance 6: devnet fixture (`cargo test --test devnet_fixture`)
+
+Both tests pass: the real MXE's sealed Stop and Secret (program 8qeUMZ..., captured into `tests/fixtures/devnet-fixture.json`) decrypt with the TEST key to the expected stop and seed, and the same accounts drive `state::Core` to secret `ready` and one armed stop.
+
+## Handoff (2026-12-13, context retired at about 400k)
+
+State:
+- Branch `g2-watcher`, worktree `../ion-g2-watcher`. All code committed except what the last commit of this session adds (verify/).
+- On the host now: a DEBUG enclave of the real-config image (PCRs read as zero), `ion-vsock-{hl,solana,control}` units active, and `node ~/ion/host/stub-relayer.mjs --attest out/attest-debug.json` running (log `~/ion/out/stub-debug.log`). Host dir `~/ion/{host,out}`.
+- `verify/attestation.ts` passes on the debug document (chain to the pinned AWS root, COSE signature, nonce, public_key = hello x25519). `verify/trade-key.ts` box matches the Rust vector by construction of the test; its self-test also needs `verify/fixtures/attestation.json` and `pcrs.json` (step 3).
+- Open decision with the lead: the fixture Secret landed on the production deployment (8qeUMZ...), so production trade keys derive from the published test seed. If the lead picks a fresh deployment: `scripts/bake-config.sh <new deploy.json>`, rebuild, rerun steps 2 to 4.
+
+Next steps, in order:
+1. `cargo test --features local` and `cargo test` (vectors need `npm ci` in `vectors/`).
+2. Final reproducible pair: `scripts/build-image.sh` twice with `docker builder prune -af` between; copy each tar to the host and run `host/build-eif.sh`; write `watcher/pcrs.json` as {nitro_cli: "1.5.4", build: [the two commands], image_tar_sha256, binary_sha256, measurements: {PCR0, PCR1, PCR2}}.
+3. Production run: `host/stop.sh`; restart the stub as `node host/stub-relayer.mjs --attest out/attest-prod.json`; `host/run.sh out/ion-watcher.eif` (non-debug). Copy `attest-prod.json` to `verify/fixtures/attestation.json` and add `debug_doc_b64` from `attest-debug.json` (negative case). Run `node verify/attestation.ts --self-test`, `node verify/trade-key.ts --self-test`, and `node verify/attestation.ts --doc verify/fixtures/attestation.json` (acceptance 4 line). Record the hb gaps from the stub log.
+4. `watcher/README.md`: what it is, how to build, run, test; the control channel reference (below).
+5. Push, PR to main, harsh self-review with `gh pr review --comment` (security pass list in the brief), fix Critical and Important, `gh pr merge --squash --delete-branch`. Leave the production enclave running; report its x25519 (from the hello in the stub log) and PCRs.
+
+Control channel as built (for README and the relayer):
+- enclave to relayer: `hello{x25519, secret_state, store_secret?{pubkey, nonce, cts[2]}}` (sent on connect and again whenever secret_state changes; nonce = hex of the 16 little-endian bytes of the u128), `hb{seq, ts, x25519, stops, secret_state, mark_age_ms{coin: ms|null}}` every 5 s, `fired{id, recv_ms, sent_ms, ack_ms, recv_to_ack_us, ok, oid, err_kind}`, `resp{rid, ...}`.
+- secret_state: unknown, offered, awaiting_seal, ready, mismatch. err_kind: no_meta, size_rounds_to_zero, connect_failed, ambiguous, timeout, http_<code>, bad_json, venue_rejected, order_rejected, unknown_status.
+- relayer to enclave: `attest{rid, nonce(hex, 1..64 bytes)}` -> `{doc}`; `trade_key{rid, client_pub, box_nonce, box}` -> `{address, doc}` or `{err: seed_not_ready|bad_box|bad_request}`; `refresh{rid}` -> `{ok: true}`; anything else -> `{err: unknown_type}`. rid: string up to 64 chars or a number. Lines over 16 KiB drop the connection.
+
+Deviations from docs/g2-design.md (for the PR and the doc owner):
+- hello is re-sent when secret_state changes, so the relayer always holds the current store_secret offer.
+- programSubscribe runs without filters and classifies accounts by discriminator (gets Config and Secret changes at once).
+- Closed (cancelled or retired) stops leave the armed set at the next 30 s sweep: programSubscribe does not notify a close (the account leaves the program). A cancelled stop can still fire inside that window. Fix later: accountSubscribe per armed stop, or logsSubscribe for StopCancelled.
+- Added: the clock is checked against the NSM-signed timestamp at boot and every 10 minutes and set when off by more than 1 s (HL nonces and certificate validity must not depend on the host's clock).
+- Rescue is a port, not an arcis-compiler dependency (see Decisions).
+
+## Handoff addendum (after the RETIRE-ME report)
+
+- Lead decision (b): a fresh production deployment with an empty Secret. 8qeUMZ... is the FIXTURE deployment only. `tests/fixtures/devnet-fixture.json` holds 8qeUMZ data on purpose. When the fresh deploy.json exists: `scripts/bake-config.sh <path>`, then steps 1 to 5 above. The done-line runs use the fresh program id.
+- The Secret is NOT write-once: `reset_secret()` (admin) zeroes it (g2-program, 2026-12-13). Bug to fix first: `state::Core::advance_seed` only offers a seed from `Unknown`. A watcher that booted with Secret stored (`awaiting_seal`) or `mismatch` stays there when Secret goes back to empty. Fix: on `status == EMPTY` from Awaiting or Mismatch, go to Offered (reuse our own seed if we hold one, else make a fresh one). From Ready, offer the same seed again, so store_secret restores it and every approved agent key survives; keep firing meanwhile. Add a test: boot with stored, then reset to empty, expect "offered" plus a hello with store_secret (control.rs already re-sends hello on a state change). Until then the relayer was told to restart the enclave after reset_secret.
+- g2-relayer was given the control format above. Differences from its guesses: `hb.stops` is a count; hello repeats on a state change.
+- g2-relayer request (for done-line item 3, "the new enclave reports every live stop id, no plaintext"): add `"ids": [hex16, ...]` to `hb`, the armed stop ids sorted, next to `stops` (keep the count). Ids are public on chain. Touch `control::heartbeat` (add a `Core::armed_ids()` in state.rs) and the hb key-count test (7 keys become 8), and record it as a deviation from g2-design.md. Tell g2-relayer when an EIF with `ids` is built. Its store_secret nonce handling (deserializeLE of the 16 hex bytes) is correct: the enclave encrypts with `u128::from_le_bytes(nonce)`.
+- g2-relayer request (contract hygiene, ships in the same rebuild): the store_secret nonce must stay below 2^64, matching the client-nonce rule (program nonces start at 2^64, client nonces stay below; relayer/src/ion.ts clientNonce). In `keys::StoreSecretOffer::new`, fill only `nonce[..8]` and leave bytes 8..15 zero. Add an assertion to `store_secret_offer_decrypts_with_the_mxe_side_key`. The one-time ephemeral key already rules out reuse; this is about the contract.
+- Production deployment (g2-program, deploy.json top level on g2-hidden-stops commit 3601690): program `BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU`, MXE x25519 `d22d581b2b17fa2108f0a24b158610e79b0e29e2a13db9bda3c4e060d9d3587e`, cluster offset 456. Secret is empty, watcher_epoch 0, and no test key was ever registered. The fixture (8qeUMZ...) moved under deploy.json `fixture`. `scripts/bake-config.sh` reads the top level, so it bakes production as is.
+- Safety for the next agent: the first enclave whose hello the relayer acts on supplies the only seed production will ever hold. Run the production image non-debug only, and boot it only once the build you will publish in pcrs.json is final. Never point a debug or test enclave at BR8j... while a relayer listens on 127.0.0.1:7000.
+- Host cleaned (2026-12-13): the debug enclave is terminated and the stub is stopped, so port 7000 is free for the real relayer. The three vsock-proxy units stay active. No enclave is running now.
+- docs/g2-design.md changed on g2-hidden-stops after this agent last read it: reread the Watcher section before building.
+- HOLD (g2-program, 2026-12-13): do not bake BR8jULq... into the image. Production gets a new program id once more, with an empty Secret, after a check-path fix: the check could fire a stop on prices from before the stop existed. g2-program sends the final program_id and MXE key when the program is up. Until then, test against the fixture deployment (8qeUMZ..., unchanged). Code fixes (seed reset, hb ids, nonce below 2^64) can land meanwhile; only the final build and pcrs.json wait.
+- HOLD LIFTED (g2-program, later on 2026-12-13): production stays `BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU`, upgraded in place with the review fixes (tx 5i1DqdKc..., binary sha cf7598c6...). MXE key is still `d22d581b...587e`; Secret is still empty. Bake it now.
+- The fixture program 8qeUMZ is closed. `tests/fixtures/devnet-fixture.json` (offline snapshot) is now the fixture; the test reads only that file, so nothing changes. deploy.json has no `fixture` block any more.
+- Main moved: the program PR #11 merged as 2ab34610 (includes docs/g2-design.md). Merge origin/main into g2-watcher before the PR; watcher changes stay inside `watcher/`, so expect no conflicts. Reread the design's Watcher section after the merge.
+
+## Final gate agent (2026-12-13, from the handoff)
+
+Decisions and why:
+- Seed handshake (state.rs `advance_seed`): an empty Secret from any state offers the seed the watcher holds, else a fresh one. A confirmed seed must come back unchanged (approved agent keys survive a reset_secret); an unconfirmed one is reused too, so an earlier offer of it that lands late still round-trips instead of causing a mismatch. Every read of a copy sealed to my epoch decides Ready or Mismatch from that read (not from the path taken), so a reset plus re-store between two reads is caught and a sweep older than a notification cannot leave the state stuck. A dead end: caching the last checked (epoch, nonce) made a stale empty read followed by the same sealed copy stick in awaiting_seal; removed.
+- A confirmed seed keeps signing for the life of the process (through offered, awaiting and mismatch); trade_key answers only in ready, since an agent approved for a seed the MXE does not hold dies with the process.
+- hello is re-sent when any part of it changes (`hello_update`), not only secret_state: a reset can leave and re-enter offered inside one 5 s tick with a new offer.
+- Seed equality without an early exit (admin can have chosen seeds sealed to the watcher, each compared against ours).
+- store_secret offer nonce: low 8 bytes random, high 8 zero (program `ClientNonce` rejects >= 2^64, so the old random 16 bytes would have failed store_secret on the upgraded BR8j).
+- Red to green: on the old code the reset-from-awaiting, reset-from-ready and nonce tests fail (left "awaiting_seal"/"ready" vs "offered"; nonce >= 2^64); 46 unit + 2 fixture tests pass on the new code.
+- Kept, documented (Minor): a sweep's getProgramAccounts snapshot can be older than a programSubscribe update already applied, so a stop sealed during a sweep can be dropped until the next sweep (<= 30 s, about 1% of seals). Fix later: order by context.slot (gPA withContext, notification context.slot).
+- Asked of g2-relayer (not a watcher change): send `refresh` after a StopCancelled or StopRetired callback (closes are not notified, so a cancelled stop otherwise stays armed up to 30 s), and run store_secret + seal_secret when an attested enclave re-offers after a reset_secret (its #maybeOnboard skips attested keys).
+
+### Final build and production run (2026-12-13, commit 8ec41f0 source)
+
+- Build: `scripts/build-image.sh` twice, `docker builder prune -af` between (125 crates compiled each time): both image tars `42b483c36fe43fe2dfad5bf076b7c745c03e9cf518eff537e7f5fc40b79f1f8f`, binary `66da51c101e7f95f12ddee51f4c0ae54dfd3095acb3c75e0b8e0f14909f70f23`. `host/build-eif.sh` on each tar (Nitro CLI 1.5.4): identical PCR0 `460d6ce5...54f4c3`, PCR1 `3b4a7e1b...974d03`, PCR2 `d9336755...5d57a48` (full values in `pcrs.json`); EIF files differ (d2170e14..., acd596fd...), as expected.
+- Production run: `host/run.sh ~/ion/out/ion-watcher.eif` (copy of the build-1 EIF), enclave `i-047aff760308b6dbd-enc1a26e9023f6459d`, CID 16, Flags NONE, 1 vCPU, 2048 MiB. Stub `node host/stub-relayer.mjs --attest out/attest-prod.json` (attest only, never the chain).
+- Stub log: hello x25519 `ed15ae37ef193fdd4e5dd395995825f64012472aca2573044681f87d592acb10`, secret_state offered (the empty BR8j Secret was read), offer nonce `eccd79eb6cd89bd40000000000000000` (below 2^64); 28 hb gaps 4998 to 5001 ms; every hb `ids=[]` (no stop sealed to this key yet) and `mark_age_ms` for BTC, ETH, HYPE, SOL (the coin list comes from BR8j's Config), ages 40 to 946 ms.
+- `node verify/attestation.ts --doc out/attest-prod.json --pcrs pcrs.json`: ok, PCR0 460d6ce5..., public_key = hello x25519, nonce = the stub's. Self-tests: attestation 8 of 8 (debug document rejected on PCR0), trade-key 5 of 5.
+- Left running: the production enclave (reconnects to 127.0.0.1:7000 every 1 s). Stub stopped, port 7000 free (`ss -ltn` shows no listener). Relayer control was off (`ION_CONTROL` unset) throughout. Dead end: `pkill -f "node host/stub-relayer.mjs"` over SSH kills the SSH shell itself (its command line matches); use `pgrep -f "[s]tub-relayer.mjs"`.
+
+### Review of PR #12 and the second image (2026-12-13)
+
+- Fresh opus-max review (write-up was in the session scratchpad): 0 Critical, 3 Important, 6 Minor. Fixed in 063f788: (1) no age limit on chain data: a host blocking only the Solana proxy kept cancelled stops firing; now no fire and no hb when the last full sweep started over 65 s ago (`state::CHAIN_MAX_AGE`), and both WebSockets redial after 60 s silent (`net::WS_READ_DEADLINE`; chain.rs `last_event` was written, never read). (2) trade_key user_data was sha256(label, key_id, address) next to the plaintext address: an offline 2^64 key_id search for the relayer, then orders on that user's account via add_stop; now HKDF over X25519(client, watcher) with info "user_data" || key_id || address (vector, TS verifier, README, design doc). (3) fired reports were lost on a failed write; now queued and resent on reconnect.
+- Open (needs the relayer, not fixed here): double fire across an enclave restart before retire (deterministic cloid or a `firing` pre-report the relayer records before resealing), and a control-only partition turning on the backstop while the watcher fires (a lease: relayer acks hb, watcher fires only within 8 s of an ack). Minors open: slot ordering of sweep vs notification, connect_failed loses the stop, no expiresAfter on orders, hl_asset not checked against meta, clock check fails open, verifier nonce/publicKey optional.
+- Second image: two clean builds, tar `8c9e6a8d...6241`, binary `61596457...af0b`, EIFs identical PCRs: PCR0 `a3c7ebc0...b3d5c6`, PCR2 `9b13bbf1...f258b5` (pcrs.json, commit 3c0ec2a). EIFs on the host: `~/ion/out/ion-watcher-v2-1.eif` and `-2.eif`.
+- State at 09:0x UTC: the relayer switched its control channel on after the port was freed and onboarded the FIRST image's enclave (`ed15ae37...cb10`, PCR0 460d6ce5): Config epoch 1, Secret stored and sealed to epoch 1, 1 live stop. The production seed is fixed now and survives an enclave swap via seal_secret. The relayer pins PCRs from `~/ion-relayer/app/watcher/pcrs.json` (old values) and has an old `verify/`.
+- Next: on g2-relayer's "go" (asked to sync app/watcher from the branch first): `host/stop.sh`, `sudo cp ~/ion/out/ion-watcher-v2-1.eif ~/ion/out/ion-watcher.eif`, `host/run.sh ~/ion/out/ion-watcher.eif`; the relayer re-onboards (set_watcher epoch 2, seal_secret, reseal). Then fetch a doc through the relayer API attest route with my own nonce, verify with `node verify/attestation.ts`, write it to `verify/fixtures/attestation.json` (keep debug_doc_b64), rerun both self-tests, commit, merge PR #12.
+
+### Swap to the second image (2026-12-13 09:16 UTC)
+
+- 09:15 the relayer synced app/watcher (new pcrs.json and verify/) and restarted; it then rejected the first enclave ("PCR0 mismatch: got 460d6ce5...") and turned the backstop on. That was the go.
+- 09:16:11 `host/stop.sh`, then `host/run.sh` on the build-1 EIF of the second image: enclave `i-047aff760308b6dbd-enc1a26eb0332c5565`, CID 16, Flags NONE, PCR0 a3c7ebc0.
+- Relayer log: watcher_hello `c0d5baa2...` awaiting_seal (Secret already stored by the first enclave), watcher_onboarded epoch 2 with pcr0 a3c7ebc0, backstop_off, hello ready (the seed came back through seal_secret, so agent keys approved for the first enclave's trade keys still work).
+- Attestation through the relayer API (`POST 127.0.0.1:8787/attest`, my nonce `b2e1340b...`): `node verify/attestation.ts --doc out/attest-prod-v2.json --pcrs pcrs.json --max-age-ms 300000` ok, public_key `c0d5baa2976c48d163dbf934f96fa64b5456d05a7062de4c3415d0cc0381ff0b` = Config.watcher_x25519 (epoch 2). Now the verifier fixture; self-tests 8 of 8 and 5 of 5.
+- Heartbeats (relayer `/watcher`): seq 15 to 19, gaps 5000, 4999, 5001, 4999 ms; `ids: []`, `stops: 0`, `ready`, mark ages about 1 s for BTC, ETH, HYPE, SOL; clock offset -89 ms.
