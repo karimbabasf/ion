@@ -137,7 +137,8 @@ struct AddStopSheet: View {
     @FocusState private var focused: Bool
 
     private var szDecimals: Int { model.market(position.coin)?.szDecimals ?? 0 }
-    private var mark: Decimal? { model.assetContext[position.coin]?.markPx ?? model.mids[position.coin] }
+    /// Fresh marks only: a frozen one would prefill a trigger on the wrong side (security review I6).
+    private var mark: Decimal? { model.freshMark(position.coin) }
     private var busy: Bool { stops.inFlight.contains("add:\(account.tag):\(position.coin)") }
     private var count: Int { stops.stops(for: account, coin: position.coin).count }
     private var price: Decimal? { Self.parse(priceText) }

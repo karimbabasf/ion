@@ -102,7 +102,8 @@ actor HLSocket {
     private var running = false
     private var backoff: Duration = .milliseconds(500)
     private var user: String?
-    private var coin: String?
+    private var coins: Set<String> = []
+    private var coinsVersion = 0
     private var onEvent: @Sendable (Event) -> Void = { _ in }
     private var pending: [Int: CheckedContinuation<ExchangeOutcome, Error>] = [:]
     private var timeouts: [Int: Task<Void, Never>] = [:]
@@ -112,7 +113,7 @@ actor HLSocket {
     func start(user: String?, coin: String?, onEvent: @escaping @Sendable (Event) -> Void) {
         self.onEvent = onEvent
         self.user = user
-        self.coin = coin
+        self.coins = coin.map { [$0] } ?? []
         running = true
         connect()
     }
@@ -124,12 +125,20 @@ actor HLSocket {
         if let address { for sub in Self.userSubscriptions(address) { send(["method": "subscribe", "subscription": sub]) } }
     }
 
-    /// Live mark, funding and open interest for the coin on screen.
-    func setCoin(_ next: String) {
-        guard next != coin else { return }
-        if let old = coin { send(["method": "unsubscribe", "subscription": Self.coinSubscription(old)]) }
-        coin = next
-        send(["method": "subscribe", "subscription": Self.coinSubscription(next)])
+    /// Live mark, funding and open interest for every coin the app watches: the one on screen and
+    /// every coin with a position or a hidden stop (security review I6). `version` drops a call that
+    /// arrives after a newer one.
+    func setCoins(_ next: Set<String>, version: Int) {
+        guard version > coinsVersion else { return }
+        coinsVersion = version
+        let change = Self.subscriptionChanges(from: coins, to: next)
+        for c in change.remove { send(["method": "unsubscribe", "subscription": Self.coinSubscription(c)]) }
+        for c in change.add { send(["method": "subscribe", "subscription": Self.coinSubscription(c)]) }
+        coins = next
+    }
+
+    nonisolated static func subscriptionChanges(from old: Set<String>, to new: Set<String>) -> (add: [String], remove: [String]) {
+        (new.subtracting(old).sorted(), old.subtracting(new).sorted())
     }
 
     /// Reconnects if the socket died while the app was in the background.
@@ -185,7 +194,7 @@ actor HLSocket {
         task.resume()
         send(["method": "subscribe", "subscription": .object(["type": .string("allMids")])])
         if let user { for sub in Self.userSubscriptions(user) { send(["method": "subscribe", "subscription": sub]) } }
-        if let coin { send(["method": "subscribe", "subscription": Self.coinSubscription(coin)]) }
+        for coin in coins.sorted() { send(["method": "subscribe", "subscription": Self.coinSubscription(coin)]) }
         Task { await receiveLoop(task, generation: current) }
         heartbeat?.cancel()
         // The venue closes a socket that sends nothing for 60 seconds.

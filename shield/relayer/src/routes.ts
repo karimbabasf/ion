@@ -46,7 +46,7 @@ export class CctpRoute implements FundingRoute {
     const { maxFee } = await fetchMaxFee("testnet", o.size);
     const event = Keypair.generate();
     const sig = await this.client.program.methods
-      .releaseCctp(o.index, new (await import("@anchor-lang/core")).default.BN(maxFee.toString()))
+      .releaseCctp(o.index, new (await import("@anchor-lang/core")).default.BN(maxFee.toString()), Array.from(Buffer.from(o.destination.replace(/^0x/, ""), "hex")))
       .accountsPartial({
         payer: this.client.payer.publicKey,
         shieldPool: o.pool,

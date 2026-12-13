@@ -157,6 +157,8 @@ trail.trades = { open: open.response?.data?.statuses, close: close.response?.dat
 const back = Math.floor((await hl.withdrawable(D.address)) * 1e6) / 1e6;
 const ret = await hl.usdSend(D, route.treasury().address, back.toString());
 log(`D sent ${back} USDC back to the pool treasury: ${JSON.stringify(ret)}`);
+// Stand-in: the authority vouches for the transfer by moving it into D's return account.
+trail.attestReturn = await client.attestReturn(pool, D.address, usdc(back));
 const impostor = new Wallet(Wallet.createRandom().privateKey);
 const forged = await refused("close_credit signed by a key other than D", () => client.closeCredit(pool, usdc(back), keys.X.slotId, D, impostor), "BadReturnSignature");
 const cc = await done(await client.closeCredit(pool, usdc(back), keys.X.slotId, D), `close_credit ${back} signed by D`);
