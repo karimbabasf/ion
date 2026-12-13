@@ -1,0 +1,356 @@
+import Foundation
+import Observation
+import OSLog
+
+@MainActor
+@Observable
+final class AppModel {
+    enum Phase: Equatable { case launching, onboarding, ready }
+
+    /// The bound on a market order: IOC limit at mid plus or minus this.
+    static let slippage: Decimal = 0.01
+    nonisolated static let agentName = "ion"
+    /// Relock the fast key after this long in the background.
+    static let sessionTimeout: Duration = .seconds(300)
+
+    private(set) var phase: Phase = .launching
+    private(set) var vaultAddress: String?
+    private(set) var fastAddress: String?
+    private(set) var agentApproved = false
+    private(set) var markets: [Market] = []
+    private(set) var mids: [String: Decimal] = [:]
+    private(set) var prevDay: [String: Decimal] = [:]
+    private(set) var account: AccountSummary?
+    private(set) var positions: [Position] = []
+    private(set) var openOrders: [OpenOrder] = []
+    private(set) var leverage: [String: LeverageSetting] = [:]
+    private(set) var assetContext: [String: AssetContext] = [:]
+    private(set) var connected = false
+    private(set) var receipts: [OrderReceipt] = []
+    private(set) var inFlight: Set<String> = []
+    private(set) var tradingUnlocked = false
+    var selectedCoin: String = UserDefaults.standard.string(forKey: "selectedCoin") ?? "BTC" {
+        didSet {
+            UserDefaults.standard.set(selectedCoin, forKey: "selectedCoin")
+            let coin = selectedCoin
+            Task { await socket.setCoin(coin) }
+        }
+    }
+
+    private var marketIndex: [String: Market] = [:]
+    private let socket = HLSocket()
+    private var fastKey: SecpKey?
+    private var lastNonce: Int64 = 0
+    private var backgroundedAt: ContinuousClock.Instant?
+    let latencyLog = LatencyLog()
+
+    var lastReceipt: OrderReceipt? { receipts.first }
+    var selectedMarket: Market? { marketIndex[selectedCoin] }
+    func market(_ coin: String) -> Market? { marketIndex[coin] }
+
+    // MARK: lifecycle
+
+    func launch() async {
+        vaultAddress = VaultKeyStore.address
+        fastAddress = FastKeyStore.address
+        agentApproved = FastKeyStore.isApproved
+        phase = vaultAddress == nil ? .onboarding : .ready
+        await socket.start(user: vaultAddress, coin: selectedCoin) { [weak self] event in
+            Task { @MainActor in self?.apply(event) }
+        }
+        await loadMarkets()
+        if phase == .ready { await afterWalletReady() }
+    }
+
+    func sceneActive() {
+        Task { await socket.ensureConnected() }
+        if let backgroundedAt, backgroundedAt.duration(to: .now) > Self.sessionTimeout {
+            fastKey = nil
+            tradingUnlocked = false
+        }
+        backgroundedAt = nil
+    }
+
+    func sceneBackground() {
+        backgroundedAt = .now
+    }
+
+    private func loadMarkets() async {
+        do {
+            let (list, prev) = try await HLHTTP.marketsAndPrevDay()
+            markets = list
+            marketIndex = Dictionary(list.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+            prevDay = prev
+            if marketIndex[selectedCoin] == nil { selectedCoin = "BTC" }
+        } catch {
+            hlLog.error("markets: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func afterWalletReady() async {
+        guard let vault = vaultAddress else { return }
+        async let agents = try? HLHTTP.approvedAgents(user: vault)
+        async let lev = try? HLHTTP.leverage(user: vault, coin: selectedCoin)
+        if let list = await agents, let fast = fastAddress {
+            agentApproved = list.contains(fast)
+            FastKeyStore.isApproved = agentApproved
+        }
+        if let setting = await lev { leverage[selectedCoin] = setting }
+        await unlockTrading()
+    }
+
+    private func apply(_ event: HLSocket.Event) {
+        switch event {
+        case .connected(let up): connected = up
+        case .mids(let next): mids = next
+        case .account(let summary, let list):
+            account = summary
+            positions = list.sorted { abs($0.positionValue) > abs($1.positionValue) }
+        case .openOrders(let list): openOrders = list
+        case .assetContext(let coin, let ctx):
+            assetContext[coin] = ctx
+            if let prev = ctx.prevDayPx { prevDay[coin] = prev }
+        }
+    }
+
+    // MARK: wallet
+
+    func createWallet() async throws {
+        let vault = try VaultKeyStore.create()
+        fastKey = try FastKeyStore.createFresh()
+        tradingUnlocked = true
+        vaultAddress = vault
+        fastAddress = fastKey?.address
+        agentApproved = false
+        phase = .ready
+        await socket.setUser(vault)
+        await refreshLeverage(coin: selectedCoin)
+    }
+
+    /// Face ID once per session; the fast key then stays in memory until the session times out.
+    @discardableResult
+    func unlockTrading() async -> Bool {
+        if fastKey != nil { return true }
+        do {
+            fastKey = try await FastKeyStore.unlock(reason: "Unlock trading")
+            tradingUnlocked = true
+            return true
+        } catch {
+            hlLog.error("unlock: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
+    /// Signs approveAgent with the vault key (Face ID) for the current fast key, or a fresh one if
+    /// the current key was approved before. Returns an error message for the screen, or nil.
+    func approveTrading() async -> String? {
+        guard !inFlight.contains("approve") else { return nil }
+        inFlight.insert("approve")
+        defer { inFlight.remove("approve") }
+        do {
+            // The pending (never approved) key is reused; an approved key is only replaced by a
+            // new one held in memory until the venue accepts it.
+            let candidate: SecpKey
+            let rotating: Bool
+            if !FastKeyStore.isApproved, let current = fastKey {
+                (candidate, rotating) = (current, false)
+            } else if !FastKeyStore.isApproved, FastKeyStore.address != nil {
+                (candidate, rotating) = (try await FastKeyStore.unlock(reason: "Unlock trading"), false)
+            } else {
+                (candidate, rotating) = (try SecpKey.generate(), true)
+            }
+            let agent = candidate.address
+            let nonce = nextNonce()
+            let signature = try await VaultKeyStore.withVaultKey(reason: "Approve this phone's trading key") { vault in
+                try HLSigner.signApproveAgent(agentAddress: agent, agentName: Self.agentName, nonce: nonce, vaultKey: vault)
+            }
+            let action = HLActions.approveAgent(agentAddress: agent, agentName: Self.agentName, nonce: nonce)
+            let outcome = try await send(HLActions.exchangePayload(action: action, nonce: nonce, signature: signature))
+            if case .rejected(let message) = outcome {
+                return message.hasPrefix("Must deposit") ? "Fund this wallet with testnet USDC first, then approve." : message
+            }
+            if rotating {
+                do { try FastKeyStore.store(candidate) } catch {
+                    // The venue now trusts a key this phone failed to keep: approving again fixes it.
+                    return "Approved, but the new key could not be saved. Approve again."
+                }
+            }
+            fastKey = candidate
+            fastAddress = agent
+            tradingUnlocked = true
+            agentApproved = true
+            FastKeyStore.isApproved = true
+            return nil
+        } catch DeviceAuthError.cancelled {
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    // MARK: trading
+
+    /// Opens or adds to a position. `limitPrice` nil means market (IOC at mid plus or minus 1%).
+    func placeOrder(isBuy: Bool, notional: Decimal, limitPrice: Decimal?, tappedAt: ContinuousClock.Instant) async {
+        let coin = selectedCoin
+        let kind: OrderReceipt.Kind = limitPrice == nil ? .market : .limit
+        do {
+            guard let market = marketIndex[coin], let mid = mids[coin] else {
+                throw ReceiptError(message: "No price for \(coin) yet.", ambiguous: false)
+            }
+            guard notional >= HLWire.minimumNotional else { throw ReceiptError(message: HLWireError.belowMinimumNotional.errorDescription!, ambiguous: false) }
+            let price: Decimal
+            if let limitPrice {
+                price = HLWire.validPrice(limitPrice, szDecimals: market.szDecimals, isBuy: isBuy)
+            } else {
+                price = HLWire.marketLimit(mid: mid, isBuy: isBuy, slippage: Self.slippage, szDecimals: market.szDecimals)
+            }
+            let size = try HLWire.floorSize(notional / price, szDecimals: market.szDecimals)
+            let order = HLActions.Order(asset: market.index, isBuy: isBuy, price: price, size: size,
+                                        reduceOnly: false, tif: limitPrice == nil ? .ioc : .gtc)
+            await submit(HLActions.order([order]), kind: kind, coin: coin, isBuy: isBuy, tappedAt: tappedAt)
+        } catch {
+            record(kind: kind, coin: coin, isBuy: isBuy, outcome: .failure(receiptError(error)), tappedAt: tappedAt)
+        }
+    }
+
+    /// Closes the whole position with a reduce-only IOC at mid plus or minus 1%.
+    func close(_ position: Position, tappedAt: ContinuousClock.Instant) async {
+        let isBuy = !position.isLong
+        do {
+            guard let market = marketIndex[position.coin], let mid = mids[position.coin] else {
+                throw ReceiptError(message: "No price for \(position.coin) yet.", ambiguous: false)
+            }
+            let price = HLWire.marketLimit(mid: mid, isBuy: isBuy, slippage: Self.slippage, szDecimals: market.szDecimals)
+            let order = HLActions.Order(asset: market.index, isBuy: isBuy, price: price, size: abs(position.size),
+                                        reduceOnly: true, tif: .ioc)
+            await submit(HLActions.order([order]), kind: .close, coin: position.coin, isBuy: isBuy, tappedAt: tappedAt, key: "close:\(position.coin)")
+        } catch {
+            record(kind: .close, coin: position.coin, isBuy: isBuy, outcome: .failure(receiptError(error)), tappedAt: tappedAt)
+        }
+    }
+
+    func cancel(_ order: OpenOrder) async {
+        guard let market = marketIndex[order.coin] else { return }
+        await submit(HLActions.cancel(asset: market.index, oid: order.oid), kind: .cancel, coin: order.coin,
+                     isBuy: order.isBuy, tappedAt: .now, key: "cancel:\(order.oid)")
+    }
+
+    /// Sets leverage for a coin ahead of time, so a trade never waits on it. Returns an error
+    /// message or nil.
+    func setLeverage(coin: String, value: Int, isCross: Bool) async -> String? {
+        guard let market = marketIndex[coin] else { return "Unknown market." }
+        let receipt = await submit(HLActions.updateLeverage(asset: market.index, isCross: isCross, leverage: value),
+                                   kind: .leverage, coin: coin, isBuy: true, tappedAt: .now, key: "leverage:\(coin)", log: false)
+        switch receipt?.outcome {
+        case .success(.rejected(let message)): return friendly(message)
+        case .failure(let error): return error.message
+        case .success: leverage[coin] = LeverageSetting(value: value, isCross: isCross); return nil
+        case nil: return nil
+        }
+    }
+
+    /// The open position in a coin, if any.
+    func position(_ coin: String) -> Position? { positions.first { $0.coin == coin } }
+
+    func refreshLeverage(coin: String) async {
+        guard let vault = vaultAddress, let setting = try? await HLHTTP.leverage(user: vault, coin: coin) else { return }
+        leverage[coin] = setting
+    }
+
+    /// Signs with the fast key and posts. The hot path: everything here runs between a tap and the
+    /// venue's answer.
+    @discardableResult
+    private func submit(_ action: MsgValue, kind: OrderReceipt.Kind, coin: String, isBuy: Bool,
+                        tappedAt: ContinuousClock.Instant, key: String = "order", log: Bool = true) async -> OrderReceipt? {
+        guard !inFlight.contains(key) else { return nil }
+        inFlight.insert(key)
+        defer { inFlight.remove(key) }
+        do {
+            guard await unlockTrading(), let fastKey else {
+                throw ReceiptError(message: "Trading is locked. Unlock with Face ID.", ambiguous: false)
+            }
+            let nonce = nextNonce()
+            let signature = try HLSigner.signL1(action, nonce: nonce, key: fastKey)
+            let outcome = try await send(HLActions.exchangePayload(action: action, nonce: nonce, signature: signature))
+            return record(kind: kind, coin: coin, isBuy: isBuy, outcome: .success(outcome), tappedAt: tappedAt, log: log)
+        } catch {
+            return record(kind: kind, coin: coin, isBuy: isBuy, outcome: .failure(receiptError(error)), tappedAt: tappedAt, log: log)
+        }
+    }
+
+    /// WebSocket first; HTTPS only when the socket is down or the frame failed to go out, both of
+    /// which mean nothing reached the venue, so the fallback cannot double an order.
+    private func send(_ payload: MsgValue) async throws -> ExchangeOutcome {
+        do {
+            return try await socket.post(payload)
+        } catch HLClientError.notConnected, HLClientError.sendFailed {
+            return try await HLHTTP.exchange(payload)
+        }
+    }
+
+    @discardableResult
+    private func record(kind: OrderReceipt.Kind, coin: String, isBuy: Bool, outcome: Result<ExchangeOutcome, ReceiptError>,
+                        tappedAt: ContinuousClock.Instant, log: Bool = true) -> OrderReceipt {
+        let elapsed = tappedAt.duration(to: .now)
+        let ms = Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
+        let receipt = OrderReceipt(kind: kind, coin: coin, isBuy: isBuy, outcome: outcome, latencyMs: ms, at: .now)
+        receipts.insert(receipt, at: 0)
+        if receipts.count > 50 { receipts.removeLast() }
+        if log, kind != .cancel { latencyLog.append(receipt, fastAddress: fastAddress) }
+        return receipt
+    }
+
+    private func receiptError(_ error: Error) -> ReceiptError {
+        if let e = error as? ReceiptError { return e }
+        if let e = error as? HLClientError { return ReceiptError(message: e.errorDescription ?? "Network error.", ambiguous: e.isAmbiguous) }
+        if let e = error as? LocalizedError, let text = e.errorDescription { return ReceiptError(message: text, ambiguous: false) }
+        return ReceiptError(message: error.localizedDescription, ambiguous: false)
+    }
+
+    /// The venue's words, turned into what they mean for this person.
+    func friendly(_ message: String) -> String {
+        if let fast = fastAddress, message.contains("does not exist"), message.lowercased().contains(fast) {
+            return "Rejected. Approve your trading key on the Wallet tab first."
+        }
+        if message.hasPrefix("Must deposit") { return "Rejected. Send testnet USDC to this wallet first." }
+        if message.contains("Insufficient margin") { return "Rejected. Not enough margin: add funds or lower the size." }
+        return message
+    }
+
+    /// Unix milliseconds, strictly increasing: the venue keeps the 100 highest nonces per signer
+    /// and refuses repeats.
+    private func nextNonce() -> Int64 {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        lastNonce = max(now, lastNonce + 1)
+        return lastNonce
+    }
+}
+
+/// Tap-to-answer times, one CSV line per action, in the app's Documents folder.
+struct LatencyLog {
+    let url = URL.documentsDirectory.appending(path: "latency.csv")
+
+    func append(_ receipt: OrderReceipt, fastAddress: String?) {
+        let outcome: String
+        switch receipt.outcome {
+        case .success(.filled(let size, let px, _)): outcome = "filled \(size)@\(px)"
+        case .success(.resting(let oid)): outcome = "resting \(oid)"
+        case .success(.accepted): outcome = "accepted"
+        case .success(.rejected(let message)): outcome = "rejected: \(message)"
+        case .failure(let error): outcome = "error: \(error.message)"
+        }
+        let line = [
+            ISO8601DateFormatter().string(from: receipt.at), receipt.kind.rawValue, receipt.coin,
+            receipt.isBuy ? "buy" : "sell", String(receipt.latencyMs), fastAddress ?? "",
+            "\"" + outcome.replacingOccurrences(of: "\"", with: "'") + "\"",
+        ].joined(separator: ",") + "\n"
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(Data(line.utf8))
+            try? handle.close()
+        } else {
+            try? Data(("time,kind,coin,side,ms,signer,outcome\n" + line).utf8).write(to: url)
+        }
+    }
+}
