@@ -9,7 +9,7 @@ To fold into NOTES.md. Code: `Ion/Crypto/{Field25519,Shake256,Rescue,ArciumCiphe
 | Rescue is a line-for-line port of `watcher/src/rescue.rs` (same names, same constant generation, same CTR layout) | That file already reproduces Arcium's TS client; a second independent reading of arcis would be a second place to get it wrong. Pinned by all of `rescue_ts.json`: 6 KDF keys, 36 cases both directions plus decrypt at every start offset, 16 hashes. |
 | Field: four `UInt64` limbs, schoolbook multiply unrolled, reduce with 2^256 = 38 | No bignum dependency. Not constant time: inputs are the phone's own stop values and public ciphertexts, and only the phone could time it. |
 | `mac` uses `multipliedFullWidth` plus 64-bit carries, not `UInt128` arithmetic | Same speed in Release, 9x faster in Debug (UInt128 ops: 2.6 us per field multiply at -Onone vs 0.28 us). The vector tests went from 68 s to 3 s. |
-| Exponentiation: left-to-right 4-bit window | x^(1/5) is a 255-bit exponent, 50 of them per Rescue block; the window saves about half the multiplies. |
+| Exponentiation: left-to-right 4-bit window | x^(1/5) is a 255-bit exponent, 50 of them per Rescue block; the window cuts the non-squaring multiplies per exponentiation from about 128 to about 76. |
 | SHAKE256 reuses `Keccak256`'s Keccak-f (now `absorb(_:pad:)` and `permute` are internal) | Same 136-byte rate; only the pad byte differs (0x1F). Keccak256.hash behavior and tests unchanged. |
 | Round constants and MDS matrices are `static let` | Computed once per process (about 2 ms in Release on a Mac). |
 | Tests use Swift Testing, not XCTest | Every existing file in IonTests uses Swift Testing; parameterized `@Test(arguments:)` lets the 36 cases run as separate cases. |
