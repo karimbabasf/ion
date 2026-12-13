@@ -31,8 +31,8 @@ struct NitroAttestationTests {
     @Test func realDocumentPasses() throws {
         let fx = try Self.fixture()
         let v = try verify(fx.doc, nonce: fx.nonce, publicKey: fx.x25519)
-        #expect(v.moduleId == "i-047aff760308b6dbd-enc01a26eb0332c5565")
-        #expect(v.timestamp == Date(timeIntervalSince1970: 1_797_153_406.698))
+        #expect(v.moduleId == "i-047aff760308b6dbd-enc01a271b4af1e9f79")
+        #expect(v.timestamp == Date(timeIntervalSince1970: 1_797_204_070.627))
         #expect(v.pcrs[0]?.hexString == WatcherPCRs.production.pcr0)
         #expect(v.pcrs[1]?.hexString == WatcherPCRs.production.pcr1)
         #expect(v.pcrs[2]?.hexString == WatcherPCRs.production.pcr2)
@@ -87,7 +87,7 @@ struct NitroAttestationTests {
 
     @Test func rejectsAStaleDocument() throws {
         let fx = try Self.fixture()
-        let t = Date(timeIntervalSince1970: 1_797_153_406.698)
+        let t = Date(timeIntervalSince1970: 1_797_204_070.627)
         #expect(throws: AttestationError.stale) {
             try verify(fx.doc, nonce: fx.nonce, publicKey: fx.x25519, maxAge: 60, now: t + 3600)
         }
@@ -133,7 +133,7 @@ struct NitroAttestationTests {
               let leaf = try CBOR.decode(payload)["certificate"]?.data
         else { Issue.record("fixture shape"); return }
         let bundle = items.compactMap(\.data)
-        let t = Date(timeIntervalSince1970: 1_797_153_406.698)
+        let t = Date(timeIntervalSince1970: 1_797_204_070.627)
         _ = try NitroAttestation.verifyChain(leaf: leaf, bundle: bundle, root: NitroAttestation.awsRootG1, at: t)
         #expect(throws: AttestationError.self) {
             try NitroAttestation.verifyChain(leaf: leaf, bundle: bundle, root: NitroAttestation.awsRootG1, at: t + 86_400 * 365)

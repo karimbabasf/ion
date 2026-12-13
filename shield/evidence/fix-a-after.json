@@ -1,0 +1,80 @@
+{
+  "at": "2026-12-13T23:11:18.152Z",
+  "program": "CGARbtNupMSdeCGT1qvULvRcaxmRqZPikhY9H6y6MHDY",
+  "upgraded": true,
+  "fundings": [
+    {
+      "destination": "0xbe34BaBAfe1DBC8027058F1183786feD8584d081",
+      "batch": "95fPo8ta16cwnrq2MAfStGYauJkENUgQK4FQPC8KxXZ5",
+      "index": 0
+    },
+    {
+      "destination": "0xf9e9Df2aA0f1D55B7c8484917c309f9F596583f1",
+      "batch": "95fPo8ta16cwnrq2MAfStGYauJkENUgQK4FQPC8KxXZ5",
+      "index": 1
+    }
+  ],
+  "release": "5hzQDRULB4x68X5fMVpCuB8RkCyxm8HeHMJFfV9FoitzqF27ZBQHvzjSgKyBZQjKnhPsGgR5ik9kvRFncJidoQTJ",
+  "attest": "7PyUqkxFzjbmPEKaftcJjYgUPVAzhF6Y43SQvvsaTqCKd8jaJkLjYsmxeLgjnaojcDCEQMQL6RQBBcWw8p3JAHx",
+  "credit": {
+    "sig": "2TgWmhqz4F1AVDzqNkKJALiT8ocv9dAqwLBHWJ7L4B2MV7LfxsBEH9iiFwacA5FSuND2HvYPtiL5Ff7EgBVCDuHG",
+    "op": "7w1dFQXViBmkgivehsaW1GfByVb69ZPoohEZkpEyqhJ4",
+    "state": "done",
+    "returnAccountLeft": "0",
+    "slotBalance": "150000000"
+  },
+  "reclaim": "Yko2jPGpXZoAuczi9eubQW6x7MYh3XhE4oARPMChjt6Hr1dEqaSfw7L8Y5rK1R9GZPMQyEdnjb4hFGLnWnC6dan",
+  "closeBatch59906783": "3XnaU3Jg4qdj11iSsJiG2bgVWymRbtcV9nRmH1XcwbYYmRZAFDz71JFnhhyWSqUMZyqe11ru95pBU4z5aZrxseii",
+  "results": [
+    {
+      "check": "C1 credit for an address the pool never funded",
+      "pass": true,
+      "detail": "refused with AccountNotInitialized"
+    },
+    {
+      "check": "C1 stand-in attest for an address the pool never funded",
+      "pass": true,
+      "detail": "refused with AccountNotInitialized"
+    },
+    {
+      "check": "I1 release_cctp open to any payer",
+      "pass": true,
+      "detail": "refused with WrongRoute"
+    },
+    {
+      "check": "C1 credit above what reached the funded address",
+      "pass": true,
+      "detail": "refused with NothingToCredit"
+    },
+    {
+      "check": "C1 credit not signed by the funded address",
+      "pass": true,
+      "detail": "refused with BadReturnSignature"
+    },
+    {
+      "check": "C1 non-authority credit of what D returned",
+      "pass": true,
+      "detail": "op done, return account left 0, slot balance 150000000 (want 150000000)"
+    },
+    {
+      "check": "I1 reclaim before the deadline",
+      "pass": true,
+      "detail": "refused with ReclaimTooEarly"
+    },
+    {
+      "check": "I1 reclaim signed by another key",
+      "pass": true,
+      "detail": "refused with BadReturnSignature"
+    },
+    {
+      "check": "I1 approved funding reclaimable after the deadline",
+      "pass": true,
+      "detail": "recipient holds 100000000 (want 100000000), by non-authority payer"
+    },
+    {
+      "check": "I1 release after reclaim",
+      "pass": true,
+      "detail": "refused with AlreadyReleased"
+    }
+  ]
+}

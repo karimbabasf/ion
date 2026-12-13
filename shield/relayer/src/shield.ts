@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import anchorPkg from "@anchor-lang/core";
 import * as arc from "@arcium-hq/client";
-import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import {
   ComputeBudgetProgram,
   Connection,
@@ -28,7 +28,7 @@ const anchor = anchorPkg as typeof import("@anchor-lang/core");
 const { BN } = anchor;
 type BNType = InstanceType<typeof BN>;
 
-const IDL = JSON.parse(
+export const IDL = JSON.parse(
   fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), "../idl/ion_shield.json"), "utf8"),
 );
 
@@ -55,10 +55,18 @@ export const randomU128 = () => arc.deserializeLE(randomBytes(16));
 /** Batch account size with the `payer` field; older batches are smaller and are skipped. */
 export const BATCH_SIZE = 8 + 32 + 32 + 8 + 2 + 2 + 16 * 29 + 1;
 export const RETURN_DOMAIN = Buffer.from("ion-shield close_credit v1");
+export const RECLAIM_DOMAIN = Buffer.from("ion-shield reclaim_funding v1");
 
 /** The bytes a funded address signs to attribute its return (mirrors `return_message` in lib.rs). */
 export function returnMessage(pool: PublicKey, amount: bigint, enc: Encrypted): Buffer {
   return Buffer.concat([RETURN_DOMAIN, pool.toBuffer(), u64le(amount), Buffer.from(enc.pubkey), u128le(BigInt(enc.nonce.toString())), Buffer.from(enc.ct)]);
+}
+
+/** The bytes a funded address signs to take back a funding the pool never released (mirrors `reclaim_message`). */
+export function reclaimMessage(pool: PublicKey, batchId: bigint, index: number, recipient: PublicKey): Buffer {
+  const i = Buffer.alloc(2);
+  i.writeUInt16LE(index);
+  return Buffer.concat([RECLAIM_DOMAIN, pool.toBuffer(), u64le(batchId), i, recipient.toBuffer()]);
 }
 
 /** secp256k1 verify instruction: `signer` (the funded Hyperliquid key) signs `message`. */
@@ -102,6 +110,11 @@ export class ShieldClient {
   receiptPda = (pool: PublicKey, nonce: bigint) => this.pda([Buffer.from("ret"), pool.toBuffer(), u128le(nonce)]);
   batchPda = (pool: PublicKey, batchId: bigint) => this.pda([Buffer.from("batch"), pool.toBuffer(), u64le(batchId)]);
   denyPda = (pool: PublicKey, who: PublicKey) => this.pda([Buffer.from("deny"), pool.toBuffer(), who.toBuffer()]);
+  /** Exists once the pool released a funding to `destination`; it owns that address's return account. */
+  fundedPda = (pool: PublicKey, destination: string) =>
+    this.pda([Buffer.from("funded"), pool.toBuffer(), Buffer.from(getBytes(destination))]);
+  /** Where returns from a funded address land: CCTP mints there, the stand-in's attest_return moves there. */
+  returnAccount = (funded: PublicKey, mint: PublicKey) => getAssociatedTokenAddressSync(mint, funded, true);
 
   arciumAccounts(name: string, offset: BNType) {
     const compDefOffset = Buffer.from(arc.getCompDefAccOffset(name)).readUInt32LE();
@@ -264,14 +277,16 @@ export class ShieldClient {
     const op = this.opPda(pool, offset);
     const enc = await this.encryptSlotId(slotId);
     const destination = Array.from(getBytes(funded.address));
+    const marker = this.fundedPda(pool, funded.address);
     const sigIx = returnSignatureIx(signer, returnMessage(pool, amount, enc), 1); // index 0 is the compute budget
     const ix = await this.program.methods
       .closeCredit(offset, new BN(amount.toString()), enc.pubkey, enc.nonce, enc.ct, destination)
       .accountsPartial({
-        authority: this.payer.publicKey,
+        payer: this.payer.publicKey,
         shieldPool: pool,
         vault: p.vault,
-        mirror: p.mirror,
+        funded: marker,
+        returnToken: this.returnAccount(marker, p.mint),
         inbox: p.inbox,
         receipt: this.receiptPda(pool, BigInt(enc.nonce.toString())),
         instructionsSysvar: SYSVAR_INSTRUCTIONS_PUBKEY,
@@ -279,6 +294,37 @@ export class ShieldClient {
       })
       .instruction();
     return this.send([sigIx, ix], [], op, offset, "close_credit");
+  }
+
+  /**
+   * TESTNET STAND-IN: the pool authority vouches that `destination` sent `amount` back to the
+   * treasury on Hyperliquid and moves that much from the mirror into the address's return account.
+   */
+  async attestReturn(pool: PublicKey, destination: string, amount: bigint) {
+    const p = await this.fetchPool(pool);
+    const marker = this.fundedPda(pool, destination);
+    const returnToken = this.returnAccount(marker, p.mint);
+    return this.program.methods
+      .attestReturn(Array.from(getBytes(destination)), new BN(amount.toString()))
+      .accountsPartial({ authority: this.payer.publicKey, shieldPool: pool, mirror: p.mirror, funded: marker, returnToken })
+      .preInstructions([createAssociatedTokenAccountIdempotentInstruction(this.payer.publicKey, returnToken, marker, p.mint)])
+      .rpc({ commitment: "confirmed" });
+  }
+
+  /**
+   * Rescue for a funding nobody released: after RECLAIM_WINDOWS windows the funded address signs
+   * and the funding's size goes to `recipient`. Any fee payer; the authority is not needed.
+   */
+  async reclaimFunding(pool: PublicKey, batch: PublicKey, index: number, recipient: PublicKey, signer: Wallet) {
+    const p = await this.fetchPool(pool);
+    const b = await this.fetchBatch(batch);
+    if (!b) throw new Error("no such batch");
+    const sigIx = returnSignatureIx(signer, reclaimMessage(pool, BigInt(b.batchId.toString()), index, recipient), 0);
+    return this.program.methods
+      .reclaimFunding(index)
+      .accountsPartial({ shieldPool: pool, batch, vault: p.vault, recipient, instructionsSysvar: SYSVAR_INSTRUCTIONS_PUBKEY })
+      .preInstructions([sigIx])
+      .rpc({ commitment: "confirmed" });
   }
 
   /** Returns a spent batch's rent to the payer of its first request. */
@@ -361,8 +407,11 @@ export class ShieldClient {
 
   async releaseStandin(pool: PublicKey, batch: PublicKey, index: number) {
     const p = await this.fetchPool(pool);
+    const b = await this.fetchBatch(batch);
+    if (!b) throw new Error("no such batch");
+    const destination = Array.from(b.entries[index].destination as number[]);
     return this.program.methods
-      .releaseStandin(index)
+      .releaseStandin(index, destination)
       .accountsPartial({ authority: this.payer.publicKey, shieldPool: pool, batch, vault: p.vault, mirror: p.mirror })
       .rpc({ commitment: "confirmed" });
   }
