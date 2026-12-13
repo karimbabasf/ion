@@ -25,6 +25,8 @@ Decisions, dead ends and results for the G4 views and the end-to-end UI test. Fo
 
 - run2 (2026-12-13 10:30, after the bridge fix): passed, 363 s of test. Set up 19 s, deposit at 48 s, private position open 32 s after the Long tap (fund_request, batch, stand-in payment, order), stop-loss 2% away watched by the enclave 19 s after Seal, cancel 9 s. Near stop at 48,245 with the mark at 48,265 (4 bps): **fired**, 65 s after Seal. Return of the funds: balance 98.94 (round trip cost 1.06 USDC), withdraw 10: 88.94. Treasury 104.93 to 103.87. e2e.sh then tripped on a zsh glob with no old shots (fixed with `(N)`); screenshots copied by hand for that run.
 
+- run3 (2026-12-13 10:42, final code): `e2e passed in 566 s` (538 s of test). Position open 31 s after the tap, stop watched 18 s after Seal. Near stop at 48,123 with the mark at 48,143: **did not fire** in 6 minutes (BTC moved up), so the test cancelled it. Round trip cost 1.01 USDC (balance 98.99), withdraw 10: 88.99. Treasury 103.87 to 102.86. ios/screenshots/g4-01 to g4-24 are this run; g4-20b and g4-21b are run2's fired-stop states.
+
 ## Bridge and model fixes the run exposed
 
 | File | Change | Why |
