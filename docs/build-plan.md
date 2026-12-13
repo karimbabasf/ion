@@ -20,7 +20,7 @@ If G0 shows Arcium alone fires a stop within about 2 s end to end with a fresh p
 
 | Item | Limit |
 |---|---|
-| Backstop checks | under 50 USD per day, measured against the real number of 0.1% moves |
+| Backstop checks | 0 USD on days the watcher stays up (checks run only on missed heartbeats); 1.36 to 1.72 USD per day of outage at G0's measured fee, with rent reclaimed |
 | Watcher | one Nitro-capable instance in Tokyo, about 100 to 200 USD per month |
 
 ## After the MVP
