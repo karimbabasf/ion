@@ -2,8 +2,12 @@ import SwiftUI
 
 struct TradeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(ShieldModel.self) private var shield
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isLimit = false
+    /// Open from the private balance, on a fresh address, instead of the vault account.
+    @State private var isPrivate = false
+    @State private var funding: Decimal = IonConfig.Shield.sizes[0]
     @State private var notionalText = "100"
     @State private var limitText = ""
     @State private var showPicker = false
@@ -41,6 +45,7 @@ struct TradeView: View {
         .onChange(of: model.selectedCoin) { limitText = "" }
         .onChange(of: limitText) { formError = nil }
         .onChange(of: isLimit) { formError = nil }
+        .onChange(of: isPrivate) { if isPrivate { isLimit = false }; formError = nil }
     }
 
     private var content: some View {
@@ -50,7 +55,7 @@ struct TradeView: View {
             stats
             if let position = model.position(model.selectedCoin) { positionStrip(position).padding(.top, 16) }
             Spacer(minLength: 12)
-            if !model.agentApproved { approvalNotice.padding(.bottom, 10) }
+            if !model.agentApproved && !isPrivate { approvalNotice.padding(.bottom, 10) }
             orderCard
             receiptLine
             actions
@@ -229,6 +234,8 @@ struct TradeView: View {
                 }
             }
 
+            privateRow
+
             if isLimit {
                 HStack(spacing: 8) {
                     TextField("Limit price", text: $limitText)
@@ -255,27 +262,70 @@ struct TradeView: View {
         .padding(.vertical, 4)
         .background(Theme.surface, in: .rect(cornerRadius: Theme.cardRadius, style: .continuous))
         .animation(.smooth(duration: 0.25), value: isLimit)
+        .animation(.smooth(duration: 0.25), value: isPrivate)
+    }
+
+    /// The private switch and, when on, the funding size. Sizes above the private balance are off.
+    private var privateRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: $isPrivate) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Private").font(Typeface.sans(15, .medium)).foregroundStyle(Theme.text)
+                    Text(shield.isSetUp ? "From your private balance, on a fresh address" : "Set up a private balance on the Wallet tab first")
+                        .font(Typeface.sans(12))
+                        .foregroundStyle(Theme.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(Theme.accent)
+            .disabled(!shield.isSetUp)
+            .padding(.horizontal, 6)
+            .accessibilityIdentifier("privateSwitch")
+
+            if isPrivate {
+                HStack(spacing: 8) {
+                    ForEach(IonConfig.Shield.sizes, id: \.self) { size in
+                        let selected = funding == size
+                        Button { funding = size } label: {
+                            Text(Self.fundingLabel(size)).font(Typeface.mono(15, .medium))
+                        }
+                        .buttonStyle(FillButtonStyle(fill: selected ? Theme.raised : Theme.well,
+                                                     label: selected ? Theme.text : Theme.secondary, height: 44, radius: 12))
+                        .disabled(size > (shield.balance ?? 0))
+                        .accessibilityLabel("Fund with \(Self.fundingLabel(size))")
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("funding\(HLWire.string(size))")
+                    }
+                }
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    private static func fundingLabel(_ size: Decimal) -> String {
+        "$" + size.formatted(.number.grouping(.automatic).locale(Fmt.display))
     }
 
     private var segmented: some View {
         HStack(spacing: 4) {
             segment("Market", selected: !isLimit) { isLimit = false }
-            segment("Limit", selected: isLimit) { isLimit = true }
+            segment("Limit", selected: isLimit, enabled: !isPrivate) { isLimit = true }
         }
         .padding(4)
         .background(Theme.well, in: .rect(cornerRadius: Theme.controlRadius, style: .continuous))
     }
 
-    private func segment(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func segment(_ title: String, selected: Bool, enabled: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(Typeface.sans(15, .medium))
-                .foregroundStyle(selected ? Theme.text : Theme.secondary)
+                .foregroundStyle(selected ? Theme.text : (enabled ? Theme.secondary : Theme.tertiary))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(selected ? Theme.raised : .clear, in: .rect(cornerRadius: 12, style: .continuous))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -283,13 +333,23 @@ struct TradeView: View {
         let lev = model.leverage[model.selectedCoin]
         let px = isLimit ? limitPrice : mid
         return HStack(spacing: 0) {
-            if let notional, let px, px > 0, let market {
-                fact("Size", "\(Fmt.size(notional / px, szDecimals: market.szDecimals)) \(model.selectedCoin)")
+            if isPrivate {
+                if let notional, let px, px > 0, let market {
+                    fact("Size", "\(Fmt.size(notional / px, szDecimals: market.szDecimals)) \(model.selectedCoin)")
+                    Spacer(minLength: 8)
+                }
+                fact("Funding", Self.fundingLabel(funding))
                 Spacer(minLength: 8)
-                fact("Margin", lev.map { Fmt.usd(notional / Decimal($0.value)) } ?? Fmt.pending)
-                Spacer(minLength: 8)
+                fact("Private balance", Fmt.usd(shield.balance))
+            } else {
+                if let notional, let px, px > 0, let market {
+                    fact("Size", "\(Fmt.size(notional / px, szDecimals: market.szDecimals)) \(model.selectedCoin)")
+                    Spacer(minLength: 8)
+                    fact("Margin", lev.map { Fmt.usd(notional / Decimal($0.value)) } ?? Fmt.pending)
+                    Spacer(minLength: 8)
+                }
+                fact("Leverage", lev.map { "\($0.value)x \($0.isCross ? "cross" : "isolated")" } ?? "Not set")
             }
-            fact("Leverage", lev.map { "\($0.value)x \($0.isCross ? "cross" : "isolated")" } ?? "Not set")
         }
         .padding(.horizontal, 6)
         .padding(.bottom, 4)
@@ -316,6 +376,12 @@ struct TradeView: View {
                 .foregroundStyle(Theme.error)
                 .padding(.horizontal, 4)
                 .transition(.opacity)
+            } else if isPrivate && (shield.progress != nil || shield.lastError != nil) {
+                ShieldStatusLine()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                    .accessibilityIdentifier("privateStatus")
+                    .transition(.opacity)
             } else if let receipt = model.lastReceipt {
                 ReceiptRow(receipt: receipt)
                     .id(receipt.id)
@@ -325,6 +391,7 @@ struct TradeView: View {
         .frame(minHeight: 44)
         .animation(.snappy(duration: 0.3), value: model.lastReceipt?.id)
         .animation(.smooth(duration: 0.2), value: formError)
+        .animation(.smooth(duration: 0.2), value: shield.progress)
     }
 
     private var actions: some View {
@@ -343,6 +410,10 @@ struct TradeView: View {
                 formError = "Enter a limit price, or tap Mid."
                 return
             }
+            if isPrivate {
+                openPrivate(isBuy: isBuy)
+                return
+            }
             formError = nil
             taps += 1
             pendingSide = isBuy
@@ -354,15 +425,37 @@ struct TradeView: View {
         } label: {
             VStack(spacing: 2) {
                 Text(isBuy ? "Long" : "Short").font(Typeface.sans(19, .semibold, relativeTo: .headline))
-                Text(isLimit ? "Limit" : "Market").font(Typeface.sans(12, .medium))
+                Text(isPrivate ? "Private" : (isLimit ? "Limit" : "Market")).font(Typeface.sans(12, .medium))
             }
             .opacity(pendingSide == isBuy ? 0 : 1)
             .overlay { if pendingSide == isBuy { ProgressView().tint(Theme.direction(isBuy)) } }
         }
         .buttonStyle(FillButtonStyle(fill: Theme.directionFill(isBuy), label: Theme.direction(isBuy), height: 68, radius: 20))
-        .accessibilityLabel("\(isBuy ? "Long" : "Short"), \(isLimit ? "limit" : "market")")
+        .disabled(isPrivate && shield.progress != nil)
+        .accessibilityLabel("\(isBuy ? "Long" : "Short"), \(isPrivate ? "private" : (isLimit ? "limit" : "market"))")
         .accessibilityValue(pendingSide == isBuy ? "In progress" : "")
         .accessibilityIdentifier(isBuy ? "long" : "short")
+    }
+
+    /// Funds a fresh address from the private balance, then opens there at market. The size check
+    /// runs first so a too-small order never spends a funding round trip.
+    private func openPrivate(isBuy: Bool) {
+        guard let notional, notional >= HLWire.minimumNotional else {
+            formError = HLWireError.belowMinimumNotional.errorDescription
+            return
+        }
+        guard funding <= (shield.balance ?? 0) else {
+            formError = "Your private balance is below \(Self.fundingLabel(funding)). Deposit on the Wallet tab."
+            return
+        }
+        formError = nil
+        taps += 1
+        pendingSide = isBuy
+        let (coin, size) = (model.selectedCoin, funding)
+        Task {
+            await shield.openPrivate(coin: coin, isBuy: isBuy, notional: notional, funding: size)
+            pendingSide = nil
+        }
     }
 }
 

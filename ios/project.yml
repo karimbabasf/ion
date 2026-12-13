@@ -58,7 +58,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: true
-  # Drives the real Long button 20 times on testnet and reads the app's tap-to-ack log.
+  # Drives the real app on testnet: the tap-to-ack bench (IonBench) and the G4 run (IonE2E).
   IonUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -84,4 +84,16 @@ schemes:
         Ion: all
         IonUITests: [test]
     test:
-      targets: [IonUITests]
+      targets:
+        - name: IonUITests
+          skippedTests: [G4EndToEnd]
+  # Hidden stops and Ion Shield end to end on devnet and testnet (scripts/e2e.sh).
+  IonE2E:
+    build:
+      targets:
+        Ion: all
+        IonUITests: [test]
+    test:
+      targets:
+        - name: IonUITests
+          skippedTests: [TapToFillBench]

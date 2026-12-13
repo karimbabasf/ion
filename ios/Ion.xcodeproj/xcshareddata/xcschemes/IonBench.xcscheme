@@ -64,6 +64,11 @@
                BlueprintName = "IonUITests"
                ReferencedContainer = "container:Ion.xcodeproj">
             </BuildableReference>
+            <SkippedTests>
+               <Test
+                  Identifier = "G4EndToEnd">
+               </Test>
+            </SkippedTests>
          </TestableReference>
       </Testables>
       <CommandLineArguments>
