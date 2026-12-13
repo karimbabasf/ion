@@ -3,7 +3,7 @@
     { "id": "G0", "name": "Devnet spike", "state": "done" },
     { "id": "G1", "name": "App core: hot wallet + fast trading", "state": "running" },
     { "id": "G2", "name": "Hidden triggers on Arcium", "state": "running" },
-    { "id": "G3", "name": "Shield + agent", "state": "next" },
+    { "id": "G3", "name": "Shield + agent", "state": "done" },
     { "id": "R", "name": "Security review", "state": "next" }
   ]
 }
