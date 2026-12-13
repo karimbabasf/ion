@@ -1,0 +1,35 @@
+{
+ "source": "program/deploy.json fixture (g2-program agent, run 2026-12-13T07:21:01.082Z) plus the accounts as read from devnet with getAccountInfo, commitment confirmed",
+ "program_id": "8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU",
+ "mxe_x25519": "a58bb6de5f19e3bc3d2394db6ec09360269eb528be5840c228a721033ba6631f",
+ "test_x25519_priv": "5afe49a0f905a974ccad3100ddacbb330c28ba484613b8357153c3ce7cfe1924",
+ "test_x25519_pub": "a3ded91bfda91b69ebb2de12daf53bc30fc9a0a8e66eeabfe2cfe11eb6b2c736",
+ "watcher_epoch": 2,
+ "expected_stop": {
+  "key_id": "8712799918562807707",
+  "coin": 0,
+  "is_buy": false,
+  "above": false,
+  "reduce_only": true,
+  "trigger": "2423145630911",
+  "size": "100000"
+ },
+ "expected_seed": "95a478cb11450900cf28d817a8570748ba404bcac67615222a06f3ed300a3b7a",
+ "accounts": {
+  "stop": {
+   "address": "FCjkpQDSeK3bVt6bNtnPJkEnsKCaTybnLf1ZKJPwLyd5",
+   "slot": 532546651,
+   "data_b64": "g0UqDjpEBc26R1L0A2ZQfKV6IPn3SApLAf4HAAAAAAAAAAEAAAAAAAAAjEREjStGCbikD373gssnSSVYdaxnidW0b9k7mV/o5i5Xi9mWdK5rKaWPwSVksjrlobbqvLgg50XDPoRDivUjQG3BzvpXWV72qrJERbOVS7tRIrLhAB9zJWQ6ie6DEyhnM3WZFzqjkPjq990LXuPdoSdivEVnj6qEot+Oza0kGBy+ciwoyWIqOyj70nbEQObGyeB9Lu2WHS/6T3pXTzjidHlOK/FkoPYgMEdjw8AQ6amfOCs2h5jiPB5gGqEryR4w1DK7VNJ5woD4L7vVcbftoo6vDXDH84S3Ygu+Wgkjexx45C3uNwbKfNASMjhnN/ZOqROZ/h3nvQ6VuH3vgP6cQwIAAAAPAAAAAAAAAAEAAAAAAAAAAFHbWw9jZCDZtQnNArdLt7tIkoan1sAK3y4kVZMRtgAA2VSQ0NnfrkZCFY5/U5Z8xqLi0ebCgsLvSwXUunFXVlVsRx5rAAAAAA=="
+  },
+  "secret": {
+   "address": "52zNye9J29udBurF2trbRaFreppvcgB2fQMHNVuTwSnj",
+   "slot": 532546655,
+   "data_b64": "EagzFZuPAkQCEQAAAAAAAAABAAAAAAAAACk1AB+HLxASrPA/ciFDNahQqve0gbH3gEUxJPtMgiQtTUQe+f1HIoD4tgWn1Rg/edWRLCeNeoiCDOMGg5r0FnUCAAAAEwAAAAAAAAABAAAAAAAAAIMo6ajRUgBO2JgHLH96SVgpctrfgbFsXVXr/0lWYxp8HykToMuE0kcyAR+6ASzKvedmQesMuiGAHr0u41ID32w="
+  },
+  "config": {
+   "address": "Fm7ohEXHgWH7JUmAcnLPtVyacBGjRYHSMpSHBUmcbdSA",
+   "slot": 532546659,
+   "data_b64": "mwyq4B76zIJG8ow15Rek+hl+SGN8KOV6UgA3CmbA/oL2J4j9424MUUbyjDXlF6T6GX5IY3wo5XpSADcKZsD+gvYniP3jbgxR/qPe2Rv9qRtp67LeEtr1O8MPyaCo5m7qv+LP4R62ssc2AgAAAHXaslbXfGfCS01lWBZbvU7tROtm5QphplaInt0ALFEZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZUceawAAAAAUAAAAAAAAAAEAAAAAAAAAQlRDAAAAAAADAAAA5i32yLSoX+GmfbRNwS3l2zMPesZrctxliv7fD0pBW0ObRx5rAAAAAEVUSAAAAAAABAAAAP9hSRqTERLd8b2BR80bZBN1959YJRJtZlSAh0Y0/QrOAAAAAAAAAABTT0wAAAAAAAAAAADvDYtv2izrpB2hXUCV0do5Kg0vjtDGx7wPTPrIwoC1bQAAAAAAAAAASFlQRQAAAACHAAAAQnnjHMNpu8wvrwIrOCsIDjKo5on/IPvFMNKmA+ts2YsAAAAAAAAAAAQBAAAA"
+  }
+ }
+}
