@@ -83,12 +83,23 @@ enum RelayerAPI {
         return r["cancelled"] as? Bool ?? false
     }
 
+    /// The retry when `POST /stops` stored the stop but its seal failed (relayer/API.md).
+    static func seal(id: Data) async throws -> Bool {
+        try await JSONHTTP.post(base, "stops/\(id.hexString)/seal", [:])["sealed"] as? Bool ?? false
+    }
+
+    /// Status of one stop account on chain as the relayer lists it ("pending", "live", "fired"), or nil.
+    static func status(id: Data) async throws -> String? {
+        let list = try await JSONHTTP.get(base, "stops")["list"] as? [[String: Any]] ?? []
+        return list.first { ($0["id"] as? String) == id.hexString }?["status"] as? String
+    }
+
     static func retire(id: Data) async throws {
         _ = try await JSONHTTP.post(base, "stops/\(id.hexString)/retire", [:])
     }
 
     enum Event: Sendable {
-        case heartbeat(armed: Set<String>, attested: Bool)
+        case heartbeat(armed: Set<String>, watcherKey: String?)
         case fired(id: String, ok: Bool)
         case backstop(on: Bool)
         case backstopFired(ids: [String])
@@ -120,7 +131,7 @@ enum RelayerAPI {
 
     static func parse(_ name: String, _ d: [String: Any]) -> Event? {
         switch name {
-        case "hb": return .heartbeat(armed: Set((d["stops"] as? [String]) ?? []), attested: d["attested"] as? Bool ?? false)
+        case "hb": return .heartbeat(armed: Set((d["stops"] as? [String]) ?? []), watcherKey: d["x25519"] as? String)
         case "fired": return (d["id"] as? String).map { .fired(id: $0, ok: d["ok"] as? Bool ?? false) }
         case "backstop": return .backstop(on: d["on"] as? Bool ?? false)
         case "backstop_fired": return .backstopFired(ids: d["ids"] as? [String] ?? [])

@@ -92,8 +92,8 @@ struct ShieldTxTests {
     }
 
     @Test func relayerEventsParse() {
-        if case .heartbeat(let ids, let attested)? = RelayerAPI.parse("hb", ["stops": ["ab", "cd"], "attested": true]) {
-            #expect(ids == ["ab", "cd"] && attested)
+        if case .heartbeat(let ids, let key)? = RelayerAPI.parse("hb", ["stops": ["ab", "cd"], "x25519": "c0d5"]) {
+            #expect(ids == ["ab", "cd"] && key == "c0d5")
         } else { Issue.record("hb did not parse") }
         if case .backstopFired(let ids)? = RelayerAPI.parse("backstop_fired", ["ids": ["ab"]]) { #expect(ids == ["ab"]) } else { Issue.record("backstop_fired") }
         #expect(RelayerAPI.parse("chain", [:]) == nil)

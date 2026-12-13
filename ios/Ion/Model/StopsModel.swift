@@ -52,6 +52,8 @@ final class StopsModel {
     }
     private var eventsTask: Task<Void, Never>?
     private var attested: (key: Data, epoch: UInt32, at: Date)?
+    private var heartbeatKey: String?
+    private var verifying = false
 
     init(app: AppModel, shield: ShieldModel) {
         self.app = app
@@ -86,7 +88,9 @@ final class StopsModel {
         case .unsealed: return .backstopOnly
         case .live:
             let fresh = lastHeartbeat.map { Date().timeIntervalSince($0) < Self.heartbeatTimeout } ?? false
-            return fresh && !backstopOn && armed.contains(stop.id) ? .watched : (fresh && !backstopOn ? .sealing : .backstopOnly)
+            // "Watched" only for a watcher key this phone attested itself, not the relayer's word.
+            let verified = heartbeatKey != nil && heartbeatKey == attested?.key.hexString
+            return fresh && !backstopOn && verified && armed.contains(stop.id) ? .watched : (fresh && !backstopOn ? .sealing : .backstopOnly)
         }
     }
 
@@ -94,11 +98,21 @@ final class StopsModel {
 
     private func apply(_ event: RelayerAPI.Event) {
         switch event {
-        case .heartbeat(let ids, _):
+        case .heartbeat(let ids, let watcherKey):
             armed = ids
             lastHeartbeat = .now
+            heartbeatKey = watcherKey
+            if let watcherKey, watcherKey != attested?.key.hexString, !verifying {
+                verifying = true
+                Task { _ = try? await verifiedWatcher(); verifying = false }
+            }
         case .fired(let id, let ok):
-            if ok { update(id) { $0.phase = .fired; $0.note = "Fired by the enclave" } }
+            if ok {
+                update(id) { $0.phase = .fired; $0.note = "Fired by the enclave" }
+            } else if let stop = stops.first(where: { $0.id == id && $0.phase == .live }) {
+                // Hyperliquid refused the watcher's order: the phone closes with its own key.
+                Task { await fireBackstop(stop) }
+            }
         case .backstop(let on):
             backstopOn = on
         case .backstopFired(let ids):
@@ -174,7 +188,14 @@ final class StopsModel {
             let plain = HiddenStopPlaintext(keyId: try keyId(account), coin: coinIndex, isBuy: !long, above: stop.above, reduceOnly: true,
                                             trigger: triggerE8, size: sizeE8, cancelKey: cancelKey)
             let ciphertext = try ArciumCipher.encrypt(plain.values, to: Self.mxe)
-            let placed = try await RelayerAPI.addStop(id: idBytes, ciphertext: ciphertext)
+            var placed: RelayerAPI.Placed
+            do {
+                placed = try await RelayerAPI.addStop(id: idBytes, ciphertext: ciphertext)
+            } catch {
+                // A 400 can mean stored but not sealed (relayer/API.md): seal it, never add it twice.
+                guard try await RelayerAPI.status(id: idBytes) == "live" else { throw error }
+                placed = RelayerAPI.Placed(sealed: try await RelayerAPI.seal(id: idBytes), addSig: nil, sealSig: nil)
+            }
             guard placed.sealed else {
                 update(stop.id) { $0.phase = .unsealed; $0.note = "No watcher right now: the backstop and the public stop cover it." }
                 return nil
