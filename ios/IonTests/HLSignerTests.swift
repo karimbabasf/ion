@@ -1,0 +1,179 @@
+import Foundation
+import Testing
+@testable import Ion
+
+/// Vectors from the Hyperliquid Python SDK.
+///
+/// "SDK test" vectors are transcribed from tests/signing_test.py in hyperliquid-dex/hyperliquid-python-sdk
+/// (commit 2fdb18f, 2026-06-04). "SDK generated" vectors were produced by running that SDK
+/// (hyperliquid-python-sdk 0.24.1 from PyPI) on the same throwaway key, for the actions Ion sends that
+/// the SDK's tests do not cover: approveAgent, updateLeverage, a reduce-only IOC close and a cancel.
+/// The generator re-ran the SDK's own usdSend vector first and matched it, so its environment is the
+/// vendor's. The SDK's to_hex strips leading zeros from r and s, so parts compare as numbers.
+struct HLSignerTests {
+    let key: SecpKey
+
+    init() throws {
+        key = try SecpKey(rawRepresentation: Data(hex: sdkTestKey))
+    }
+
+    private func expectSignature(_ sig: EVMSignature, r: String, s: String, v: UInt8, _ what: String) throws {
+        #expect(try stripped(sig.r) == stripped(Data(hex: padded(r))), "\(what): r")
+        #expect(try stripped(sig.s) == stripped(Data(hex: padded(s))), "\(what): s")
+        #expect(sig.v == v, "\(what): v")
+        #expect(sig.r.count == 32 && sig.s.count == 32, "\(what): r and s are posted as 32 bytes")
+    }
+
+    private func padded(_ hex: String) -> String {
+        let body = hex.hasPrefix("0x") ? String(hex.dropFirst(2)) : hex
+        return String(repeating: "0", count: max(0, 64 - body.count)) + body
+    }
+
+    private func stripped(_ d: Data) -> Data { Data(d.drop { $0 == 0 }) }
+
+    private static let gtcOrder = HLActions.order([.init(asset: 1, isBuy: true, price: 100, size: 100, reduceOnly: false, tif: .gtc)])
+    private static let cloidOrder = HLActions.order([.init(asset: 1, isBuy: true, price: 100, size: 100, reduceOnly: false, tif: .gtc, cloid: "0x00000000000000000000000000000001")])
+    private static let dummy = MsgValue.object(["type": .string("dummy"), "num": .int(100_000_000_000)])
+    private static let vault = "0x1719884eb866cb12b2287399b15f7db5e7d775ea"
+    /// A stop: Ion does not send triggers in G1, but this vector is the only one with a nested map
+    /// inside `t` that is not a limit, so it pins nested key order.
+    private static let tpslOrder = MsgValue.object([
+        "type": .string("order"),
+        "orders": .array([.object([
+            "a": .int(1), "b": .bool(true), "p": .string("100"), "s": .string("100"), "r": .bool(false),
+            "t": .object(["trigger": .object(["isMarket": .bool(true), "triggerPx": .string("103"), "tpsl": .string("sl")])]),
+        ])]),
+        "grouping": .string("na"),
+    ])
+
+    // SDK test: test_phantom_agent_creation_matches_production
+    @Test func productionActionHash() throws {
+        let action = HLActions.order([.init(asset: 4, isBuy: true, price: Decimal(string: "1670.1")!, size: Decimal(string: "0.0147")!, reduceOnly: false, tif: .ioc)])
+        let hash = try HLSigner.actionHash(action, nonce: 1_677_777_606_040)
+        #expect(hash.hex0x == "0x0fcbeda5ae3c4950a548021552a4fea2226858c4453571bf3f24ba017eac2908")
+    }
+
+    // SDK test: test_l1_action_signing_order_matches, testnet half.
+    @Test func testnetGtcOrder() throws {
+        let sig = try HLSigner.signL1(Self.gtcOrder, nonce: 0, key: key)
+        try expectSignature(sig, r: "0x82b2ba28e76b3d761093aaded1b1cdad4960b3af30212b343fb2e6cdfa4e3d54", s: "0x6b53878fc99d26047f4d7e8c90eb98955a109f44209163f52d8dc4278cbbd9f5", v: 27, "testnet Gtc")
+    }
+
+    // SDK test: test_l1_action_signing_order_with_cloid_matches, testnet half.
+    @Test func testnetOrderWithCloid() throws {
+        let sig = try HLSigner.signL1(Self.cloidOrder, nonce: 0, key: key)
+        try expectSignature(sig, r: "0xeba0664bed2676fc4e5a743bf89e5c7501aa6d870bdb9446e122c9466c5cd16d", s: "0x7f3e74825c9114bc59086f1eebea2928c190fdfbfde144827cb02b85bbe90988", v: 28, "testnet cloid")
+    }
+
+    // SDK test: test_l1_action_signing_matches and _with_vault, testnet halves.
+    @Test func testnetDummyWithAndWithoutVault() throws {
+        try expectSignature(try HLSigner.signL1(Self.dummy, nonce: 0, key: key),
+            r: "0x542af61ef1f429707e3c76c5293c80d01f74ef853e34b76efffcb57e574f9510", s: "0x17b8b32f086e8cdede991f1e2c529f5dd5297cbe8128500e00cbaf766204a613", v: 28, "testnet dummy")
+        try expectSignature(try HLSigner.signL1(Self.dummy, nonce: 0, key: key, vaultAddress: Self.vault),
+            r: "0xe281d2fb5c6e25ca01601f878e4d69c965bb598b88fac58e475dd1f5e56c362b", s: "0x7ddad27e9a238d045c035bc606349d075d5c5cd00a6cd1da23ab5c39d4ef0f60", v: 27, "testnet dummy with vault")
+    }
+
+    // SDK test: test_l1_action_signing_tpsl_order_matches, testnet half.
+    @Test func testnetTriggerOrder() throws {
+        try expectSignature(try HLSigner.signL1(Self.tpslOrder, nonce: 0, key: key),
+            r: "0x971c554d917c44e0e1b6cc45d8f9404f32172a9d3b3566262347d0302896a2e4", s: "0x206257b104788f80450f8e786c329daa589aa0b32ba96948201ae556d5637eac", v: 28, "testnet tpsl")
+    }
+
+    // SDK tests, mainnet halves: the same code with source "a" must hit the other column too, which
+    // proves source is the only thing separating the two networks in an L1 signature.
+    @Test func mainnetColumnDiffersOnlyBySource() throws {
+        try expectSignature(try HLSigner.signL1(Self.gtcOrder, nonce: 0, key: key, source: "a"),
+            r: "0xd65369825a9df5d80099e513cce430311d7d26ddf477f5b3a33d2806b100d78e", s: "0x2b54116ff64054968aa237c20ca9ff68000f977c93289157748a3162b6ea940e", v: 28, "mainnet Gtc")
+        try expectSignature(try HLSigner.signL1(Self.dummy, nonce: 0, key: key, source: "a"),
+            r: "0x53749d5b30552aeb2fca34b530185976545bb22d0b3ce6f62e31be961a59298", s: "0x755c40ba9bf05223521753995abb2f73ab3229be8ec921f350cb447e384d8ed8", v: 27, "mainnet dummy")
+    }
+
+    // SDK generated: the actions Ion sends.
+    @Test func testnetUpdateLeverage() throws {
+        let action = HLActions.updateLeverage(asset: 3, isCross: true, leverage: 10)
+        #expect(try HLSigner.actionHash(action, nonce: 1_700_000_000_123).hex0x == "0x2781ed4608d91c2ff1855063d2ee7824ddbe4efb2c232fafa2e06b462a65d717")
+        try expectSignature(try HLSigner.signL1(action, nonce: 1_700_000_000_123, key: key),
+            r: "0x90b66089631b98b912361304244b4522a5eaea6040a7b805583a0b95f45dbd98", s: "0x32301e1de63ed8378ae5e4e7e9ff4a6b9ffe863d37d7119dd87c501a445357e0", v: 27, "updateLeverage")
+    }
+
+    @Test func testnetReduceOnlyIocClose() throws {
+        let action = HLActions.order([.init(asset: 3, isBuy: false, price: 91234, size: Decimal(string: "0.00123")!, reduceOnly: true, tif: .ioc)])
+        #expect(try HLSigner.actionHash(action, nonce: 1_733_000_000_000).hex0x == "0xbd0a5c7298a6321b77ecb76f3ea4567ca99504b63063baceeddd1906b9f8eca7")
+        try expectSignature(try HLSigner.signL1(action, nonce: 1_733_000_000_000, key: key),
+            r: "0x58d2af243c13531c615caa22c59aa5f374a964210c7a5aa0a47d6b71e327bf50", s: "0x51727d452ee25bd46dd3a6653be617eda0cfd810871d45a283f00cea59864abc", v: 27, "IOC close")
+    }
+
+    @Test func testnetCancel() throws {
+        try expectSignature(try HLSigner.signL1(HLActions.cancel(asset: 3, oid: 123_456_789), nonce: 1_733_000_000_001, key: key),
+            r: "0x788d04e6b1cea307e665cbccf95cfa99ebdf1fc696303d5f14509d025bc87935", s: "0x782db179a03139fac10d2fb0fa599016f6d466a8bd54add408ef87658a891cbd", v: 27, "cancel")
+    }
+
+    @Test func testnetApproveAgent() throws {
+        let agent = "0x5e9ee1089755c3435139848e47e6635505d5a13a"
+        try expectSignature(try HLSigner.signApproveAgent(agentAddress: agent, agentName: "ion", nonce: 1_700_000_000_000, vaultKey: key),
+            r: "0xf0bf88fc2f8739d37571ccbdcd7056d69d5c7215f8bf2981cc5f42745f919f9f", s: "0x7b44989e2f08d0f5caefbbb30b44aef54db93229e0c79946a0db4ebd85ce80e0", v: 28, "approveAgent named")
+        try expectSignature(try HLSigner.signApproveAgent(agentAddress: agent, agentName: "", nonce: 1_700_000_000_000, vaultKey: key),
+            r: "0x524862e2b34223c4eb528fc24097be7cfc62eae3341856ee0eb2146948511ad6", s: "0x5fe72cee4d895e2632e457f9b42ee7688b3737950e188cd6a936713b992cf109", v: 28, "approveAgent empty name")
+    }
+
+    @Test func approveAgentAddressCaseDoesNotChangeTheSignature() throws {
+        let lower = try HLSigner.approveAgentDigest(agentAddress: "0x5e9ee1089755c3435139848e47e6635505d5a13a", agentName: "ion", nonce: 1)
+        let mixed = try HLSigner.approveAgentDigest(agentAddress: "0x5E9EE1089755C3435139848E47E6635505D5A13A", agentName: "ion", nonce: 1)
+        #expect(lower == mixed)
+    }
+
+    // SDK test: test_sign_usd_transfer_action (testnet). Same user-signed path as approveAgent with a
+    // different type table, so it proves the domain and the struct hashing against a vector the
+    // vendor wrote by hand rather than one generated for Ion.
+    @Test func testnetUsdSendUserSignedVector() throws {
+        let digest = EIP712.digest(domain: HLSigner.userSignedDomain, primaryType: "HyperliquidTransaction:UsdSend", fields: [
+            .init("hyperliquidChain", "string", .string("Testnet")),
+            .init("destination", "string", .string("0x5e9ee1089755c3435139848e47e6635505d5a13a")),
+            .init("amount", "string", .string("1")),
+            .init("time", "uint64", .uint(1_687_816_341_423)),
+        ])
+        try expectSignature(try key.sign(digest: digest),
+            r: "0x637b37dd731507cdd24f46532ca8ba6eec616952c56218baeff04144e4a77073", s: "0x11a6a24900e6e314136d2592e2f8d502cd89b7c15b198e1bee043c9589f9fad7", v: 27, "usdSend")
+    }
+
+    @Test func nonceAboveTwoToThe32IsNotTruncated() throws {
+        let a = try HLSigner.actionHash(Self.gtcOrder, nonce: 1_700_000_000_000)
+        let b = try HLSigner.actionHash(Self.gtcOrder, nonce: 1_700_000_000_000 + (1 << 32))
+        #expect(a != b)
+    }
+
+    @Test func approveAgentPayloadCarriesTheSignedValues() {
+        let action = HLActions.approveAgent(agentAddress: "0xABCDEF0000000000000000000000000000000001", agentName: "ion", nonce: 42)
+        #expect(action["hyperliquidChain"] == .string("Testnet"))
+        #expect(action["signatureChainId"] == .string("0x66eee"))
+        #expect(action["agentAddress"] == .string("0xabcdef0000000000000000000000000000000001"))
+        #expect(action["nonce"] == .int(42))
+    }
+}
+
+/// Ion must never be able to reach mainnet before the security review.
+struct TestnetOnlyTests {
+    @Test func everyEndpointIsTestnet() {
+        for url in [HLNetwork.infoURL, HLNetwork.exchangeURL, HLNetwork.webSocketURL, HLNetwork.appURL] {
+            #expect(url.host() == "api.hyperliquid-testnet.xyz" || url.host() == "app.hyperliquid-testnet.xyz", "\(url)")
+        }
+    }
+
+    @Test func signingInputsNameTestnet() {
+        #expect(HLNetwork.source == "b")
+        #expect(HLNetwork.hyperliquidChain == "Testnet")
+    }
+
+    @Test func noMainnetHostInTheSources() throws {
+        // The app's source tree, located from this file. A mainnet host string anywhere in it fails.
+        let iosDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let sources = iosDir.appending(path: "Ion")
+        let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
+        #expect(!files.isEmpty)
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            #expect(!text.contains("api.hyperliquid.xyz"), "\(file.lastPathComponent) names the mainnet API")
+        }
+    }
+}

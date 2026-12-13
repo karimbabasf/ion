@@ -1,0 +1,84 @@
+name: Ion
+options:
+  bundleIdPrefix: com.karimbabasf
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+packages:
+  # libsecp256k1 (bitcoin-core) wrapped for Swift; P256K.Recovery gives the recoverable ECDSA
+  # signatures Hyperliquid needs. Pinned exactly: it signs with real keys.
+  swift-secp256k1:
+    url: https://github.com/21-DOT-DEV/swift-secp256k1
+    exactVersion: 0.25.1
+settings:
+  base:
+    DEVELOPMENT_TEAM: 35Z6P26CBD
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Ion:
+    type: application
+    platform: iOS
+    sources:
+      - path: Ion
+    dependencies:
+      - package: swift-secp256k1
+        product: P256K
+    info:
+      path: Ion/Info.plist
+      properties:
+        CFBundleDisplayName: Ion
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSFaceIDUsageDescription: Face ID unlocks your vault key, which approves trading keys and withdrawals.
+        UIAppFonts: [Geist-Variable.ttf, GeistMono-Variable.ttf]
+        UILaunchScreen:
+          UIColorName: Ground
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Dark
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.karimbabasf.ion
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
+  IonTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: IonTests
+    dependencies:
+      - target: Ion
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+  # Drives the real Long button 20 times on testnet and reads the app's tap-to-ack log.
+  IonUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: IonUITests
+    dependencies:
+      - target: Ion
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: true
+        TEST_TARGET_NAME: Ion
+schemes:
+  Ion:
+    build:
+      targets:
+        Ion: all
+        IonTests: [test]
+    test:
+      targets: [IonTests]
+  IonBench:
+    build:
+      targets:
+        Ion: all
+        IonUITests: [test]
+    test:
+      targets: [IonUITests]
