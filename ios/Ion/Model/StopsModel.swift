@@ -319,7 +319,7 @@ final class StopsModel {
         (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     }
 
-    static func e8(_ d: Decimal) -> UInt64 {
+    nonisolated static func e8(_ d: Decimal) -> UInt64 {
         NSDecimalNumber(decimal: HLWire.round(d * 100_000_000, scale: 0, mode: .plain)).uint64Value
     }
 

@@ -394,7 +394,7 @@ final class ShieldModel {
     }
 
     /// The bytes the funded address signs to claim a return (shield/relayer `returnMessage`).
-    static func returnMessage(pool: Data, micros: UInt64, encrypted: ArciumCiphertext) -> Data {
+    nonisolated static func returnMessage(pool: Data, micros: UInt64, encrypted: ArciumCiphertext) -> Data {
         var message = Data("ion-shield close_credit v1".utf8)
         message.append(pool)
         message.append(Borsh.u64(micros))
