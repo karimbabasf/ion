@@ -5,7 +5,7 @@ set -euo pipefail
 HOST="${ION_HOST:-ec2-user@35.74.239.95}"
 SSH_KEY="${ION_SSH_KEY:-$HOME/.ssh/ion-g2-watcher}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-ssh -i "$SSH_KEY" "$HOST" 'mkdir -p ~/ion-relayer/app && chmod 700 ~/ion-relayer'
+ssh -i "$SSH_KEY" "$HOST" 'mkdir -p ~/ion-relayer/app/watcher && chmod 700 ~/ion-relayer'
 rsync -az --delete -e "ssh -i $SSH_KEY" --exclude node_modules --exclude results "$ROOT/relayer/" "$HOST:ion-relayer/app/relayer/"
 WATCHER="${ION_WATCHER_DIR:-$ROOT/watcher}"
 [ -d "$WATCHER/verify" ] || WATCHER="$ROOT/../ion-g2-watcher/watcher"
