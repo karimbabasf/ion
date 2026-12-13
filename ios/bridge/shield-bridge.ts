@@ -328,6 +328,10 @@ createServer(async (req, res) => {
   }
 }).listen(PORT, "127.0.0.1", () => log(`shield bridge on 127.0.0.1:${PORT}, pool ${pool.toBase58()}, treasury ${treasury}`));
 
+// A stray rejection inside a dependency (a devnet RPC fetch that hung for 300 s) must not take
+// the bridge down mid-computation, as relayer/src/main.ts does too.
+process.on("unhandledRejection", (e) => log("unhandled:", String((e as Error)?.message ?? e).slice(0, 200)));
+
 // The relayer's batch loop: release closed windows (stand-in route), then reclaim Arcium rent.
 let busy = false;
 let lastReclaim = 0;
