@@ -3,17 +3,14 @@
 // the PCRs pinned in watcher/pcrs.json, a fresh nonce, the expected X25519 key as the document's
 // public_key, and a 5-minute age limit. Debug-mode enclaves report all-zero PCRs and are refused
 // before the comparison. Loaded lazily so the relayer starts where the watcher files are absent.
-import { existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export interface Verified { publicKey: string; pcr0: string }
 
-/** watcher/ in this repo; until the watcher PR merges, the watcher worktree next to it. */
+/** watcher/ in this repo (on the host, synced next to relayer/ by deploy.sh). */
 export function watcherDir(): URL {
   if (process.env.ION_WATCHER_DIR) return pathToFileURL(process.env.ION_WATCHER_DIR.replace(/\/?$/, "/"));
-  const inRepo = new URL("../../watcher/", import.meta.url);
-  if (existsSync(new URL("verify/attestation.ts", inRepo))) return inRepo;
-  return new URL("../../../ion-g2-watcher/watcher/", import.meta.url);
+  return new URL("../../watcher/", import.meta.url);
 }
 
 const ZERO = /^0+$/;

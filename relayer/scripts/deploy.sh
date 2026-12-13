@@ -8,9 +8,6 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ssh -i "$SSH_KEY" "$HOST" 'mkdir -p ~/ion-relayer/app/watcher && chmod 700 ~/ion-relayer'
 rsync -az --delete -e "ssh -i $SSH_KEY" --exclude node_modules --exclude results "$ROOT/relayer/" "$HOST:ion-relayer/app/relayer/"
 WATCHER="${ION_WATCHER_DIR:-$ROOT/watcher}"
-[ -d "$WATCHER/verify" ] || WATCHER="$ROOT/../ion-g2-watcher/watcher"
-if [ -d "$WATCHER/verify" ]; then
-  rsync -az --delete -e "ssh -i $SSH_KEY" --exclude node_modules "$WATCHER/verify/" "$HOST:ion-relayer/app/watcher/verify/"
-  [ -f "$WATCHER/pcrs.json" ] && rsync -az -e "ssh -i $SSH_KEY" "$WATCHER/pcrs.json" "$HOST:ion-relayer/app/watcher/pcrs.json"
-fi
+rsync -az --delete -e "ssh -i $SSH_KEY" --exclude node_modules "$WATCHER/verify/" "$HOST:ion-relayer/app/watcher/verify/"
+rsync -az -e "ssh -i $SSH_KEY" "$WATCHER/pcrs.json" "$HOST:ion-relayer/app/watcher/pcrs.json"
 ssh -i "$SSH_KEY" "$HOST" 'cd ~/ion-relayer/app/relayer && npm ci --omit=dev --no-audit --no-fund 2>&1 | tail -1'
