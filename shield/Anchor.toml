@@ -1,0 +1,15 @@
+[toolchain]
+package_manager = "npm"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.devnet]
+ion_shield = "CGARbtNupMSdeCGT1qvULvRcaxmRqZPikhY9H6y6MHDY"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/ion-shield.json"
+
+[hooks]

@@ -1,0 +1,181 @@
+{
+  "pool": "BABEvc6k9nAGmKdfbSLk4kbajaCTnZKDd4n9GetcwLvf",
+  "mint": "6xrXy8HFMpp4ELfUidCjEASNcbGxLDBu5EBeBAUedLSR",
+  "program": "CGARbtNupMSdeCGT1qvULvRcaxmRqZPikhY9H6y6MHDY",
+  "route": "standin-usdsend",
+  "depositors": {
+    "A": "28Tt9ecTLQHaeU83CtK5f4EzdT1EULVcX6LGzbhv23ZM",
+    "B": "7BYCbzFYc2y6b3sxMUZDvBWbVVYCM5273oGXzg48cvqw",
+    "C": "HiRVDmEsfF6zDqzL59BrErWoyPJPXbvsbtzd1hEb6rMK"
+  },
+  "slots": {
+    "X": {
+      "slot": "DSSoDGtUcpYCLgkTphkLSawVnbag3TFhvkWc21wbdpkj",
+      "owner": "Hd9pVk1f8pJae63ih5MBy7W3qVwQbvQyE6rsZebZXPyj"
+    },
+    "Y": {
+      "slot": "5yLHx8DMEDbDhQ8Ys1C9rhqynmxKAPPZRHbQKPWmFz84",
+      "owner": "8bWGW7s5AAFKZMT1PXiJnmdhvUcdNfzasvgqvvVecaF8"
+    },
+    "Z": {
+      "slot": "GoKkijA6QRNxAd8qFWtV6ew3FZnRASbnS7UQQoZRCiNk",
+      "owner": "6bUuNPmjJR8WRpNpB8Kz74GP8JzNuHVnu36MmQ7U9rUU"
+    }
+  },
+  "deposits": {
+    "A": {
+      "sig": "2wWE3L9c8Xa3N2xbGLcgEs5rhEWaYpYUUJyxoGHSbX1zvsM8GXrTvJKhpyGmpWRB6RTwx43f36fYgCCaBPHkbwTJ",
+      "op": "6a1EATDa91fEkAjRAgjsZNSgU3N3Y49nkG5eCyZAL52J"
+    },
+    "B": {
+      "sig": "5r9AWczUXzMXdLgteNUDhmSmqu7J1Ei3MYviTJZ8j5fK6nDsxdyfC9xLL5MxjoMb5oSYK31uzvRz2YRo3C4rvkXx",
+      "op": "BDmnsqgfvjikK6E5JEKub4LQUEQEbdYaLMriYwDr7L1p"
+    },
+    "C": {
+      "sig": "FgtFiyzvxQgvmQErxrMpnTwYpasZqS5cZNad16ED2tk6TwAo6WzvWwoA323VX5sP9VssXC5sd5JpgZZS9bxwv9k",
+      "op": "FVJXWEZtKCYrF4oVzETvHQL8ByT3bhcgfoHWueqyjCh1"
+    }
+  },
+  "fundRequest": {
+    "sig": "ywqfGN6jowMFX86AqYbnrCK4UfVHnEjguXYZcxey2nDZcJyVhKBryBRdbBNNeeht3MYotJ52HVdHD1pBBtozTYn",
+    "batchId": "59904872",
+    "latencyMs": {
+      "queueConfirmed": 1544,
+      "callbackObserved": 4668
+    },
+    "lamports": {
+      "payerDelta": 5744825,
+      "txFee": 10000,
+      "computationRentHeld": 3156950,
+      "opRentHeld": 906400,
+      "netAfterReclaim": 1681475
+    }
+  },
+  "release": [
+    {
+      "batchId": "59904872",
+      "index": 0,
+      "size": "100000000",
+      "destination": "0xbda1f7cb5f5edb5cf7ae8ef98e247b78e028db80",
+      "receipt": {
+        "route": "standin-usdsend",
+        "solanaSig": "5NC2ahp3rUapEpU6fH5Gi8rFzghW1tBd3Mdi22dFGP1132DdxPRivTZ91pB9WDAjMzxwysqcrN3wZDh56DbXGk5V",
+        "hyperliquid": {
+          "status": "ok",
+          "response": {
+            "type": "default"
+          }
+        }
+      }
+    }
+  ],
+  "trades": {
+    "open": [
+      {
+        "filled": {
+          "totalSz": "0.0168",
+          "avgPx": "1488.2",
+          "oid": 67061530998
+        }
+      }
+    ],
+    "close": [
+      {
+        "filled": {
+          "totalSz": "0.0168",
+          "avgPx": "1487.29",
+          "oid": 67061534032
+        }
+      }
+    ],
+    "fills": [
+      {
+        "coin": "ETH",
+        "side": "A",
+        "px": "1487.2",
+        "sz": "0.0088",
+        "hash": "0x1d0f6125d5325c951e8904305ed284010f00790b70357b67c0d80c789436367f",
+        "time": 1797146212928
+      },
+      {
+        "coin": "ETH",
+        "side": "A",
+        "px": "1487.4",
+        "sz": "0.008",
+        "hash": "0x1d0f6125d5325c951e8904305ed284010f00790b70357b67c0d80c789436367f",
+        "time": 1797146212928
+      },
+      {
+        "coin": "ETH",
+        "side": "B",
+        "px": "1488.2",
+        "sz": "0.0168",
+        "hash": "0x00d5605c3ffff54a024f04305ed2490102007841daf3141ca49e0baefef3cf34",
+        "time": 1797146208619
+      }
+    ]
+  },
+  "closeCredit": {
+    "sig": "5qDk5BJZeMDtqy1hKVnJfaUw8GP48Qg33euuf7fECPoK1QuWAAdbCrRuy4yn5uywNVwQjoFV4snzAoiVNK3YZ5rr",
+    "amount": 98.962307
+  },
+  "withdraw": {
+    "sig": "9iy71aUtEZNe7JvRxVNFqXRdDBYfNFHrae4rVU2FUREMyE1GLgxaZxx2ikLeyMp5KEj6f15j2d5i59JMfPuJAaa",
+    "recipient": "2keGXhmZV4NfhPTkaAp9n39PhBBsUgnfSVDf2KuMCucW",
+    "amount": 50
+  },
+  "links": {
+    "depositA_touches_slotX": [],
+    "fundRequest_touches_depositorA": [],
+    "depositorA_signatures": [
+      "2wWE3L9c8Xa3N2xbGLcgEs5rhEWaYpYUUJyxoGHSbX1zvsM8GXrTvJKhpyGmpWRB6RTwx43f36fYgCCaBPHkbwTJ",
+      "3LWPrxH4QeZYpVEm9uhgVExXFzHFFSohK2dsCZzZkVHScjr7mh6sN22sZWyTfJWP44exLSpyEShzupq2D44T2xDq"
+    ],
+    "hyperliquidD_ledger": [
+      {
+        "hash": "0x50973ef52984bd8c521004305ed20801080056dac487dc5ef45fea47e8889776",
+        "time": 1797146203502,
+        "delta": {
+          "type": "internalTransfer",
+          "usdc": "100.0",
+          "user": "0x4d5f8dbf6fbe16b701f4580350a40d36fff8a5cc",
+          "destination": "0xbda1f7cb5f5edb5cf7ae8ef98e247b78e028db80",
+          "fee": "1.0"
+        }
+      },
+      {
+        "hash": "0xa1e80c5ada5d4008a36104305ed2c0010500244075505eda45b0b7ad995119f3",
+        "time": 1797146217020,
+        "delta": {
+          "type": "internalTransfer",
+          "usdc": "98.962307",
+          "user": "0xbda1f7cb5f5edb5cf7ae8ef98e247b78e028db80",
+          "destination": "0x4d5f8dbf6fbe16b701f4580350a40d36fff8a5cc",
+          "fee": "0.0"
+        }
+      }
+    ],
+    "inbox": [
+      {
+        "index": 0,
+        "amount": "1000.000000",
+        "encryptedSlotId": "5e419c0677550ae2..."
+      },
+      {
+        "index": 1,
+        "amount": "250.000000",
+        "encryptedSlotId": "fcd8bff66ffce027..."
+      },
+      {
+        "index": 2,
+        "amount": "400.000000",
+        "encryptedSlotId": "7f67690b65541c68..."
+      },
+      {
+        "index": 3,
+        "amount": "98.962307",
+        "encryptedSlotId": "c7eaa2c05ed72d9d..."
+      }
+    ]
+  }
+}

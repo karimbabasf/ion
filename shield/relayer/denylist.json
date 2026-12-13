@@ -1,0 +1,4 @@
+{
+  "note": "Addresses the relayer refuses to co-sign deposits for. Test entry only.",
+  "addresses": ["DenyTestAddress1111111111111111111111111111"]
+}

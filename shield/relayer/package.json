@@ -1,0 +1,26 @@
+{
+  "name": "ion-shield-relayer",
+  "private": true,
+  "type": "module",
+  "description": "Ion Shield relayer: submits Solana transactions, runs funding batches, claims Arcium rent. Devnet and Hyperliquid testnet only.",
+  "scripts": {
+    "setup": "tsx scripts/setup.ts",
+    "e2e": "tsx scripts/e2e.ts",
+    "relayer": "tsx src/main.ts",
+    "test": "node --import tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "1.2.2",
+    "@arcium-hq/client": "0.16.0",
+    "@msgpack/msgpack": "3.1.3",
+    "@solana/spl-token": "0.4.15",
+    "@solana/web3.js": "1.99.0",
+    "ethers": "6.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "4.23.16",
+    "typescript": "^5.9.0"
+  }
+}

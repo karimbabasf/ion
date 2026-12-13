@@ -1,0 +1,70 @@
+# G3 Shield notes: decisions and dead ends
+
+Newest entries at the bottom of each section.
+
+## Setup (2026-12-13 UTC)
+
+- Worktree `../ion-g3`, branch `g3-shield` off origin/main c60d568.
+- Keypairs outside the repo: `~/.config/solana/ion-shield.json` (pool authority, relayer payer, upgrade authority, `DEbofWbEGWPSQHri5vjHKNQYUZk9qYtYhLfCRjiFRGcr`, funded 4.3 SOL from ion-g0), `~/.config/solana/ion-shield-program.json` (program id `CGARbtNupMSdeCGT1qvULvRcaxmRqZPikhY9H6y6MHDY`), `~/.config/solana/ion-shield-cctp.json` (CCTP probe, 0.3 SOL, `8Cmnirzt69kgkDrcjBVocbuWvHyQLtHGGckuPVRbY2Uu`).
+- Toolchain as G0: Arcium 0.16.0, Anchor 1.0.2, circuits with `arcium build --skip-program`, program with Agave 4.4.2 `cargo-build-sbf` (SBPF v3) and the `patches/solana-nostd-sha256` patch copied from G0.
+
+## Decision: the naive slot design leaks the link Shield exists to hide
+
+The brief's shape (one encrypted slot per user, `deposit_credit` credits it, `fund_request` debits it) puts the same slot account in the deposit transaction and in the funding request. Depositor -> slot -> destination is then public, and the encryption only hides amounts. The done line ("the only on-chain link to the depositor is deposited into the pool") fails.
+
+Fix, keeping one encrypted slot per user keyed by a random id: credits never name a slot in plaintext.
+- `deposit` and `close_credit` append an inbox entry: public amount plus the slot id encrypted to the MXE (`deposit_credit` / `close_credit` circuits re-encrypt the phone's one-time `Enc<Shared>` to `Enc<Mxe>`).
+- A slot reads the inbox in windows of 8 entries (`absorb`, and folded into `fund_request` and `withdraw`): the MPC adds every entry whose encrypted id equals the slot id. Every slot reads every entry after its start position, so reads reveal nothing about which entries matched.
+- Alternatives weighed: decoy groups (rewrite k slots per credit) cap the anonymity set at about 8 because of the 1,232-byte callback limit; a receipt-plus-encrypted-bitmap mixer needs per-page locks and a sealing computation. The inbox needs neither and its anonymity set is every credit since the slot's start.
+- Cost of the choice: each slot pays one computation per 8 inbox entries it has not read. Production pages the inbox (see docs/shield.md).
+
+## Decision: funding routes
+
+- Production: program instruction `release_cctp` CPIs `depositForBurnWithHook` from the vault, destination taken from the on-chain batch, so the relayer cannot redirect funds.
+- Stand-in (testnet only, custody shortcut, must not ship): `release_standin` moves the size from the vault to a pool-owned mirror account; the relayer pays the destination with `usdSend` from a pool HL treasury key it holds. Returns move mirror -> vault in `close_credit`, signed by the pool authority.
+- A background agent (`cctp-route`) is testing whether HyperCore testnet -> Solana devnet (`sendToEvmWithData`) mints real Circle devnet USDC. If yes, the real CCTP route can be exercised; results go to `shield/CCTP.md`.
+
+## Circuits (compiled 2026-12-13)
+
+| Circuit | Weight (ACU) | Size |
+|---|---|---|
+| deposit_credit, close_credit | 343,818,162 | 166 KB |
+| absorb | 579,879,882 | 553 KB |
+| fund_request, withdraw | 600,622,978 | 568 KB |
+
+## Next
+
+Program (`programs/ion_shield`), build, deploy to devnet, MXE init, circuits to a new `ion-circuits` release, comp defs, relayer, e2e.
+## PR 1 merged: https://github.com/karimbabasf/ion/pull/9 squash 1f81ed1 (design doc, G3 running).
+
+## Build and deploy (2026-12-13)
+
+- Program size: 872 KB at opt-level 3, 728 KB at "s", 688 KB at "z" (695,096 bytes with the CCTP CPI). Kept "z": devnet rent is about 2,575 lamports per byte, so 1.79 SOL instead of 2.25. The stack-frame "Error:" lines from cargo-build-sbf are in anchor-syn and syn (host-only proc-macro code built for the target), exit 0, same as G0.
+- `arcium build --skip-program` generated a new program keypair and rewrote Anchor.toml to `3M55tAVQ...`; the MXE init then looked for that program. Fix: put the real id back in Anchor.toml and keep `target/deploy/ion_shield-keypair.json` = `~/.config/solana/ion-shield-program.json`.
+- Deploy: buffer write 15 s over Helius, deploy tx `3EZMVzoc2Aq2Xr9emWkp7RfatG1c7xoCBX7BkSxkiaAgCS2r1NvXxovFE6Nyp95qUMhxuFPa5pqVPUJ9EPyPdZGc`. MXE init `4MK4nEk5...`, key recovery `3TVseCkr...`, 0.049 SOL.
+- Circuits: `karimbabasf/ion-circuits` release `shield-v1` (README lists bytes, weight, SHA-256; matched the `.hash` files the program embeds). deposit_credit == close_credit and fund_request == withdraw byte for byte; each still has its own comp def.
+- Setup (`npm run setup -- --interval 30 --treasury-usdc 110`): 5 comp defs, test USDC mint `6xrXy8HFMpp4ELfUidCjEASNcbGxLDBu5EBeBAUedLSR`, stand-in pool `BABEvc6k9nAGmKdfbSLk4kbajaCTnZKDd4n9GetcwLvf` (30 s batches), HL testnet treasury `0x4D5F8dbf6FbE16B701F4580350a40d36ffF8A5cc` funded 110 from wallet 1 (109 arrived), mirror minted 109. 0.083 SOL.
+
+## First e2e (2026-12-13 07:15Z)
+
+- Deposits A 1,000, B 250, C 400: callbacks 3.97, 4.09, 3.68 s after send.
+- Slots X, Y, Z each read the same 3-entry window; decrypted with their own view keys: 1,000, 250, 400. The inbox match works.
+- fund_request 100 from X: queue confirmed 1,544 ms, callback seen 4,668 ms (250 ms polling). Payer delta 5,744,825 lamports = 10,000 tx fee (2 signatures) + Arcium fee + 3,156,950 computation rent (reclaimable) + 906,400 op rent (reclaimable) + about 1.66M batch account rent (first request of the window; not reclaimable in this version: no `close_batch`). X decrypted to 900 after.
+- Gap found: batch accounts are never closed. Each 5-minute window with requests leaves about 1.66M lamports of rent behind. Needs a `close_batch` once every entry is released.
+- Rest of the run: release (stand-in) `5NC2ahp3...` (Solana) then `usdSend` 100 from the treasury; D received 99 (activation fee). D bought 0.0168 ETH at 1,488.2 and sold at 1,487.29, sent 98.962307 back. `close_credit` callback 4.4 s; X decrypted to 998.962307. Withdraw 50 from Y to a fresh Solana address: received 50, Y decrypted to 200. Rent reclaim: 10 computations, 0.027 SOL back.
+- Link check: deposit A's accounts contain no slot X key; the fund_request's accounts contain no depositor A key; depositor A has 2 signatures (ATA setup by the authority, the deposit). D's Hyperliquid ledger has exactly 2 entries: 100 in from the treasury (`0x50973ef52984...`), 98.962307 out to it (`0xa1e80c5ada5d...`). Full trail: `evidence/e2e-2026-12-13.json`, log `evidence/e2e-2026-12-13.log`.
+- Unit tests: 6/6 (`npm test`), Hyperliquid L1 signing matches the SDK vectors that ios/IonTests uses.
+
+## HANDOFF (2026-12-13 ~07:20Z, retired at 401k context)
+
+State: branch `g3-shield-pool` (off origin/main 1f81ed1), pushed. PR 1 merged (#9, squash 1f81ed1). Program deployed and the done line met on devnet (above). Authority wallet 2.366 SOL; ion-g0 0.497 SOL. Program upgrade needs a 1.79 SOL buffer temporarily (refunded).
+
+Still running when I retired: background agent `cctp-route` (CCTP spec and probes). Its files: `shield/CCTP.md`, `shield/relayer/src/cctp.ts`, `shield/relayer/scripts/cctp-probe.ts`. Read CCTP.md section 6 for whether HyperCore testnet -> Solana devnet minted Circle devnet USDC into `8Cmnirzt69kgkDrcjBVocbuWvHyQLtHGGckuPVRbY2Uu`'s ATA. If it did (and 115 more were bridged), the real route can be shown: `initPool(Circle devnet USDC 4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU, sizes, 30, ROUTE_CCTP)`, deposit 101+ from that keypair, absorb, fund_request 100, then `CctpRoute.fund` (`release_cctp`, deployed but never run). If not, the PR says the CCTP path is built and spec-checked but unexercised.
+
+Exact next steps:
+1. `cd shield/relayer && npm test && npm run typecheck` (both passed at handoff, before the cctp agent's last edits).
+2. Open PR 2 from `g3-shield-pool`: title "G3: Ion Shield on devnet: encrypted-inbox pool, relayer, e2e". Body: done-line trail from `evidence/e2e-2026-12-13.json` (depositor A -> vault `2wWE3L9c...`; inbox entry with encrypted slot id; slot X fund_request `ywqfGN6j...`; release `5NC2ahp3...`; treasury -> D usdSend, HL hash `0x50973ef52984...`; D's fills; D -> treasury `0xa1e80c5ada5d...`; close_credit `5qDk5BJZ...`), the two empty link sets, decrypted balances, fund_request latency (queue confirmed 1,544 ms, callback seen 4,668 ms) and cost (10,000 tx fee + about 10,600 Arcium fee net, plus 3.16M computation rent and 0.91M op rent reclaimed, plus 1.66M batch rent per window not reclaimed), stand-in label (custody shortcut, must not ship), known gaps.
+3. Harsh self-review with `gh pr review --comment` incl. security (custody, accounting, replay). Known findings to list: no `close_batch` (rent leak per window); `close_credit` attribution trusted; stand-in treasury custody; inbox capped at 512; `release_cctp` unexercised; slot owner key is a co-signer so the relayer learns which slot asks (fine, it already sees timing).
+4. Update `docs/shield.md` "Scaling limits" with Shield's measured numbers (fund_request about 21k lamports net, not G0's 16k) and the batch rent gap.
+5. Merge origin/main into the branch (G2 edits status.json), set G3 "done" in `status.json`, `gh pr merge --squash --delete-branch`.
+6. Vault note for Ion G3 (project note, index line, session line).
