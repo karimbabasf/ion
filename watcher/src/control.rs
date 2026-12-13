@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 
-use crate::keys::open_trade_key_request;
+use crate::keys::{open_trade_key_request, StoreSecretOffer};
 use crate::log;
 use crate::marks::FiredReport;
 use crate::net;
@@ -26,16 +26,24 @@ pub const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
 /// Longest line accepted from the relayer; longer input drops the connection.
 const MAX_LINE: usize = 16 * 1024;
 
+fn offer_json(o: &StoreSecretOffer) -> Value {
+    json!({"pubkey": hex::encode(o.pubkey), "nonce": hex::encode(o.nonce), "cts": [hex::encode(o.cts[0]), hex::encode(o.cts[1])]})
+}
+
 pub fn hello(core: &Core) -> Value {
     let mut m = json!({"type": "hello", "x25519": hex::encode(core.x25519_pub), "secret_state": core.secret_state()});
     if let Some(o) = core.offer() {
-        m["store_secret"] = json!({
-            "pubkey": hex::encode(o.pubkey),
-            "nonce": hex::encode(o.nonce),
-            "cts": [hex::encode(o.cts[0]), hex::encode(o.cts[1])],
-        });
+        m["store_secret"] = offer_json(o);
     }
     m
+}
+
+/// What an `attest` answer binds besides the key and the nonce: while a store_secret offer stands,
+/// user_data = its binding, and the answer carries the offer itself. The hello that announced the
+/// offer passed through the host; this copy is the only one to store, and only after the document
+/// verifies.
+pub fn attest_offer(core: &Core) -> Option<([u8; 32], Value)> {
+    core.offer().map(|o| (o.binding(), offer_json(o)))
 }
 
 /// The hello to send now, if it differs from the last one sent (`last` starts as Null). A Secret
@@ -87,9 +95,18 @@ pub fn handle(core: &Arc<Mutex<Core>>, refresh: &mpsc::Sender<()>, line: &str) -
         Some("attest") => {
             let nonce = v.get("nonce").and_then(Value::as_str).and_then(|h| hex::decode(h).ok());
             let Some(nonce) = nonce.filter(|n| !n.is_empty() && n.len() <= 64) else { return resp(json!({"err": "bad_nonce"})) };
-            let pk = core.lock().unwrap().x25519_pub;
-            match nsm::attestation(&pk, &nonce, None) {
-                Ok(doc) => resp(json!({"doc": b64(doc)})),
+            let (pk, offer) = {
+                let c = core.lock().unwrap();
+                (c.x25519_pub, attest_offer(&c))
+            };
+            match nsm::attestation(&pk, &nonce, offer.as_ref().map(|(binding, _)| &binding[..])) {
+                Ok(doc) => {
+                    let mut r = json!({"doc": b64(doc)});
+                    if let Some((_, o)) = offer {
+                        r["store_secret"] = o;
+                    }
+                    resp(r)
+                }
                 Err(e) => resp(json!({"err": e})),
             }
         }
@@ -231,6 +248,31 @@ mod tests {
         assert_eq!(h["secret_state"], "offered");
         assert_eq!(h["store_secret"]["cts"].as_array().unwrap().len(), 2);
         assert_eq!(h["store_secret"]["nonce"].as_str().unwrap().len(), 32);
+    }
+
+    /// I5: while the seed is offered, `attest` binds the exact offer bytes the relayer will store
+    /// (SHA-256 over the hex fields it receives) and hands them over with the document; with the
+    /// Secret stored there is no offer and no user_data.
+    #[test]
+    fn attest_binds_the_offer_it_returns() {
+        let c = core();
+        let (binding, offer) = attest_offer(&c.lock().unwrap()).expect("offered");
+        let field = |k: &str| hex::decode(offer[k].as_str().unwrap()).unwrap();
+        let mut bytes = b"ion-store-secret-v1".to_vec();
+        bytes.extend(field("pubkey"));
+        bytes.extend(field("nonce"));
+        for ct in offer["cts"].as_array().unwrap() {
+            bytes.extend(hex::decode(ct.as_str().unwrap()).unwrap());
+        }
+        assert_eq!(bytes.len(), 19 + 32 + 16 + 64);
+        use sha2::Digest;
+        assert_eq!(binding.as_slice(), sha2::Sha256::digest(&bytes).as_slice());
+        assert_eq!(offer, hello(&c.lock().unwrap())["store_secret"], "the same offer the hello announced");
+        let mut stored = c.lock().unwrap();
+        let me = stored.x25519_pub;
+        stored.on_config(parse_config(&build::config(me, 1, &[("BTC", 3)])).unwrap());
+        stored.on_secret(parse_secret(&build::secret(crate::accounts::SECRET_STORED, 0, 0, [[0; 32]; 2])).unwrap());
+        assert!(attest_offer(&stored).is_none());
     }
 
     #[test]

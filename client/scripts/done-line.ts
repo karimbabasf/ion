@@ -45,8 +45,8 @@ const lastMark = () => (ticks.length ? parseE8(ticks[ticks.length - 1][1]) : und
 async function attestWatcher(): Promise<{ x25519: string; pcr0: string }> {
   const w = await call("GET", "/watcher");
   const nonce = randomBytes(32).toString("hex");
-  const { doc } = await call("POST", "/attest", { nonce });
-  const v = await verifyWatcherDoc(doc, nonce, w.x25519);
+  const { doc, store_secret } = await call("POST", "/attest", { nonce });
+  const v = await verifyWatcherDoc(doc, nonce, w.x25519, store_secret);
   return { x25519: w.x25519, pcr0: v.pcr0 };
 }
 
