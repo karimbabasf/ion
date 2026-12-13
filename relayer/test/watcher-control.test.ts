@@ -1,0 +1,94 @@
+// The relayer side of the enclave lifecycle against a fake enclave on TCP and a fake chain:
+// attest -> set_watcher -> store_secret (empty Secret) -> seal_secret -> reseal; heartbeats from
+// the registered key only; a fire report retires the stop once.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { connect } from "node:net";
+import { Control } from "../src/control.ts";
+import { Watcher } from "../src/watcher.ts";
+
+const K1 = "11".repeat(32), K2 = "22".repeat(32);
+
+function fakeChain() {
+  const calls: string[] = [];
+  const st = { x25519: "00".repeat(32), epoch: 0, liveStops: 6, secret: "empty", secretSealedEpoch: 0 };
+  const chain: any = {
+    calls,
+    watcherState: async () => ({ ...st }),
+    setWatcher: async (x: string) => { calls.push("set_watcher"); st.x25519 = x; st.epoch++; return { sig: "s1" }; },
+    storeSecret: async () => { calls.push("store_secret"); st.secret = "stored"; return { callback_sig: "s2", events: [] }; },
+    sealSecret: async () => { calls.push("seal_secret"); st.secretSealedEpoch = st.epoch; return { callback_sig: "s3", events: [] }; },
+    liveStopIds: async () => ["aa", "bb", "cc", "dd", "ee", "ff"],
+    stops: async () => ["aa", "bb"].map((id) => ({ id, status: "live", sealedEpoch: st.epoch })),
+    reseal: async (ids: string[]) => { calls.push(`reseal:${ids.length}`); return [{ callback_sig: "r1" }, { callback_sig: "r2" }]; },
+    retireStop: async (id: string) => { calls.push(`retire:${id}`); return { sig: "rt" }; },
+  };
+  return chain;
+}
+
+function fakeBackstop() { const b: any = { beats: 0, heartbeat() { b.beats++; } }; return b; }
+
+async function enclave(port: number, onMsg: (m: any, send: (o: object) => void) => void) {
+  const sock = connect(port, "127.0.0.1");
+  await new Promise<void>((r) => sock.once("connect", () => r()));
+  const send = (o: object) => sock.write(JSON.stringify(o) + "\n");
+  let buf = "";
+  sock.setEncoding("utf8");
+  sock.on("data", (c: string) => { buf += c; let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); onMsg(JSON.parse(l), send); } });
+  return { send, sock };
+}
+
+const until = async (f: () => boolean, ms = 3000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error("timeout"); await new Promise((r) => setTimeout(r, 10)); } };
+
+test("new enclave: attest, register, store and seal the seed, reseal every live stop", async () => {
+  const chain = fakeChain(), backstop = fakeBackstop();
+  const verified: string[] = [];
+  const w = new Watcher(chain, backstop, async (doc, nonce, _k) => { verified.push(nonce); return { publicKey: Buffer.from(doc, "base64").toString(), pcr0: "ab".repeat(48) }; });
+  const port = 17000 + Math.floor(Math.random() * 1000);
+  w.control = new Control({ hello: (m) => w.hello(m), heartbeat: (m) => w.heartbeat(m), fired: (m) => w.fired(m), disconnected: () => w.disconnected() });
+  await w.control.listen(port);
+  try {
+  const e = await enclave(port, (m, send) => { if (m.type === "attest") send({ type: "resp", rid: m.rid, doc: Buffer.from(K1).toString("base64") }); });
+  e.send({ type: "hb", seq: 0, ts: Date.now(), x25519: K1, stops: 0, ids: [], secret_state: "empty" });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(backstop.beats, 0, "a heartbeat from an unregistered key does not count");
+  await new Promise((r) => setTimeout(r, 50));
+  e.send({ type: "hello", x25519: K1, secret_state: "empty", store_secret: { pubkey: "33".repeat(32), nonce: "05".padEnd(32, "0"), cts: ["44".repeat(32), "55".repeat(32)] } });
+  await until(() => w.attestedKey === K1);
+  assert.deepEqual(chain.calls, ["set_watcher", "store_secret", "seal_secret", "reseal:6"]);
+  assert.equal(verified.length, 1, "the heartbeat before the hello waits without attesting or sending anything");
+  assert.match(verified[0], /^[0-9a-f]{64}$/);
+  const beats = backstop.beats;
+  e.send({ type: "hb", seq: 1, ts: Date.now(), x25519: K1, stops: 1, ids: ["aa"], secret_state: "stored" });
+  await until(() => backstop.beats === beats + 1);
+  e.send({ type: "fired", id: "aa", recv_ms: 1, sent_ms: 2, ack_ms: 3, recv_to_ack_us: 2000, ok: true, oid: 9 });
+  e.send({ type: "fired", id: "aa", recv_ms: 1, sent_ms: 2, ack_ms: 3, recv_to_ack_us: 2000, ok: true, oid: 9 });
+  e.send({ type: "fired", id: "bb", recv_ms: 1, sent_ms: 2, ack_ms: 3, recv_to_ack_us: 2000, ok: false, err_kind: "rejected" });
+  await until(() => chain.calls.includes("retire:aa"));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(chain.calls.filter((c: string) => c.startsWith("retire")).length, 1, "retired once, failed fire not retired");
+  // Restart: a new key in a heartbeat triggers onboarding with the stored seed (no store_secret).
+  e.send({ type: "hb", seq: 0, ts: Date.now(), x25519: K2, stops: 0, ids: [], secret_state: "stored" });
+  e.sock.destroy();
+  const e2 = await enclave(port, (m, send) => { if (m.type === "attest") send({ type: "resp", rid: m.rid, doc: Buffer.from(K2).toString("base64") }); });
+  e2.send({ type: "hello", x25519: K2, secret_state: "stored" });
+  await until(() => w.attestedKey === K2);
+  assert.deepEqual(chain.calls.slice(-3), ["set_watcher", "seal_secret", "reseal:6"]);
+  e2.sock.destroy();
+  } finally { w.control.close(); }
+});
+
+test("attested key mismatch is refused", async () => {
+  const chain = fakeChain(), backstop = fakeBackstop();
+  const w = new Watcher(chain, backstop, async () => ({ publicKey: K2, pcr0: "00".repeat(48) }));
+  const port = 18000 + Math.floor(Math.random() * 1000);
+  w.control = new Control({ hello: (m) => w.hello(m), heartbeat: (m) => w.heartbeat(m), fired: (m) => w.fired(m), disconnected: () => w.disconnected() });
+  await w.control.listen(port);
+  const e = await enclave(port, (m, send) => { if (m.type === "attest") send({ type: "resp", rid: m.rid, doc: "eA==" }); });
+  e.send({ type: "hello", x25519: K1, secret_state: "stored" });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(w.attestedKey, undefined);
+  assert.deepEqual(chain.calls, []);
+  e.sock.destroy();
+  w.control.close();
+});

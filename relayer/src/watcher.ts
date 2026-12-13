@@ -1,0 +1,150 @@
+// Watcher lifecycle on the relayer side: a new enclave key (hello or heartbeat) is attested,
+// registered with `set_watcher`, given the seed (`store_secret` once, `seal_secret` every epoch)
+// and every live stop (`reseal`). Heartbeats from the registered key keep the backstop off. Fire
+// reports go to clients and the stop is retired.
+import { createHash, randomBytes } from "node:crypto";
+import type { Backstop } from "./backstop/index.ts";
+import type { Chain } from "./chain.ts";
+import type { Control, Fired, Heartbeat, Hello } from "./control.ts";
+import { emit } from "./events.ts";
+import { errText, record } from "./log.ts";
+import { verifyAttestation } from "./attest.ts";
+
+export class Watcher {
+  readonly #chain: Chain;
+  readonly #backstop: Backstop;
+  control: Control | undefined;
+  /** The key this relayer attested and registered in this process; heartbeats count only from it. */
+  attestedKey: string | undefined;
+  epoch = 0;
+  lastDoc: string | undefined;
+  lastPcr0: string | undefined;
+  lastHb: Heartbeat | undefined;
+  lastHbRecv = 0;
+  #offsets: number[] = [];
+  #onboarding: Promise<void> | undefined;
+  #fired = new Set<string>();
+  #hello = new Map<string, Hello>();
+  #latest: string | undefined;
+
+  readonly #verify: typeof verifyAttestation;
+
+  constructor(chain: Chain, backstop: Backstop, verify: typeof verifyAttestation = verifyAttestation) {
+    this.#chain = chain;
+    this.#backstop = backstop;
+    this.#verify = verify;
+  }
+
+  /** Median of (relayer receive time - enclave hb.ts) over recent heartbeats: enclave to host clock. */
+  get clockOffsetMs(): number | null {
+    if (!this.#offsets.length) return null;
+    const s = [...this.#offsets].sort((a, b) => a - b);
+    return s[s.length >> 1];
+  }
+
+  hello(m: Hello): void {
+    record("watcher_hello", { x25519: m.x25519, secret_state: m.secret_state, store_secret: !!m.store_secret });
+    this.#hello.set(m.x25519, m);
+    this.#latest = m.x25519;
+    this.#maybeOnboard(m.x25519);
+  }
+
+  heartbeat(m: Heartbeat): void {
+    const now = Date.now();
+    this.lastHb = m;
+    this.lastHbRecv = now;
+    this.#offsets.push(now - m.ts);
+    if (this.#offsets.length > 24) this.#offsets.shift();
+    const ours = m.x25519 === this.attestedKey;
+    emit("hb", { seq: m.seq, x25519: m.x25519, attested: ours, stops: m.ids ?? null, n_stops: m.stops, secret_state: m.secret_state, clock_offset_ms: this.clockOffsetMs });
+    if (ours) this.#backstop.heartbeat();
+    else this.#maybeOnboard(m.x25519);
+  }
+
+  fired(m: Fired): void {
+    record("watcher_fired", { id: m.id, ok: m.ok, oid: m.oid, err_kind: m.err_kind, recv_ms: m.recv_ms, sent_ms: m.sent_ms, ack_ms: m.ack_ms, recv_to_ack_us: m.recv_to_ack_us });
+    emit("fired", { ...m, clock_offset_ms: this.clockOffsetMs });
+    if (!m.ok || this.#fired.has(m.id)) return;
+    this.#fired.add(m.id);
+    this.#chain.retireStop(m.id)
+      .then((r) => emit("retired", { id: m.id, sig: r.sig }))
+      .catch((e) => record("retire_error", { id: m.id, err: errText(e) }));
+  }
+
+  disconnected(): void { emit("watcher", { connected: false }); }
+
+  #failedAt = new Map<string, number>();
+
+  #maybeOnboard(x25519: string): void {
+    if (x25519 === this.attestedKey || this.#onboarding) return;
+    // A key that just failed waits 15 s before the next try (heartbeats would retry every 5 s).
+    if (Date.now() - (this.#failedAt.get(x25519) ?? 0) < 15_000) return;
+    this.#onboarding = this.#onboard(x25519, this.#hello.get(x25519))
+      .catch((e) => {
+        // A dropped connection is not the key's fault: the reconnect's hello retries at once.
+        if (!/disconnected/.test(errText(e))) this.#failedAt.set(x25519, Date.now());
+        record("onboard_error", { x25519, err: errText(e) });
+        emit("watcher", { onboarded: false, x25519, error: errText(e) });
+      })
+      .finally(() => {
+        this.#onboarding = undefined;
+        // A newer enclave may have said hello while this try ran: try it next.
+        const next = this.#latest;
+        if (next && next !== this.attestedKey) setTimeout(() => this.#maybeOnboard(next), 500).unref();
+      });
+  }
+
+  async #onboard(x25519: string, hello?: Hello): Promise<void> {
+    if (!this.control) throw new Error("no control channel");
+    const t0 = Date.now();
+    const before = await this.#chain.watcherState();
+    // Fresh Secret: the enclave's hello carries the seed to store. A heartbeat can arrive first
+    // (relayer restart); wait for the hello without counting it as a failure.
+    if (before.secret === "empty" && !hello?.store_secret) { record("onboard_wait", { x25519, reason: "hello with store_secret" }); return; }
+    if (before.secret !== "empty" && before.secret !== "stored") throw new Error(`Secret is ${before.secret}; run reset_secret`);
+    const nonce = randomBytes(32).toString("hex");
+    const resp = await this.control.request<{ doc: string }>("attest", { nonce });
+    const v = await this.#verify(resp.doc, nonce, x25519);
+    if (v.publicKey !== x25519) throw new Error("attested public key differs from the enclave's key");
+    const tAttest = Date.now();
+    const sha = createHash("sha256").update(Buffer.from(resp.doc, "base64")).digest("hex");
+    this.lastDoc = resp.doc;
+    this.lastPcr0 = v.pcr0;
+    // Relayer restart with the enclave still up: the key is already registered and the seed is
+    // sealed to this epoch. Adopt it and reseal only stops not sealed at this epoch.
+    if (before.x25519 === x25519 && before.secret === "stored" && before.secretSealedEpoch === before.epoch) {
+      this.epoch = before.epoch;
+      const stale = (await this.#chain.stops()).filter((s) => s.status === "live" && s.sealedEpoch !== before.epoch).map((s) => s.id);
+      if (stale.length) await this.#chain.reseal(stale);
+      this.attestedKey = x25519;
+      record("watcher_adopted", { x25519, epoch: this.epoch, pcr0: v.pcr0, attestation_sha256: sha, resealed: stale.length, total_ms: Date.now() - t0 });
+      emit("watcher", { onboarded: true, adopted: true, x25519, epoch: this.epoch });
+      this.#backstop.heartbeat();
+      return;
+    }
+    const sw = await this.#chain.setWatcher(x25519, sha, v.pcr0);
+    const st = await this.#chain.watcherState();
+    this.epoch = st.epoch;
+    const tSet = Date.now();
+    if (st.secret === "empty") {
+      if (!hello?.store_secret) throw new Error("Secret is empty and the enclave sent no store_secret");
+      const nonce = BigInt("0x" + Buffer.from(hello.store_secret.nonce, "hex").reverse().toString("hex")).toString();
+      await this.#chain.storeSecret(hello.store_secret.pubkey, nonce, hello.store_secret.cts);
+    } else if (st.secret !== "stored") {
+      throw new Error(`Secret is ${st.secret}; run reset_secret`);
+    }
+    const ss = await this.#chain.sealSecret();
+    const tSecret = Date.now();
+    const live = await this.#chain.liveStopIds();
+    const rs = await this.#chain.reseal(live);
+    this.attestedKey = x25519;
+    const row = {
+      x25519, epoch: this.epoch, pcr0: v.pcr0, attestation_sha256: sha, set_watcher_sig: sw.sig, seal_secret_sig: ss.callback_sig ?? "",
+      live_resealed: live.length, reseal_sigs: rs.map((r) => r.callback_sig ?? ""),
+      attest_ms: tAttest - t0, set_ms: tSet - tAttest, secret_ms: tSecret - tSet, reseal_ms: Date.now() - tSecret, total_ms: Date.now() - t0,
+    };
+    record("watcher_onboarded", row);
+    emit("watcher", { onboarded: true, ...row, live_ids: live });
+    this.#backstop.heartbeat();
+  }
+}

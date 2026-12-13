@@ -1,0 +1,18 @@
+[Unit]
+Description=Ion G2 relayer (devnet, Hyperliquid testnet)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ec2-user
+WorkingDirectory=/home/ec2-user/ion-relayer/app/relayer
+Environment=ION_HOME=/home/ec2-user/ion-relayer
+EnvironmentFile=-/home/ec2-user/ion-relayer/relayer.flags
+ExecStart=/usr/bin/node src/main.ts
+Restart=always
+RestartSec=2
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
