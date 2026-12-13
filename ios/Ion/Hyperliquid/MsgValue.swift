@@ -156,3 +156,9 @@ indirect enum MsgValue: Equatable, Sendable {
         out += "\""
     }
 }
+
+extension MsgValue: ExpressibleByStringLiteral, ExpressibleByIntegerLiteral, ExpressibleByBooleanLiteral {
+    init(stringLiteral value: String) { self = .string(value) }
+    init(integerLiteral value: Int64) { self = .int(value) }
+    init(booleanLiteral value: Bool) { self = .bool(value) }
+}

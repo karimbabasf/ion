@@ -61,7 +61,7 @@ struct SecpKey: @unchecked Sendable {
     func sign(digest: Data) throws -> EVMSignature {
         guard digest.count == 32 else { throw SecpKeyError.signingFailed }
         let hashDigest = try HashDigest(Array(digest))
-        let compact = try key.signature(for: hashDigest).compactRepresentation
+        let compact = key.signature(for: hashDigest).compactRepresentation
         let rs = compact.signature
         guard rs.count == 64, (0...1).contains(compact.recoveryId) else { throw SecpKeyError.signingFailed }
         return EVMSignature(r: Data(rs.prefix(32)), s: Data(rs.suffix(32)), v: UInt8(27 + compact.recoveryId))
