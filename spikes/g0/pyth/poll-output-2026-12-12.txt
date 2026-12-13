@@ -1,0 +1,24 @@
+# Pyth devnet probe 2026-12-13T03:12:48.188Z rpc=https://api.devnet.solana.com
+# self-check: SOL/USD core shard0 = 7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE (docs mainnet list: 7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE)
+
+## Snapshot
+BTC/USD   core   4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo owner=rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ(core receiver) len=134 feed_id OK price=4798582417448 expo=-8 (~47985.8242) conf=2233582552 publish_time=1797131563 (2026-12-13T03:12:43.000Z, age 5s) verif=Full posted_slot=532483686
+BTC/USD   compat APgzQGGdv2qCgBkX6aHVkrGePtBVDDg68GiqaM7rmtf5 owner=rec2HHDDnjLfj4kE7VyEtFA1HPGQLK33259532cRyHp(compat receiver) len=134 feed_id OK price=4798582417448 expo=-8 (~47985.8242) conf=2233582552 publish_time=1797131563 (2026-12-13T03:12:43.000Z, age 5s) verif=Full posted_slot=532483696
+ETH/USD   core   42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC owner=rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ(core receiver) len=134 feed_id OK price=147193823214 expo=-8 (~1471.9382) conf=67676786 publish_time=1797131563 (2026-12-13T03:12:43.000Z, age 5s) verif=Full posted_slot=532483686
+ETH/USD   compat 7odryi4WfoMFHtv2eubdMgP1pqQMmdiXSK1N2tqZ2nRH owner=rec2HHDDnjLfj4kE7VyEtFA1HPGQLK33259532cRyHp(compat receiver) len=134 feed_id OK price=147193542840 expo=-8 (~1471.9354) conf=67157160 publish_time=1797131552 (2026-12-13T03:12:32.000Z, age 16s) verif=Full posted_slot=532483648
+SOL/USD   core   7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE owner=rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ(core receiver) len=134 feed_id OK price=5765039731 expo=-8 (~57.6504) conf=847199 publish_time=1797131565 (2026-12-13T03:12:45.000Z, age 3s) verif=Full posted_slot=532483700
+SOL/USD   compat 7AviUf9nL62mcxNbQGKm4nKDQnPjswo6c5MX4D57HmyE owner=rec2HHDDnjLfj4kE7VyEtFA1HPGQLK33259532cRyHp(compat receiver) len=134 feed_id OK price=5765032554 expo=-8 (~57.6503) conf=945887 publish_time=1797131559 (2026-12-13T03:12:39.000Z, age 9s) verif=Full posted_slot=532483687
+HYPE/USD  core   6usXZCEM4kf1KHGDTzgQLAWtDMNdzLjfAUYSwGKJm19Y owner=rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ(core receiver) len=134 feed_id OK price=5871051440 expo=-8 (~58.7105) conf=4521944 publish_time=1796512821 (2026-12-05T23:20:21.000Z, age 618747s) verif=Full posted_slot=529906326
+HYPE/USD  compat 9dAoWJ5ua81c43ntstN4xyg3Uo9Zt93x7BjCxSc27V6V MISSING (no account on devnet)
+
+## Polling 7 accounts for 180s every 1500ms
+polls=113 rpc_errors=0
+
+## Update gaps (distinct publish_time values seen during the window)
+BTC/USD   core   distinct=6 median_gap=33s max_gap=37s distinct_posted_slots=6 last_age_at_end=14s
+BTC/USD   compat distinct=6 median_gap=30s max_gap=30s distinct_posted_slots=6 last_age_at_end=35s
+ETH/USD   core   distinct=6 median_gap=33s max_gap=37s distinct_posted_slots=6 last_age_at_end=14s
+ETH/USD   compat distinct=7 median_gap=30s max_gap=30s distinct_posted_slots=7 last_age_at_end=16s
+SOL/USD   core   distinct=8 median_gap=30s max_gap=37s distinct_posted_slots=8 last_age_at_end=14s
+SOL/USD   compat distinct=7 median_gap=30s max_gap=30s distinct_posted_slots=7 last_age_at_end=9s
+HYPE/USD  core   distinct=1 median_gap=n/as max_gap=n/as distinct_posted_slots=1 last_age_at_end=618927s
