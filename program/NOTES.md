@@ -44,3 +44,46 @@ Decisions (why):
 - Output binding: add_stop and store_secret write the expected output nonce (program nonce + 1) at queue time and the callback requires the output nonce to equal it. Seal callbacks require the output key to equal the current `Config.watcher_x25519` and the output nonce to beat the stored `sealed_nonce` (the counter is monotonic, so a late callback for an older computation cannot overwrite a newer seal).
 - Stops in reseal/check/cancel callbacks are read from remaining accounts by hand (owner + discriminator), so a stop closed while its computation was in flight is skipped instead of failing the callback. The `#[arcium_callback]` macro drops fn generics, so `Account::try_from` on remaining accounts is not usable there.
 - `initialize` requires the program's upgrade authority (front-running guard); `init_*_comp_def` require `Config.admin` (a front-run comp def with a bad URL would be permanent). Both are hardening on top of the design.
+- Devnet SOL is the binding constraint: ion-g0.json held 0.497 SOL (not the 5 SOL the brief assumed), ion-g2.json 3.0. Agave drains the buffer into the payer before it funds ProgramData (`programs/bpf_loader/src/lib.rs` v4.4.2 line 282), so a first deploy needs one program's rent, not two. An upgrade needs ProgramData plus a full buffer (about 3.7 SOL for this binary), which the wallets cannot cover: a fix after deploy means closing the program and deploying a new id (MXE init 0.049 SOL plus comp defs) unless more SOL arrives.
+- Built at opt-level "z" for that reason: 722,600 bytes and 1.861 SOL of rent (opt-level 3 was 867,760 bytes, 2.235 SOL). The 12 "overflows the maximum allowed frame space" lines in the SBF build are all in anchor_syn/syn parser code that never links into the program; G0's deployed builds printed the same 12.
+
+## Deploy (2026-12-13 UTC)
+
+- Buffer `6e9UuN9H...` written in 18 s over Helius, dumped back and hash-checked (sha256 prefix e0454f0d) before `solana program deploy --buffer` (4.4.2 CLI, `--max-len 722600`): tx `2oydwn8E...`, slot 532,543,694, ProgramData `3MXKx6gU...`.
+- MXE: `arcium deploy --skip-deploy --cluster-offset 456 --recovery-set-size 4` (txs `QXSKWGHj...`, `KKmiRiNM...`), 33 s. MXE x25519 `a58bb6de...631f`.
+- Circuits: release `g2` of karimbabasf/ion-circuits; all 7 downloaded assets hash to the `circuit_hash!` values (build/*.hash).
+- `relayer/scripts/setup.ts`: initialize plus 7 comp defs, 9,675,650 lamports in all (comp defs 0.92M to 1.09M each, mostly rent). Results in `program/results/setup.jsonl`.
+
+## Smoke (2026-12-13T07:21Z run, all 17 checks ok)
+
+- `relayer/scripts/smoke.ts`, results in `program/results/smoke.jsonl` (run `2026-12-13T07:21:01.082Z`; the 07:19 run failed only on my event-name check, its computations' rent was recovered by `scripts/claim.ts`, tx `4vGmc61S...`).
+- Every step ok: add_stop x3, seal_stop + decrypt, reseal of 2 padded to 5 + decrypt at index 0 and 2, cancel wrong key (CancelRejected, stop stays) then right key (closed), store_secret + seal_secret + seed decrypts, post_window from two Full-verified BTC updates (round 1), check fires only S2, replayed window rejected (0x1781 = StalePrice), retire S2, 10 of 10 computations' rent claimed (txs `3xQLHxX2...`, `5prVJ4yQ...`).
+- Net per computation 16,353 to 16,637 lamports (5,000 fee + 10,000 + weight/1e6 Arcium fee + 1,000 claim share), equal to the expected value within 1 lamport. Queue CU 150k to 177k (limit set to 400k). Queue to callback 3.9 to 4.8 s (7.0 s for the first of three queued back to back). Computation rent held until claim 1.73M to 2.73M lamports.
+- Fixture in `program/deploy.json`: stop `FCjkpQDS...` (id ba4752f4...), Secret sealed to the TEST key, watcher_epoch 2.
+
+## Wallet event (report to the lead)
+
+- 2026-12-13T07:21:22Z: 0.3 SOL left ion-g2.json to `7RVSC9qtV6JY1WjcJMdcaHV7M2vyp8cg6xWt6ARYzMME`, tx `4yLjA1TCGd3Tk9bAG6B6UMhRukdJKAgXof4qixY7m187bC7NCFEP3oTgkCSbKfaUiqzptfsTVMgddrtv8YzT2n5Z`, a plain System transfer. Not sent by the program gate (it fell inside the smoke run, whose `run_spent_lamports` 297,571,325 includes it). Balance after: 0.7739 SOL.
+
+## Deviations from docs/g2-design.md (to write into the doc in the PR)
+
+1. `set_roles(admin, operator)` and `reset_secret()` added (brief).
+2. `initialize` requires the program's upgrade authority; `init_*_comp_def` require `Config.admin` (design said "payer").
+3. `retire_stop` also closes pending stops (recovery from an aborted add_stop).
+4. Callbacks: aborted computation or mismatch = log, no change, Ok; bad BLS signature = error. add_stop/store_secret store the expected output nonce (program nonce + 1) at queue time and accept only that output; seal callbacks need output key == current watcher key and output nonce > stored sealed_nonce.
+5. `StopsFired.round` is the Window round when the callback lands; StopsFired is emitted even when no id fired (the relayer waits on it). reseal emits one StopSealed per stop.
+6. post_window also requires high >= low after scaling and each coin at most once; prices scale to 1e8 from any Pyth exponent.
+7. Seed packing: seed = e0.to_le_bytes(16) || e1.to_le_bytes(16). Client-chosen nonces stay below 2^64 (program nonces start at 2^64), which matters for any key that also receives program outputs.
+8. `live_stops` is kept by the add_stop, check and cancel callbacks and by retire_stop.
+
+## HANDOFF (2026-12-13T07:35Z, program gate agent retired at 400k context)
+
+Done and committed: circuits, program, devnet deploy, MXE, comp defs, ion-circuits release g2 (hash-checked), relayer lib + setup/smoke/claim scripts, smoke all green, fixture in deploy.json.
+
+Exact next steps:
+1. Write the deviations above into docs/g2-design.md (a "Deviations in the deployed program" section or inline), flip G2 to "running" in status.json, commit.
+2. Push, open the PR to main (description: what landed, program id, MXE key, smoke evidence, costs, deviations, open items).
+3. Harsh self-review with `gh pr review --comment`, security pass: nonce supply (counter, +2, start 2^64; client nonce rule), account and owner checks (typed PDAs, remaining stops by owner + discriminator + size, duplicates rejected), Pyth (owner rec5EK..., discriminator, Full, feed, publish_time > last, high >= low; no max-age vs clock), admin/operator (has_one everywhere; initialize upgrade-authority gated; comp defs admin), callback output verification (BLS via verify_output, nonce/key binding, Failure path), rent claims (scripts/claim.ts recovers by scanning queue txs).
+   Known items for the review (G2 admin-gap class, document, not fix): relayer can replay a phone ciphertext into a second stop id (duplicate stop); a stale reseal callback could seal an old stop into a closed-then-recreated PDA with the same id; no Pyth max-age.
+4. Fix Critical/Important. Constraint: an in-place upgrade needs about 3.7 SOL (ProgramData + full buffer) and the wallets hold about 0.77 + 0.50; a program fix means `solana program close` and a new program id (MXE init 0.049 SOL + comp defs 0.01) unless Karim adds devnet SOL. Doc-only and relayer-only fixes need no redeploy.
+5. `gh pr merge --squash --delete-branch`.

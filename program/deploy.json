@@ -66,5 +66,26 @@
       "fired": 2
     }
   },
-  "updated_at": "2026-12-13T07:17:10.587Z"
+  "updated_at": "2026-12-13T07:22:30.785Z",
+  "fixture": {
+    "note": "Public TEST material for the watcher agent; the real watcher registers its own key (set_watcher) and the Secret must be reset before real use.",
+    "created_by_run": "2026-12-13T07:21:01.082Z",
+    "test_x25519_priv_hex": "5afe49a0f905a974ccad3100ddacbb330c28ba484613b8357153c3ce7cfe1924",
+    "test_x25519_pub_hex": "a3ded91bfda91b69ebb2de12daf53bc30fc9a0a8e66eeabfe2cfe11eb6b2c736",
+    "watcher_epoch": 2,
+    "stop_pda": "FCjkpQDSeK3bVt6bNtnPJkEnsKCaTybnLf1ZKJPwLyd5",
+    "stop_id": "ba4752f40366507ca57a20f9f7480a4b",
+    "sealed_index": 0,
+    "expected_stop": {
+      "key_id": "8712799918562807707",
+      "coin": 0,
+      "is_buy": false,
+      "above": false,
+      "reduce_only": true,
+      "trigger": "2423145630911",
+      "size": "100000"
+    },
+    "expected_seed_hex": "95a478cb11450900cf28d817a8570748ba404bcac67615222a06f3ed300a3b7a",
+    "secret_pda": "52zNye9J29udBurF2trbRaFreppvcgB2fQMHNVuTwSnj"
+  }
 }

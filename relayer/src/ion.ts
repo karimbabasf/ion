@@ -274,7 +274,8 @@ export class Ion {
       }
       if (line.startsWith(prefix) && stack[stack.length - 1] === PROGRAM_ID.toBase58()) {
         const ev = this.program.coder.events.decode(line.slice(prefix.length));
-        if (ev) out.push({ name: ev.name, data: ev.data });
+        // The TS coder camel-cases names; report them as the program spells them (StopStored).
+        if (ev) out.push({ name: ev.name.charAt(0).toUpperCase() + ev.name.slice(1), data: ev.data });
       }
     }
     return out;
