@@ -15,8 +15,8 @@ export async function requestTradeKey(watcherX25519: string, keyId: bigint): Pro
   const tk = await import(new URL("verify/trade-key.ts", dir).href);
   const att = await import(new URL("verify/attestation.ts", dir).href);
   const watcherPub = Uint8Array.from(Buffer.from(watcherX25519, "hex"));
-  const { request, challenge } = tk.buildRequest(watcherPub, keyId);
+  const { request, challenge, shared } = tk.buildRequest(watcherPub, keyId);
   const resp = await call("POST", "/trade-key", { client_pub: request.client_pub, box_nonce: request.box_nonce, box: request.box });
-  const address = tk.checkResponse(resp, { watcherPub, keyId, challenge, pcrs: att.loadPcrs(new URL("pcrs.json", dir).pathname) });
+  const address = tk.checkResponse(resp, { watcherPub, keyId, challenge, shared, pcrs: att.loadPcrs(new URL("pcrs.json", dir).pathname) });
   return { address };
 }

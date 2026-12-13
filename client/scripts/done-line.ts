@@ -55,8 +55,13 @@ async function cmdSetup() {
   const v = vault();
   const w = await attestWatcher();
   const tk = await requestTradeKey(w.x25519, KEY_ID);
-  const a1 = await v.approveAgent(fast.address, "ion-fast");
-  const a2 = await v.approveAgent(tk.address, "ion-watch");
+  // Re-approving an agent that is already approved answers "Extra agent already used".
+  const approve = async (addr: string, name: string) => {
+    const r = await v.approveAgent(addr, name);
+    return r.status === "ok" ? "ok" : /already used/.test(String(r.response)) ? "already approved" : `err: ${String(r.response).slice(0, 80)}`;
+  };
+  const a1 = { status: await approve(fast.address, "ion-fast") };
+  const a2 = { status: await approve(tk.address, "ion-watch") };
   out("setup.jsonl", { watcher_x25519: w.x25519, pcr0: w.pcr0, fast: fast.address, trade_key: tk.address, approve_fast: a1.status, approve_trade: a2.status });
   console.log(JSON.stringify({ watcher: w.x25519.slice(0, 16), pcr0: w.pcr0.slice(0, 16), fast: fast.address, trade_key: tk.address, approve_fast: a1.status, approve_trade: a2.status }));
 }
