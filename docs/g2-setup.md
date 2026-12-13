@@ -16,6 +16,9 @@ security find-generic-password -s <service> -a ion -w
 | AWS account | Account `150239151135`, created 2026-12-13, Free plan with 100 USD credits until 2027-06-13 | `aws freetier get-account-plan-state` |
 | AWS CLI profile `ion` (IAM user `ion-g2-cli`, policy `IonG2WatcherEC2` from `spikes/g2-setup/aws/iam-policy.json`) | `~/.aws/config` `[profile ion]`, region ap-northeast-1; the access key sits in Keychain `ion-aws-g2-cli` and is read by `credential_process`; there is no `~/.aws/credentials` file | `sts get-caller-identity` = `user/ion-g2-cli`. Dry runs: tagged `c7g.large` with enclaves = allowed; untagged = denied; `c7g.4xlarge` = denied; `iam list-users` = denied |
 | Billing alert | AWS Budget `ion-monthly-50`: 50 USD a month, email at 80% and 100% actual and 100% forecast | Created by `setup-iam.sh` |
+| Hyperliquid testnet wallet 1 (funded) | Keychain `ion-hl-testnet-wallet-1` (private key), address `0xc77CF6566E70e0697bFAd8Eb86E1bD2e5f28cA55` | 500 USDC from Karim's faucet claim, then 490 after the usdSend test (`clearinghouseState.withdrawable`) |
+| Hyperliquid testnet wallet 2 | Keychain `ion-hl-testnet-wallet-2`, address `0x125AbBe9B626c1515c7392f1b2B27f9f40192C6D` | Received 9 USDC from wallet 1 by script |
+| Programmatic usdSend | `spikes/g2-setup/hyperliquid/usd-send.mjs` | `{"status":"ok"}` in 1,172 ms; wallet 1 -10, wallet 2 +9 |
 | Pyth pull update on devnet | `spikes/g2-setup/pyth/post-btc-update.mjs`, results in `spikes/g2-setup/pyth/results.jsonl` | One BTC/USD update posted with full Wormhole verification, read back on chain, accounts closed |
 
 ### Pyth facts
@@ -56,6 +59,22 @@ spikes/g2-setup/aws/teardown-watcher.sh           # terminate everything tagged 
 ```
 
 Launch makes an ed25519 key at `~/.ssh/ion-g2-watcher`, a security group open only to SSH from the launching machine's public IP, IMDSv2 only, an encrypted 16 GB gp3 root disk, and user data that installs `aws-nitro-enclaves-cli` and its devel package, sets the allocator, and enables the allocator and Docker. Launch only with Karim's yes on that exact action and cost.
+
+## Hyperliquid testnet
+
+| Fact | Value |
+|---|---|
+| Faucet | `app.hyperliquid-testnet.xyz/drip` pays 1,000 mock USDC once per address that has deposited on mainnet. Karim's Rabby account `0x1f17...cbaF` claimed on 2026-12-13 ("Drip confirmed"); his `0x774b...F3D0` claimed earlier and its USDC went to Phosphor's `0xd7b2de5862008D949dD6e5d70D4c68Ad1D4d5050` (888 USDC spot left, behind Phosphor's Touch ID vault) |
+| Account after the claim | 999 USDC in perps |
+| How Ion's wallets get USDC | Karim sends from a funded account in the testnet UI (Portfolio, Send, Perps Account, USDC); after that, Ion's own wallets move it with `usdSend` signed in code (EIP-712, `signatureChainId` 0x66eee, `hyperliquidChain` "Testnet") |
+| New-address fee | The first transfer to a never-used address arrives 1 USDC short (10 sent, 9 received) |
+| No mainnet | Nothing here touched mainnet funds; the script only knows `api.hyperliquid-testnet.xyz` |
+
+Fund another testnet address (for example G1's iOS vault, still unfunded per `ios/NOTES.md` on `g1-app-core`):
+
+```
+cd spikes/g2-setup && node hyperliquid/usd-send.mjs --send 50 --to 0x<address>
+```
 
 ## Blocked or limited
 
