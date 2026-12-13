@@ -12,28 +12,31 @@
 //           Several crossings inside one minute count once, so this is a lower bound.
 //   steps:  same walk, but a candle counts floor(excursion / threshold) moves (at least 1),
 //           an upper-side estimate for fast minutes.
+// Backstop model (plan v2): `check` runs on a 0.1% move or after 60 s, whichever comes first.
+// Every check resets the 60 s timer, so at 1-minute resolution a quiet minute gets exactly one
+// timer check and a busy minute gets its move checks: checks = sum over minutes of max(1, moves).
 const API = "https://api.hyperliquid.xyz/info";
 const COINS = ["BTC", "ETH", "SOL", "HYPE"];
 const days = Number(process.argv[2] || 7);
 const threshold = Number(process.argv[3] || 0.001);
 const MINUTE = 60_000;
 
+// The API answers at most 5,000 candles per request and, for a longer range, returns the latest
+// 5,000. So ask for 4,000-minute windows from the start forward.
+const WINDOW = 4000 * MINUTE;
+
 async function candles(coin, start, end) {
   const out = [];
-  let from = start;
-  while (from < end) {
+  for (let from = start; from < end; from += WINDOW) {
+    const to = Math.min(from + WINDOW, end);
     const res = await fetch(API, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "candleSnapshot", req: { coin, interval: "1m", startTime: from, endTime: end } }),
+      body: JSON.stringify({ type: "candleSnapshot", req: { coin, interval: "1m", startTime: from, endTime: to } }),
     });
     if (!res.ok) throw new Error(`${coin}: HTTP ${res.status}`);
     const batch = await res.json();
-    if (!batch.length) break;
-    for (const c of batch) if (!out.length || c.t > out[out.length - 1].t) out.push(c);
-    const last = batch[batch.length - 1].t;
-    if (last + MINUTE <= from) break;
-    from = last + MINUTE;
+    for (const c of batch) if (c.t >= start && c.t < end && (!out.length || c.t > out[out.length - 1].t)) out.push(c);
   }
   return out.map((c) => ({ t: c.t, o: +c.o, h: +c.h, l: +c.l, c: +c.c }));
 }
@@ -64,17 +67,23 @@ function countCombined(byCoin) {
   const ref = COINS.map((_, i) => maps[i].get(times[0]).o);
   let anchor = 0;
   let steps = 0;
+  let backstopSteps = 0;
   for (const t of times) {
     const ks = maps.map((m) => m.get(t));
     const xs = ks.map((k, i) => excursion(ref[i], k));
     const worst = Math.max(...xs);
     if (worst >= threshold) {
+      const s = Math.max(1, Math.floor(worst / threshold));
       anchor += 1;
-      steps += Math.max(1, Math.floor(worst / threshold));
+      steps += s;
+      backstopSteps += s;
       ks.forEach((k, i) => (ref[i] = k.c));
+    } else {
+      backstopSteps += 1; // quiet minute: the 60 s timer fires once
     }
   }
-  return { anchor, steps, minutes: times.length };
+  // anchor counts at most one move per minute, so its backstop count is one check per minute.
+  return { anchor, steps, minutes: times.length, backstopAnchor: times.length, backstopSteps };
 }
 
 const end = Math.floor(Date.now() / MINUTE) * MINUTE;
@@ -85,13 +94,19 @@ for (const coin of COINS) {
   byCoin[coin] = await candles(coin, start, end);
   const s = byCoin[coin];
   const r = countSingle(s);
+  const d = s.length / 1440; // per-day rates use the minutes actually returned
   console.log(
     `${coin.padEnd(5)} candles=${s.length} first=${new Date(s[0].t).toISOString()} last=${new Date(s[s.length - 1].t).toISOString()} ` +
-      `anchor=${r.anchor} (${(r.anchor / days).toFixed(0)}/day) steps=${r.steps} (${(r.steps / days).toFixed(0)}/day)`,
+      `anchor=${r.anchor} (${(r.anchor / d).toFixed(0)}/day) steps=${r.steps} (${(r.steps / d).toFixed(0)}/day)`,
   );
 }
 const comb = countCombined(byCoin);
+const cd = comb.minutes / 1440;
 console.log(
-  `ALL4  minutes=${comb.minutes} anchor=${comb.anchor} (${(comb.anchor / days).toFixed(0)}/day) ` +
-    `steps=${comb.steps} (${(comb.steps / days).toFixed(0)}/day)  [one computation checks all coins]`,
+  `ALL4  minutes=${comb.minutes} anchor=${comb.anchor} (${(comb.anchor / cd).toFixed(0)}/day) ` +
+    `steps=${comb.steps} (${(comb.steps / cd).toFixed(0)}/day)  [one computation checks all coins]`,
+);
+console.log(
+  `ALL4  backstop (0.1% move or 60 s): anchor=${comb.backstopAnchor} (${(comb.backstopAnchor / cd).toFixed(0)}/day) ` +
+    `steps=${comb.backstopSteps} (${(comb.backstopSteps / cd).toFixed(0)}/day)`,
 );

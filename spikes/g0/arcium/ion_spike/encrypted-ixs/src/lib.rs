@@ -130,6 +130,25 @@ mod circuits {
         mask.reveal()
     }
 
+    // Sealing probes (Arcium's sealing pattern): re-encrypt the first K triggers of a book to a
+    // recipient's X25519 key. The book holds Enc<Shared, [Trigger; N]> under the client's key;
+    // the recipient (the watcher enclave in Ion's hybrid) passes its public key and a nonce as a
+    // `Shared` argument and is the only party that can decrypt the output.
+    #[instruction]
+    pub fn seal_1(book: Enc<Shared, [Trigger; 1]>, watcher: Shared) -> Enc<Shared, [Trigger; 1]> {
+        watcher.from_arcis(book.to_arcis())
+    }
+
+    #[instruction]
+    pub fn seal_8(book: Enc<Shared, [Trigger; 8]>, watcher: Shared) -> Enc<Shared, [Trigger; 8]> {
+        watcher.from_arcis(book.to_arcis())
+    }
+
+    #[instruction]
+    pub fn seal_16(book: Enc<Shared, [Trigger; 16]>, watcher: Shared) -> Enc<Shared, [Trigger; 16]> {
+        watcher.from_arcis(book.to_arcis())
+    }
+
     // Output size probes: reveal M u64 values (8M bytes of plaintext output).
     #[instruction]
     pub fn probe_out_96(x: u64) -> [u64; 96] {

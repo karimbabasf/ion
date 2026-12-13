@@ -102,3 +102,28 @@ Tools and paths:
 - Circuit hosting: public repo karimbabasf/ion-circuits, release `g0`, README lists SHA-256 per file. Keep it (coordinator: production needs it).
 - RPC: public devnet 429s under bursts ("Too many requests from your IP"); wait a minute and retry. https://solana-devnet.api.onfinality.io/public works at low rate.
 - Docker Desktop was running with a dead VM before G0; `docker desktop restart` fixed it. No containers were started by G0 (arcup only pulled images). Leave it running.
+
+## G0 finish (second agent, 2026-12-13 from 04:00Z)
+
+- Merged origin/main twice into g0-spike: 5db25f2 (research) and 02a8e89 (plan v2: enclave watcher, `seal_to_watcher`, `reseal_all`, backstop check). New rule (build-plan.md line 17): if Arcium alone fires within about 2 s end to end with a fresh price, the watcher moves after the MVP.
+- `measure.mjs chain`: cu_price is 1 micro-lamport per CU on devnet cluster 456 and mainnet cluster 2026 (BN fields were printed as hex before; the harness now prints decimals).
+- Comp def init: check_1, 8, 32, 128 and both probes OK. Cost 0.90 to 1.56M lamports each, of which 0.80 to 1.46M is rent for a 183 to 440 byte account (devnet rent 2,575 lamports per byte incl. the 128-byte header). The first init run's output was lost; `init` now backfills cost from chain history.
+- check_512 comp def init FAILS inside the Arcium program: `Error: memory allocation failed, out of memory` after 36,122 CU (MXE ix 62,846 CU of 200k). `requestHeapFrame` 64 KB and 256 KB do not help (same OOM; scripts/heap-probe.mjs, simulation only). The comp def stores about 1 byte per parameter (440 B for N=128), so the limit is the Arcium program's 32 KB heap while it builds the parameter list. Max N per check is between 128 (works) and 512 (fails). Not bisected (needs a redeploy per probe).
+- Books: check_1 64 B, check_8 512 B, check_32 2 KB, check_128 8 KB; setup 0.51M, 1.66M, 5.63M, 21.48M lamports (almost all rent).
+- First check_1 run: ok, queue processed 336 ms, confirmed 725 ms, callback processed 3,324 ms, confirmed 3,730 ms, 12 slots. Payer paid 1,956,861 lamports = 5,000 tx fee + 10,311 to G2sRW... (Arcium fee? 311 = CU fee, 10,000 unexplained) + 352,775 sign PDA rent (one-time) + 1,588,775 left as rent in the computation account (still there after the callback; Arcium has `claim_computation_rent(comp_offset, cluster_offset)`). Callback tx fee 5,001 paid by node 2fYMT...; the second node's callback attempt failed with Custom 6204 in the same slot.
+- Cost model consequence: per-check cost hinges on reclaiming the computation account rent. Without a claim: about 1.6M lamports per check. With claims folded into later queue txs: about 15,311 lamports (5,000 fee + 10,311 Arcium). TODO: test claim_computation_rent and record refund and fee.
+- Harness rewritten: per-circuit init errors, books only for initialised comp defs, websocket timing at processed and confirmed, full lamport flows, `pyth` mode (Hermes fetch, full Wormhole-verified post, then check), `summary`. Pyth SDK @pythnetwork/pyth-solana-receiver 0.17.0 installed with --ignore-engines (declares node ^24; we run 26) and loaded through its CJS build (ESM build imports jito-ts by an extensionless path).
+- Coordinator additions (after the check runs): seal_probe proof on devnet (circuits seal_1/8/12/16 written, generator `seal` kind added, not built yet) and a third cost model (check on a 0.1% move or after 60 s, whichever first).
+
+Next: wait for the background runs (check_1 x4, check_8/32/128 x5, probes x2), then `arcium build --skip-program`, `anchor idl build -p ion_spike -o target/idl/ion_spike.json`, Agave 4.4.2 cargo-build-sbf, upload seal_*.arcis to ion-circuits release g0, extend plus upgrade the program, init seal comp defs, run seal probes with a watcher keypair, then pyth runs, claim test, moves (with the 60 s backstop model), findings.
+
+## G0 close (2026-12-13 ~04:45Z)
+
+- Scope cut by Karim at ~04:13Z (45 minutes): check_1 and check_32, the sealing proof, three cost models. check_8 and check_128 and the probes had already run, so their data stays in; the Pyth fresh-price run and mainnet comp def reads are follow-ups.
+- Runs: check_1 5/5 (event median 3,419 ms), check_8 5/5 (3,516), check_32 5/5 (3,770), check_128 4/5 (4,558; run 5 callback landed, client missed the event). Arcium fee = 10,000 + weight x 1 micro-lamport. Computation rent 1,588,775 per check stays until `claim_computation_rent`.
+- Probes: probe_out_96 and probe_out_128 fail; nodes retry the callback about 22 s with Custom 6000 then stop. Callback overhead about 508 B, output budget about 724 B.
+- Seal: program upgraded with seal_1/8/16 (695,552 bytes, upgrade tx GZetrbnN..., 0.17 SOL net), circuits added to the ion-circuits g0 release (commit 2c943d6). seal_1 3/3 and seal_8 2/2 decrypt to the original triggers; seal_16 fails like the probes.
+- Claims: 30 computation accounts reclaimed in 4 txs (results/claims.jsonl).
+- Moves: count-moves.mjs only ever got 3.49 days (Hyperliquid serves the latest 5,000 one-minute candles) and divided by 7; fixed to page in 4,000-minute windows and divide by the real span. Added the 60 s backstop count.
+- Wallet event: 3.000 SOL left the G0 wallet at 04:16:36Z to 5mx3rhWx6hm5dgCFcKiykAt3ErtvkpKkJkDUCGNPJWNL (tx 26zxc4SX...), not sent by G0; reported to the coordinator. Balance after G0 work: about 5.1 SOL.
+- Findings: docs/g0-findings.md. Docker: G0 started no containers (localnet not used).

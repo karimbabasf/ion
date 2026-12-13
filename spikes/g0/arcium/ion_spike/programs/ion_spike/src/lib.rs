@@ -10,9 +10,11 @@ const COMP_DEF_OFFSET_CHECK_1: u32 = comp_def_offset("check_1");
 const COMP_DEF_OFFSET_CHECK_8: u32 = comp_def_offset("check_8");
 const COMP_DEF_OFFSET_CHECK_32: u32 = comp_def_offset("check_32");
 const COMP_DEF_OFFSET_CHECK_128: u32 = comp_def_offset("check_128");
-const COMP_DEF_OFFSET_CHECK_512: u32 = comp_def_offset("check_512");
 const COMP_DEF_OFFSET_PROBE_OUT_96: u32 = comp_def_offset("probe_out_96");
 const COMP_DEF_OFFSET_PROBE_OUT_128: u32 = comp_def_offset("probe_out_128");
+const COMP_DEF_OFFSET_SEAL_1: u32 = comp_def_offset("seal_1");
+const COMP_DEF_OFFSET_SEAL_8: u32 = comp_def_offset("seal_8");
+const COMP_DEF_OFFSET_SEAL_16: u32 = comp_def_offset("seal_16");
 
 #[arcium_program]
 pub mod ion_spike {
@@ -243,59 +245,6 @@ pub mod ion_spike {
         Ok(())
     }
 
-    pub fn init_check_512_comp_def(ctx: Context<InitCheck512CompDef>, url: String) -> Result<()> {
-        init_computation_def(
-            ctx.accounts,
-            Some(CircuitSource::OffChain(OffChainCircuitSource {
-                source: url,
-                hash: circuit_hash!("check_512"),
-            })),
-        )?;
-        Ok(())
-    }
-
-    pub fn check_512(
-        ctx: Context<Check512>,
-        computation_offset: u64,
-        price: u64,
-        pubkey: [u8; 32],
-        nonce: u128,
-    ) -> Result<()> {
-        ctx.accounts.sign_pda_account.bump = ctx.bumps.sign_pda_account;
-        let args = ArgBuilder::new()
-            .plaintext_u64(price)
-            .x25519_pubkey(pubkey)
-            .plaintext_u128(nonce)
-            .account(ctx.accounts.book.key(), 0, 32768)
-            .build();
-        queue_computation(
-            ctx.accounts,
-            computation_offset,
-            args,
-            vec![Check512Callback::callback_ix(computation_offset, &ctx.accounts.mxe_account, &[])?],
-            1,
-            0,
-            0,
-        )?;
-        Ok(())
-    }
-
-    #[arcium_callback(encrypted_ix = "check_512")]
-    pub fn check_512_callback(
-        ctx: Context<Check512Callback>,
-        output: SignedComputationOutputs<Check512Output>,
-    ) -> Result<()> {
-        let o = match output.verify_output(
-            &ctx.accounts.cluster_account,
-            &ctx.accounts.computation_account,
-        ) {
-            Ok(Check512Output { field_0 }) => field_0,
-            Err(_) => return Err(ErrorCode::AbortedComputation.into()),
-        };
-        emit!(CheckEvent { n: 512, mask: o.to_vec() });
-        Ok(())
-    }
-
     pub fn init_probe_out_96_comp_def(ctx: Context<InitProbeOut96CompDef>, url: String) -> Result<()> {
         init_computation_def(
             ctx.accounts,
@@ -377,6 +326,183 @@ pub mod ion_spike {
             Err(_) => return Err(ErrorCode::AbortedComputation.into()),
         };
         emit!(ProbeEvent { m: 128, first: o[0], last: o[127] });
+        Ok(())
+    }
+
+    pub fn init_seal_1_comp_def(ctx: Context<InitSeal1CompDef>, url: String) -> Result<()> {
+        init_computation_def(
+            ctx.accounts,
+            Some(CircuitSource::OffChain(OffChainCircuitSource {
+                source: url,
+                hash: circuit_hash!("seal_1"),
+            })),
+        )?;
+        Ok(())
+    }
+
+    pub fn seal_1(
+        ctx: Context<Seal1>,
+        computation_offset: u64,
+        pubkey: [u8; 32],
+        nonce: u128,
+        watcher: [u8; 32],
+        watcher_nonce: u128,
+    ) -> Result<()> {
+        ctx.accounts.sign_pda_account.bump = ctx.bumps.sign_pda_account;
+        let args = ArgBuilder::new()
+            .x25519_pubkey(pubkey)
+            .plaintext_u128(nonce)
+            .account(ctx.accounts.book.key(), 0, 64)
+            .x25519_pubkey(watcher)
+            .plaintext_u128(watcher_nonce)
+            .build();
+        queue_computation(
+            ctx.accounts,
+            computation_offset,
+            args,
+            vec![Seal1Callback::callback_ix(computation_offset, &ctx.accounts.mxe_account, &[])?],
+            1,
+            0,
+            0,
+        )?;
+        Ok(())
+    }
+
+    #[arcium_callback(encrypted_ix = "seal_1")]
+    pub fn seal_1_callback(
+        ctx: Context<Seal1Callback>,
+        output: SignedComputationOutputs<Seal1Output>,
+    ) -> Result<()> {
+        let o = match output.verify_output(
+            &ctx.accounts.cluster_account,
+            &ctx.accounts.computation_account,
+        ) {
+            Ok(Seal1Output { field_0 }) => field_0,
+            Err(_) => return Err(ErrorCode::AbortedComputation.into()),
+        };
+        emit!(SealEvent {
+            k: 1,
+            nonce: o.nonce.to_le_bytes(),
+            ciphertexts: o.ciphertexts.to_vec(),
+        });
+        Ok(())
+    }
+
+    pub fn init_seal_8_comp_def(ctx: Context<InitSeal8CompDef>, url: String) -> Result<()> {
+        init_computation_def(
+            ctx.accounts,
+            Some(CircuitSource::OffChain(OffChainCircuitSource {
+                source: url,
+                hash: circuit_hash!("seal_8"),
+            })),
+        )?;
+        Ok(())
+    }
+
+    pub fn seal_8(
+        ctx: Context<Seal8>,
+        computation_offset: u64,
+        pubkey: [u8; 32],
+        nonce: u128,
+        watcher: [u8; 32],
+        watcher_nonce: u128,
+    ) -> Result<()> {
+        ctx.accounts.sign_pda_account.bump = ctx.bumps.sign_pda_account;
+        let args = ArgBuilder::new()
+            .x25519_pubkey(pubkey)
+            .plaintext_u128(nonce)
+            .account(ctx.accounts.book.key(), 0, 512)
+            .x25519_pubkey(watcher)
+            .plaintext_u128(watcher_nonce)
+            .build();
+        queue_computation(
+            ctx.accounts,
+            computation_offset,
+            args,
+            vec![Seal8Callback::callback_ix(computation_offset, &ctx.accounts.mxe_account, &[])?],
+            1,
+            0,
+            0,
+        )?;
+        Ok(())
+    }
+
+    #[arcium_callback(encrypted_ix = "seal_8")]
+    pub fn seal_8_callback(
+        ctx: Context<Seal8Callback>,
+        output: SignedComputationOutputs<Seal8Output>,
+    ) -> Result<()> {
+        let o = match output.verify_output(
+            &ctx.accounts.cluster_account,
+            &ctx.accounts.computation_account,
+        ) {
+            Ok(Seal8Output { field_0 }) => field_0,
+            Err(_) => return Err(ErrorCode::AbortedComputation.into()),
+        };
+        emit!(SealEvent {
+            k: 8,
+            nonce: o.nonce.to_le_bytes(),
+            ciphertexts: o.ciphertexts.to_vec(),
+        });
+        Ok(())
+    }
+
+    pub fn init_seal_16_comp_def(ctx: Context<InitSeal16CompDef>, url: String) -> Result<()> {
+        init_computation_def(
+            ctx.accounts,
+            Some(CircuitSource::OffChain(OffChainCircuitSource {
+                source: url,
+                hash: circuit_hash!("seal_16"),
+            })),
+        )?;
+        Ok(())
+    }
+
+    pub fn seal_16(
+        ctx: Context<Seal16>,
+        computation_offset: u64,
+        pubkey: [u8; 32],
+        nonce: u128,
+        watcher: [u8; 32],
+        watcher_nonce: u128,
+    ) -> Result<()> {
+        ctx.accounts.sign_pda_account.bump = ctx.bumps.sign_pda_account;
+        let args = ArgBuilder::new()
+            .x25519_pubkey(pubkey)
+            .plaintext_u128(nonce)
+            .account(ctx.accounts.book.key(), 0, 1024)
+            .x25519_pubkey(watcher)
+            .plaintext_u128(watcher_nonce)
+            .build();
+        queue_computation(
+            ctx.accounts,
+            computation_offset,
+            args,
+            vec![Seal16Callback::callback_ix(computation_offset, &ctx.accounts.mxe_account, &[])?],
+            1,
+            0,
+            0,
+        )?;
+        Ok(())
+    }
+
+    #[arcium_callback(encrypted_ix = "seal_16")]
+    pub fn seal_16_callback(
+        ctx: Context<Seal16Callback>,
+        output: SignedComputationOutputs<Seal16Output>,
+    ) -> Result<()> {
+        let o = match output.verify_output(
+            &ctx.accounts.cluster_account,
+            &ctx.accounts.computation_account,
+        ) {
+            Ok(Seal16Output { field_0 }) => field_0,
+            Err(_) => return Err(ErrorCode::AbortedComputation.into()),
+        };
+        emit!(SealEvent {
+            k: 16,
+            nonce: o.nonce.to_le_bytes(),
+            ciphertexts: o.ciphertexts.to_vec(),
+        });
         Ok(())
     }
 
@@ -698,83 +824,6 @@ pub struct InitCheck128CompDef<'info> {
     pub system_program: Program<'info, System>,
 }
 
-#[queue_computation_accounts("check_512", payer)]
-#[derive(Accounts)]
-#[instruction(computation_offset: u64)]
-pub struct Check512<'info> {
-    #[account(mut)]
-    pub payer: Signer<'info>,
-    #[account(
-        init_if_needed,
-        space = 9,
-        payer = payer,
-        seeds = [&SIGN_PDA_SEED],
-        bump,
-        address = derive_sign_pda!(),
-    )]
-    pub sign_pda_account: Account<'info, ArciumSignerAccount>,
-    #[account(address = derive_mxe_pda!())]
-    pub mxe_account: Box<Account<'info, MXEAccount>>,
-    #[account(mut, address = derive_mempool_pda!(mxe_account))]
-    /// CHECK: mempool_account, checked by the arcium program.
-    pub mempool_account: UncheckedAccount<'info>,
-    #[account(mut, address = derive_execpool_pda!(mxe_account))]
-    /// CHECK: executing_pool, checked by the arcium program.
-    pub executing_pool: UncheckedAccount<'info>,
-    #[account(mut, address = derive_comp_pda!(computation_offset, mxe_account))]
-    /// CHECK: computation_account, checked by the arcium program.
-    pub computation_account: UncheckedAccount<'info>,
-    #[account(address = derive_comp_def_pda!(COMP_DEF_OFFSET_CHECK_512))]
-    pub comp_def_account: Box<Account<'info, ComputationDefinitionAccount>>,
-    #[account(mut, address = derive_cluster_pda!(mxe_account))]
-    pub cluster_account: Box<Account<'info, Cluster>>,
-    #[account(mut, address = ARCIUM_FEE_POOL_ACCOUNT_ADDRESS)]
-    pub pool_account: Account<'info, FeePool>,
-    #[account(mut, address = ARCIUM_CLOCK_ACCOUNT_ADDRESS)]
-    pub clock_account: Account<'info, ClockAccount>,
-    pub system_program: Program<'info, System>,
-    pub arcium_program: Program<'info, Arcium>,
-    /// CHECK: trigger ciphertexts, read by the Arx nodes through ArgBuilder::account.
-    pub book: UncheckedAccount<'info>,
-}
-
-#[callback_accounts("check_512")]
-#[derive(Accounts)]
-pub struct Check512Callback<'info> {
-    pub arcium_program: Program<'info, Arcium>,
-    #[account(address = derive_comp_def_pda!(COMP_DEF_OFFSET_CHECK_512))]
-    pub comp_def_account: Account<'info, ComputationDefinitionAccount>,
-    #[account(address = derive_mxe_pda!())]
-    pub mxe_account: Account<'info, MXEAccount>,
-    /// CHECK: address is validated by the Arcium program; verify_output reads slot data from it.
-    pub computation_account: UncheckedAccount<'info>,
-    #[account(address = derive_cluster_pda!(mxe_account))]
-    pub cluster_account: Account<'info, Cluster>,
-    #[account(address = ::arcium_anchor::solana_instructions_sysvar::ID)]
-    /// CHECK: instructions_sysvar, checked by the account constraint
-    pub instructions_sysvar: UncheckedAccount<'info>,
-}
-
-#[init_computation_definition_accounts("check_512", payer)]
-#[derive(Accounts)]
-pub struct InitCheck512CompDef<'info> {
-    #[account(mut)]
-    pub payer: Signer<'info>,
-    #[account(mut, address = derive_mxe_pda!())]
-    pub mxe_account: Box<Account<'info, MXEAccount>>,
-    #[account(mut)]
-    /// CHECK: comp_def_account, checked by arcium program.
-    pub comp_def_account: UncheckedAccount<'info>,
-    #[account(mut, address = derive_mxe_lut_pda!(mxe_account.lut_offset_slot))]
-    /// CHECK: address_lookup_table, checked by arcium program.
-    pub address_lookup_table: UncheckedAccount<'info>,
-    #[account(address = LUT_PROGRAM_ID)]
-    /// CHECK: lut_program is the Address Lookup Table program.
-    pub lut_program: UncheckedAccount<'info>,
-    pub arcium_program: Program<'info, Arcium>,
-    pub system_program: Program<'info, System>,
-}
-
 #[queue_computation_accounts("probe_out_96", payer)]
 #[derive(Accounts)]
 #[instruction(computation_offset: u64)]
@@ -925,6 +974,237 @@ pub struct InitProbeOut128CompDef<'info> {
     pub system_program: Program<'info, System>,
 }
 
+#[queue_computation_accounts("seal_1", payer)]
+#[derive(Accounts)]
+#[instruction(computation_offset: u64)]
+pub struct Seal1<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(
+        init_if_needed,
+        space = 9,
+        payer = payer,
+        seeds = [&SIGN_PDA_SEED],
+        bump,
+        address = derive_sign_pda!(),
+    )]
+    pub sign_pda_account: Account<'info, ArciumSignerAccount>,
+    #[account(address = derive_mxe_pda!())]
+    pub mxe_account: Box<Account<'info, MXEAccount>>,
+    #[account(mut, address = derive_mempool_pda!(mxe_account))]
+    /// CHECK: mempool_account, checked by the arcium program.
+    pub mempool_account: UncheckedAccount<'info>,
+    #[account(mut, address = derive_execpool_pda!(mxe_account))]
+    /// CHECK: executing_pool, checked by the arcium program.
+    pub executing_pool: UncheckedAccount<'info>,
+    #[account(mut, address = derive_comp_pda!(computation_offset, mxe_account))]
+    /// CHECK: computation_account, checked by the arcium program.
+    pub computation_account: UncheckedAccount<'info>,
+    #[account(address = derive_comp_def_pda!(COMP_DEF_OFFSET_SEAL_1))]
+    pub comp_def_account: Box<Account<'info, ComputationDefinitionAccount>>,
+    #[account(mut, address = derive_cluster_pda!(mxe_account))]
+    pub cluster_account: Box<Account<'info, Cluster>>,
+    #[account(mut, address = ARCIUM_FEE_POOL_ACCOUNT_ADDRESS)]
+    pub pool_account: Account<'info, FeePool>,
+    #[account(mut, address = ARCIUM_CLOCK_ACCOUNT_ADDRESS)]
+    pub clock_account: Account<'info, ClockAccount>,
+    pub system_program: Program<'info, System>,
+    pub arcium_program: Program<'info, Arcium>,
+    /// CHECK: trigger ciphertexts, read by the Arx nodes through ArgBuilder::account.
+    pub book: UncheckedAccount<'info>,
+}
+
+#[callback_accounts("seal_1")]
+#[derive(Accounts)]
+pub struct Seal1Callback<'info> {
+    pub arcium_program: Program<'info, Arcium>,
+    #[account(address = derive_comp_def_pda!(COMP_DEF_OFFSET_SEAL_1))]
+    pub comp_def_account: Account<'info, ComputationDefinitionAccount>,
+    #[account(address = derive_mxe_pda!())]
+    pub mxe_account: Account<'info, MXEAccount>,
+    /// CHECK: address is validated by the Arcium program; verify_output reads slot data from it.
+    pub computation_account: UncheckedAccount<'info>,
+    #[account(address = derive_cluster_pda!(mxe_account))]
+    pub cluster_account: Account<'info, Cluster>,
+    #[account(address = ::arcium_anchor::solana_instructions_sysvar::ID)]
+    /// CHECK: instructions_sysvar, checked by the account constraint
+    pub instructions_sysvar: UncheckedAccount<'info>,
+}
+
+#[init_computation_definition_accounts("seal_1", payer)]
+#[derive(Accounts)]
+pub struct InitSeal1CompDef<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(mut, address = derive_mxe_pda!())]
+    pub mxe_account: Box<Account<'info, MXEAccount>>,
+    #[account(mut)]
+    /// CHECK: comp_def_account, checked by arcium program.
+    pub comp_def_account: UncheckedAccount<'info>,
+    #[account(mut, address = derive_mxe_lut_pda!(mxe_account.lut_offset_slot))]
+    /// CHECK: address_lookup_table, checked by arcium program.
+    pub address_lookup_table: UncheckedAccount<'info>,
+    #[account(address = LUT_PROGRAM_ID)]
+    /// CHECK: lut_program is the Address Lookup Table program.
+    pub lut_program: UncheckedAccount<'info>,
+    pub arcium_program: Program<'info, Arcium>,
+    pub system_program: Program<'info, System>,
+}
+
+#[queue_computation_accounts("seal_8", payer)]
+#[derive(Accounts)]
+#[instruction(computation_offset: u64)]
+pub struct Seal8<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(
+        init_if_needed,
+        space = 9,
+        payer = payer,
+        seeds = [&SIGN_PDA_SEED],
+        bump,
+        address = derive_sign_pda!(),
+    )]
+    pub sign_pda_account: Account<'info, ArciumSignerAccount>,
+    #[account(address = derive_mxe_pda!())]
+    pub mxe_account: Box<Account<'info, MXEAccount>>,
+    #[account(mut, address = derive_mempool_pda!(mxe_account))]
+    /// CHECK: mempool_account, checked by the arcium program.
+    pub mempool_account: UncheckedAccount<'info>,
+    #[account(mut, address = derive_execpool_pda!(mxe_account))]
+    /// CHECK: executing_pool, checked by the arcium program.
+    pub executing_pool: UncheckedAccount<'info>,
+    #[account(mut, address = derive_comp_pda!(computation_offset, mxe_account))]
+    /// CHECK: computation_account, checked by the arcium program.
+    pub computation_account: UncheckedAccount<'info>,
+    #[account(address = derive_comp_def_pda!(COMP_DEF_OFFSET_SEAL_8))]
+    pub comp_def_account: Box<Account<'info, ComputationDefinitionAccount>>,
+    #[account(mut, address = derive_cluster_pda!(mxe_account))]
+    pub cluster_account: Box<Account<'info, Cluster>>,
+    #[account(mut, address = ARCIUM_FEE_POOL_ACCOUNT_ADDRESS)]
+    pub pool_account: Account<'info, FeePool>,
+    #[account(mut, address = ARCIUM_CLOCK_ACCOUNT_ADDRESS)]
+    pub clock_account: Account<'info, ClockAccount>,
+    pub system_program: Program<'info, System>,
+    pub arcium_program: Program<'info, Arcium>,
+    /// CHECK: trigger ciphertexts, read by the Arx nodes through ArgBuilder::account.
+    pub book: UncheckedAccount<'info>,
+}
+
+#[callback_accounts("seal_8")]
+#[derive(Accounts)]
+pub struct Seal8Callback<'info> {
+    pub arcium_program: Program<'info, Arcium>,
+    #[account(address = derive_comp_def_pda!(COMP_DEF_OFFSET_SEAL_8))]
+    pub comp_def_account: Account<'info, ComputationDefinitionAccount>,
+    #[account(address = derive_mxe_pda!())]
+    pub mxe_account: Account<'info, MXEAccount>,
+    /// CHECK: address is validated by the Arcium program; verify_output reads slot data from it.
+    pub computation_account: UncheckedAccount<'info>,
+    #[account(address = derive_cluster_pda!(mxe_account))]
+    pub cluster_account: Account<'info, Cluster>,
+    #[account(address = ::arcium_anchor::solana_instructions_sysvar::ID)]
+    /// CHECK: instructions_sysvar, checked by the account constraint
+    pub instructions_sysvar: UncheckedAccount<'info>,
+}
+
+#[init_computation_definition_accounts("seal_8", payer)]
+#[derive(Accounts)]
+pub struct InitSeal8CompDef<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(mut, address = derive_mxe_pda!())]
+    pub mxe_account: Box<Account<'info, MXEAccount>>,
+    #[account(mut)]
+    /// CHECK: comp_def_account, checked by arcium program.
+    pub comp_def_account: UncheckedAccount<'info>,
+    #[account(mut, address = derive_mxe_lut_pda!(mxe_account.lut_offset_slot))]
+    /// CHECK: address_lookup_table, checked by arcium program.
+    pub address_lookup_table: UncheckedAccount<'info>,
+    #[account(address = LUT_PROGRAM_ID)]
+    /// CHECK: lut_program is the Address Lookup Table program.
+    pub lut_program: UncheckedAccount<'info>,
+    pub arcium_program: Program<'info, Arcium>,
+    pub system_program: Program<'info, System>,
+}
+
+#[queue_computation_accounts("seal_16", payer)]
+#[derive(Accounts)]
+#[instruction(computation_offset: u64)]
+pub struct Seal16<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(
+        init_if_needed,
+        space = 9,
+        payer = payer,
+        seeds = [&SIGN_PDA_SEED],
+        bump,
+        address = derive_sign_pda!(),
+    )]
+    pub sign_pda_account: Account<'info, ArciumSignerAccount>,
+    #[account(address = derive_mxe_pda!())]
+    pub mxe_account: Box<Account<'info, MXEAccount>>,
+    #[account(mut, address = derive_mempool_pda!(mxe_account))]
+    /// CHECK: mempool_account, checked by the arcium program.
+    pub mempool_account: UncheckedAccount<'info>,
+    #[account(mut, address = derive_execpool_pda!(mxe_account))]
+    /// CHECK: executing_pool, checked by the arcium program.
+    pub executing_pool: UncheckedAccount<'info>,
+    #[account(mut, address = derive_comp_pda!(computation_offset, mxe_account))]
+    /// CHECK: computation_account, checked by the arcium program.
+    pub computation_account: UncheckedAccount<'info>,
+    #[account(address = derive_comp_def_pda!(COMP_DEF_OFFSET_SEAL_16))]
+    pub comp_def_account: Box<Account<'info, ComputationDefinitionAccount>>,
+    #[account(mut, address = derive_cluster_pda!(mxe_account))]
+    pub cluster_account: Box<Account<'info, Cluster>>,
+    #[account(mut, address = ARCIUM_FEE_POOL_ACCOUNT_ADDRESS)]
+    pub pool_account: Account<'info, FeePool>,
+    #[account(mut, address = ARCIUM_CLOCK_ACCOUNT_ADDRESS)]
+    pub clock_account: Account<'info, ClockAccount>,
+    pub system_program: Program<'info, System>,
+    pub arcium_program: Program<'info, Arcium>,
+    /// CHECK: trigger ciphertexts, read by the Arx nodes through ArgBuilder::account.
+    pub book: UncheckedAccount<'info>,
+}
+
+#[callback_accounts("seal_16")]
+#[derive(Accounts)]
+pub struct Seal16Callback<'info> {
+    pub arcium_program: Program<'info, Arcium>,
+    #[account(address = derive_comp_def_pda!(COMP_DEF_OFFSET_SEAL_16))]
+    pub comp_def_account: Account<'info, ComputationDefinitionAccount>,
+    #[account(address = derive_mxe_pda!())]
+    pub mxe_account: Account<'info, MXEAccount>,
+    /// CHECK: address is validated by the Arcium program; verify_output reads slot data from it.
+    pub computation_account: UncheckedAccount<'info>,
+    #[account(address = derive_cluster_pda!(mxe_account))]
+    pub cluster_account: Account<'info, Cluster>,
+    #[account(address = ::arcium_anchor::solana_instructions_sysvar::ID)]
+    /// CHECK: instructions_sysvar, checked by the account constraint
+    pub instructions_sysvar: UncheckedAccount<'info>,
+}
+
+#[init_computation_definition_accounts("seal_16", payer)]
+#[derive(Accounts)]
+pub struct InitSeal16CompDef<'info> {
+    #[account(mut)]
+    pub payer: Signer<'info>,
+    #[account(mut, address = derive_mxe_pda!())]
+    pub mxe_account: Box<Account<'info, MXEAccount>>,
+    #[account(mut)]
+    /// CHECK: comp_def_account, checked by arcium program.
+    pub comp_def_account: UncheckedAccount<'info>,
+    #[account(mut, address = derive_mxe_lut_pda!(mxe_account.lut_offset_slot))]
+    /// CHECK: address_lookup_table, checked by arcium program.
+    pub address_lookup_table: UncheckedAccount<'info>,
+    #[account(address = LUT_PROGRAM_ID)]
+    /// CHECK: lut_program is the Address Lookup Table program.
+    pub lut_program: UncheckedAccount<'info>,
+    pub arcium_program: Program<'info, Arcium>,
+    pub system_program: Program<'info, System>,
+}
+
 #[event]
 pub struct CheckEvent {
     pub n: u32,
@@ -936,6 +1216,13 @@ pub struct ProbeEvent {
     pub m: u32,
     pub first: u64,
     pub last: u64,
+}
+
+#[event]
+pub struct SealEvent {
+    pub k: u32,
+    pub nonce: [u8; 16],
+    pub ciphertexts: Vec<[u8; 32]>,
 }
 
 #[error_code]

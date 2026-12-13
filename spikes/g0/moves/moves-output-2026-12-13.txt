@@ -1,0 +1,7 @@
+window 2026-12-06T04:15:00.000Z .. 2026-12-13T04:15:00.000Z (7 d), threshold 0.1%
+BTC   candles=5035 first=2026-12-09T16:20:00.000Z last=2026-12-13T04:14:00.000Z anchor=1808 (517/day) steps=2446 (700/day)
+ETH   candles=5033 first=2026-12-09T16:22:00.000Z last=2026-12-13T04:14:00.000Z anchor=1621 (464/day) steps=2164 (619/day)
+SOL   candles=5023 first=2026-12-09T16:32:00.000Z last=2026-12-13T04:14:00.000Z anchor=1793 (514/day) steps=2359 (676/day)
+HYPE  candles=5133 first=2026-12-09T14:42:00.000Z last=2026-12-13T04:14:00.000Z anchor=2568 (720/day) steps=3441 (965/day)
+ALL4  minutes=5023 anchor=3213 (921/day) steps=4529 (1298/day)  [one computation checks all coins]
+ALL4  backstop (0.1% move or 60 s): anchor=5023 (1440/day) steps=6339 (1817/day)

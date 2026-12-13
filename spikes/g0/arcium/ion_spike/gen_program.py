@@ -13,14 +13,20 @@ PROGRAM_ID = "EFuet5qSmYeuJbxhxmC4eeurGwRVeT3wMR1QkSCaat1j"
 
 # (circuit name, kind, n or m, output words). kind "check": N triggers in a book account,
 # revealed bitmask of `words` u64. kind "probe": plaintext x in, `words` u64 revealed.
+# kind "seal": the first K triggers of a book account re-encrypted to a recipient X25519 key
+# (Arcium's sealing pattern); `words` is the number of output ciphertexts (2 per trigger).
 CIRCUITS = [
     ("check_1", "check", 1, 1),
     ("check_8", "check", 8, 1),
     ("check_32", "check", 32, 1),
     ("check_128", "check", 128, 2),
-    ("check_512", "check", 512, 8),
+    # check_512 was in the first deploy; its comp def init runs out of heap in the Arcium
+    # program (G0 finding), so the upgrade drops it.
     ("probe_out_96", "probe", 96, 96),
     ("probe_out_128", "probe", 128, 128),
+    ("seal_1", "seal", 1, 2),
+    ("seal_8", "seal", 8, 16),
+    ("seal_16", "seal", 16, 32),
 ]
 
 TRIGGER_BYTES = 64  # two field-element ciphertexts per trigger (price, side)
@@ -120,6 +126,55 @@ def instructions() -> str:
         Ok(())
     }}
 ''')
+        elif kind == "seal":
+            out.append(f'''    pub fn {name}(
+        ctx: Context<{p}>,
+        computation_offset: u64,
+        pubkey: [u8; 32],
+        nonce: u128,
+        watcher: [u8; 32],
+        watcher_nonce: u128,
+    ) -> Result<()> {{
+        ctx.accounts.sign_pda_account.bump = ctx.bumps.sign_pda_account;
+        let args = ArgBuilder::new()
+            .x25519_pubkey(pubkey)
+            .plaintext_u128(nonce)
+            .account(ctx.accounts.book.key(), 0, {n * TRIGGER_BYTES})
+            .x25519_pubkey(watcher)
+            .plaintext_u128(watcher_nonce)
+            .build();
+        queue_computation(
+            ctx.accounts,
+            computation_offset,
+            args,
+            vec![{p}Callback::callback_ix(computation_offset, &ctx.accounts.mxe_account, &[])?],
+            1,
+            0,
+            0,
+        )?;
+        Ok(())
+    }}
+
+    #[arcium_callback(encrypted_ix = "{name}")]
+    pub fn {name}_callback(
+        ctx: Context<{p}Callback>,
+        output: SignedComputationOutputs<{p}Output>,
+    ) -> Result<()> {{
+        let o = match output.verify_output(
+            &ctx.accounts.cluster_account,
+            &ctx.accounts.computation_account,
+        ) {{
+            Ok({p}Output {{ field_0 }}) => field_0,
+            Err(_) => return Err(ErrorCode::AbortedComputation.into()),
+        }};
+        emit!(SealEvent {{
+            k: {n},
+            nonce: o.nonce.to_le_bytes(),
+            ciphertexts: o.ciphertexts.to_vec(),
+        }});
+        Ok(())
+    }}
+''')
         else:
             out.append(f'''    pub fn {name}(ctx: Context<{p}>, computation_offset: u64, x: u64) -> Result<()> {{
         ctx.accounts.sign_pda_account.bump = ctx.bumps.sign_pda_account;
@@ -168,7 +223,7 @@ pub struct WriteBook<'info> {
     for name, kind, _, _ in CIRCUITS:
         p = pascal(name)
         book = ""
-        if kind == "check":
+        if kind in ("check", "seal"):
             book = '''    /// CHECK: trigger ciphertexts, read by the Arx nodes through ArgBuilder::account.
     pub book: UncheckedAccount<'info>,
 '''
@@ -262,6 +317,13 @@ pub struct ProbeEvent {
     pub m: u32,
     pub first: u64,
     pub last: u64,
+}
+
+#[event]
+pub struct SealEvent {
+    pub k: u32,
+    pub nonce: [u8; 16],
+    pub ciphertexts: Vec<[u8; 32]>,
 }
 
 #[error_code]
