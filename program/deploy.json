@@ -1,0 +1,70 @@
+{
+  "network": "solana-devnet",
+  "program_id": "8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU",
+  "mxe_x25519": "a58bb6de5f19e3bc3d2394db6ec09360269eb528be5840c228a721033ba6631f",
+  "cluster_offset": 456,
+  "mxe_account": "2UUbHGsu5wvcgMTi7t4xvRX3Z6dofztJA9VyAkFmnTCq",
+  "pdas": {
+    "config": "Fm7ohEXHgWH7JUmAcnLPtVyacBGjRYHSMpSHBUmcbdSA",
+    "secret": "52zNye9J29udBurF2trbRaFreppvcgB2fQMHNVuTwSnj",
+    "window": "Bjv9xSNyaKGguvz2QVEegzVAjPrtWntZno8MMjkpG3fv"
+  },
+  "coins": [
+    {
+      "index": 0,
+      "name": "BTC",
+      "hl_asset_testnet": 3,
+      "pyth_feed": "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43"
+    },
+    {
+      "index": 1,
+      "name": "ETH",
+      "hl_asset_testnet": 4,
+      "pyth_feed": "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace"
+    },
+    {
+      "index": 2,
+      "name": "SOL",
+      "hl_asset_testnet": 0,
+      "pyth_feed": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d"
+    },
+    {
+      "index": 3,
+      "name": "HYPE",
+      "hl_asset_testnet": 135,
+      "pyth_feed": "4279e31cc369bbcc2faf022b382b080e32a8e689ff20fbc530d2a603eb6cd98b"
+    }
+  ],
+  "comp_defs": {
+    "add_stop": "4numixviueJuHT9Fq1B3dirMDMqxek6JWVmj4djT3D7c",
+    "seal_to_watcher": "AxYTx5g4CLpzpt3eZeFQYgfvBV19Pt94BCJBJuVjTX5z",
+    "reseal_all": "7S9G1EAdxUTka7DKEho6KE6xjsEZUvjFhi4gQzRhFQ7r",
+    "check": "F4wCiU69CJiy69sSXt23pnNUJwVEWCmsGx2vNhQStZBY",
+    "cancel_stop": "25ezSyPCL99sUgXYZQFZXWbE3JHAmGQZRT5u6mUwx3GS",
+    "store_secret": "Gmi9WcexE1kUBRHV7Uge9xEDUSVcAqQMf2ZdTm953zxP",
+    "seal_secret": "AumrYAw9dKapf3LnvYgZcDsRiZLgVTmrY2ummytcAasV"
+  },
+  "circuits_url": "https://github.com/karimbabasf/ion-circuits/releases/download/g2",
+  "idl": "relayer/src/idl/ion.json",
+  "stop_layout": {
+    "size": 391,
+    "offsets": {
+      "id": 8,
+      "status": 24,
+      "bump": 25,
+      "master_nonce": 26,
+      "master": 42,
+      "sealed_epoch": 298,
+      "sealed_nonce": 302,
+      "sealed_index": 318,
+      "sealed": 319,
+      "created_at": 383
+    },
+    "status": {
+      "pending": 0,
+      "live": 1,
+      "fired": 2
+    }
+  },
+  "updated_at": "2026-12-13T07:17:10.587Z"
+}
