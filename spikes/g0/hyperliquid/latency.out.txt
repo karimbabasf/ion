@@ -1,0 +1,48 @@
+# 2026-12-13T03:14:41Z https://api.hyperliquid-testnet.xyz/info N=20 host=Darwin arm64
+## Series A: new connection per request
+200 dns=0.001588 connect=0.011148 tls=0.024686 ttfb=0.147480 total=0.361131 new_conns=1 size=58566
+200 dns=0.002060 connect=0.014395 tls=0.031085 ttfb=0.158325 total=0.169467 new_conns=1 size=58566
+200 dns=0.002397 connect=0.011917 tls=0.025422 ttfb=0.155846 total=0.166898 new_conns=1 size=58566
+200 dns=0.002012 connect=0.012099 tls=0.027117 ttfb=0.151571 total=0.166395 new_conns=1 size=58566
+200 dns=0.001692 connect=0.010691 tls=0.023979 ttfb=0.149489 total=0.159625 new_conns=1 size=58566
+200 dns=0.001886 connect=0.012027 tls=0.027174 ttfb=0.149885 total=0.363256 new_conns=1 size=58566
+200 dns=0.001869 connect=0.011395 tls=0.026704 ttfb=0.149552 total=0.365496 new_conns=1 size=58566
+200 dns=0.002104 connect=0.011539 tls=0.026193 ttfb=0.150218 total=0.169937 new_conns=1 size=58566
+200 dns=0.001641 connect=0.095235 tls=0.127002 ttfb=0.291341 total=0.504135 new_conns=1 size=58566
+200 dns=0.001616 connect=0.196554 tls=0.302205 ttfb=0.518222 total=0.719607 new_conns=1 size=58570
+200 dns=0.001941 connect=0.071919 tls=0.153790 ttfb=0.429340 total=0.445107 new_conns=1 size=58570
+200 dns=0.001895 connect=0.014308 tls=0.033355 ttfb=0.165174 total=0.396658 new_conns=1 size=58570
+200 dns=0.002579 connect=0.169530 tls=0.188640 ttfb=0.429068 total=0.622086 new_conns=1 size=58570
+200 dns=0.002184 connect=0.012356 tls=0.027802 ttfb=0.151268 total=0.365378 new_conns=1 size=58570
+200 dns=0.001597 connect=0.018552 tls=0.034492 ttfb=0.166409 total=0.177560 new_conns=1 size=58570
+200 dns=0.001870 connect=0.014328 tls=0.029539 ttfb=0.151794 total=0.369028 new_conns=1 size=58570
+200 dns=0.002102 connect=0.010853 tls=0.106558 ttfb=0.229745 total=0.443897 new_conns=1 size=58570
+200 dns=0.001642 connect=0.010624 tls=0.029000 ttfb=0.178342 total=0.364627 new_conns=1 size=58570
+200 dns=0.001879 connect=0.012642 tls=0.027539 ttfb=0.149895 total=0.159217 new_conns=1 size=58570
+200 dns=0.001856 connect=0.012809 tls=0.026493 ttfb=0.167771 total=0.178642 new_conns=1 size=58570
+A time_total: n=20 min=159.2ms median=363.9ms p90=504.1ms max=719.6ms
+A ttfb:       n=20 min=147.5ms median=157.1ms p90=429.1ms max=518.2ms
+## Series B: one keep-alive connection, 20 requests
+200 dns=0.001529 connect=0.010814 tls=0.025471 ttfb=0.149659 total=0.161652 new_conns=1 size=58570
+200 dns=0.000007 connect=0.000000 tls=0.000000 ttfb=0.124222 total=0.299352 new_conns=0 size=58570
+200 dns=0.000006 connect=0.000000 tls=0.000000 ttfb=0.121509 total=0.228965 new_conns=0 size=58570
+200 dns=0.000007 connect=0.000000 tls=0.000000 ttfb=0.122852 total=0.335423 new_conns=0 size=58570
+200 dns=0.000007 connect=0.000000 tls=0.000000 ttfb=0.122400 total=0.157030 new_conns=0 size=58575
+200 dns=0.000007 connect=0.000000 tls=0.000000 ttfb=0.123571 total=0.337814 new_conns=0 size=58575
+200 dns=0.000013 connect=0.000000 tls=0.000000 ttfb=0.122360 total=0.126086 new_conns=0 size=58575
+200 dns=0.000009 connect=0.000000 tls=0.000000 ttfb=0.132247 total=0.133833 new_conns=0 size=58575
+200 dns=0.000008 connect=0.000000 tls=0.000000 ttfb=0.121269 total=0.335087 new_conns=0 size=58575
+200 dns=0.000008 connect=0.000000 tls=0.000000 ttfb=0.122047 total=0.124768 new_conns=0 size=58575
+200 dns=0.000006 connect=0.000000 tls=0.000000 ttfb=0.121145 total=0.124561 new_conns=0 size=58575
+200 dns=0.000006 connect=0.000000 tls=0.000000 ttfb=0.193172 total=0.338439 new_conns=0 size=58575
+200 dns=0.000007 connect=0.000000 tls=0.000000 ttfb=0.123754 total=0.379510 new_conns=0 size=58575
+200 dns=0.000007 connect=0.000000 tls=0.000000 ttfb=0.123574 total=0.229559 new_conns=0 size=58575
+200 dns=0.000007 connect=0.000000 tls=0.000000 ttfb=0.122768 total=0.361832 new_conns=0 size=58575
+200 dns=0.000008 connect=0.000000 tls=0.000000 ttfb=0.123655 total=0.232925 new_conns=0 size=58575
+200 dns=0.000011 connect=0.000000 tls=0.000000 ttfb=0.119442 total=0.335524 new_conns=0 size=58575
+200 dns=0.000008 connect=0.000000 tls=0.000000 ttfb=0.121907 total=0.230197 new_conns=0 size=58575
+200 dns=0.000006 connect=0.000000 tls=0.000000 ttfb=0.181415 total=0.232799 new_conns=0 size=58575
+200 dns=0.000007 connect=0.000000 tls=0.000000 ttfb=0.123285 total=0.336430 new_conns=0 size=58575
+B time_total: n=20 min=124.6ms median=232.9ms p90=338.4ms max=379.5ms
+B ttfb (curl reports it from transfer start): n=20 min=119.4ms median=123.1ms p90=149.7ms max=193.2ms
+B time_total excluding request 1 (handshake): n=19 min=124.6ms median=232.9ms p90=361.8ms max=379.5ms
