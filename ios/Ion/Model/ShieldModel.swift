@@ -205,7 +205,8 @@ final class ShieldModel {
            let nonce = UInt128(nonceText) {
             let view = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: s.viewKey)
             let value = try ArciumCipher.decrypt([try Data(hex: ctHex)], sharedSecret: try ArciumCipher.sharedSecret(view, peer: Self.mxe), nonce: nonce)[0]
-            balance = Self.usdc(UInt64(value))
+            guard let micros = UInt64(exactly: value) else { throw APIError(message: "Your private balance could not be read. Refresh to try again.") }
+            balance = Self.usdc(micros)
             unreadCredits = (slot["cursor"] as? Int ?? 0) < (slot["inbox_count"] as? Int ?? 0)
         }
         let depositPub = try Curve25519.Signing.PrivateKey(rawRepresentation: s.depositKey).publicKey.rawRepresentation

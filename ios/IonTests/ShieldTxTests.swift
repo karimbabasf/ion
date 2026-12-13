@@ -111,6 +111,19 @@ struct ShieldTxTests {
         #expect(StopsModel.e8(Decimal(string: "0.00012")!) == 12_000)
     }
 
+    /// A relayer's "backstop fired" only closes a position once Hyperliquid's price is past the trigger.
+    @Test func backstopNeedsThePriceAtTheTrigger() {
+        let longStop = HiddenStop(id: "00", account: "main", coin: "BTC", positionIsLong: true, kind: .stopLoss, trigger: 90_000, size: 1,
+                                  cancelKey: "1", phase: .live, note: nil, disasterOid: nil, createdAt: .now)
+        #expect(!StopsModel.crossed(longStop, mark: 90_001))
+        #expect(StopsModel.crossed(longStop, mark: 90_000))
+        #expect(StopsModel.crossed(longStop, mark: 89_000))
+        let shortStop = HiddenStop(id: "00", account: "main", coin: "BTC", positionIsLong: false, kind: .stopLoss, trigger: 90_000, size: 1,
+                                   cancelKey: "1", phase: .live, note: nil, disasterOid: nil, createdAt: .now)
+        #expect(!StopsModel.crossed(shortStop, mark: 89_999))
+        #expect(StopsModel.crossed(shortStop, mark: 90_500))
+    }
+
     /// The public disaster stop's wire form: hash from the G2 relayer's TypeScript client
     /// (relayer/src/hl/actions.ts on branch g2-relayer) for the same order and nonce.
     @Test func disasterStopTriggerOrderHashMatchesTheRelayerClient() throws {

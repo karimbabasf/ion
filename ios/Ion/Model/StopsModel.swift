@@ -63,16 +63,27 @@ final class StopsModel {
     private static let mxe = try! Data(hex: IonConfig.Stops.mxeX25519)
 
     func load() {
-        if let raw = try? SecretStore.get(Self.listAccount, context: app.sessionContext), let list = try? JSONDecoder().decode([HiddenStop].self, from: raw) {
-            stops = list
-        }
+        try? readList()
         eventsTask?.cancel()
         eventsTask = Task { [weak self] in
             for await event in RelayerAPI.events() { self?.apply(event) }
         }
     }
 
+    /// The list holds every live stop's cancel key, so a read that failed (Face ID cancelled at
+    /// launch) must never let a later save overwrite it: saves wait until a read succeeds.
+    private var listRead = false
+
+    private func readList() throws {
+        guard !listRead else { return }
+        if let raw = try SecretStore.get(Self.listAccount, context: app.sessionContext) {
+            stops = try JSONDecoder().decode([HiddenStop].self, from: raw)
+        }
+        listRead = true
+    }
+
     private func save() {
+        guard listRead else { return }
         try? SecretStore.set(try JSONEncoder().encode(stops), account: Self.listAccount)
     }
 
@@ -126,6 +137,11 @@ final class StopsModel {
     /// account's own trading key, then retires it.
     private func fireBackstop(_ stop: HiddenStop) async {
         guard let market = app.market(stop.coin), let mid = app.mids[stop.coin] else { return }
+        // The relayer's word alone never closes a position: Hyperliquid's own price must be past the trigger.
+        guard Self.crossed(stop, mark: app.assetContext[stop.coin]?.markPx ?? mid) else {
+            update(stop.id) { $0.note = "The relayer reported this stop as hit, but the price has not reached it. It stays in place." }
+            return
+        }
         let isBuy = !stop.positionIsLong
         do {
             let key = try await app.signingKey(for: stop.tradingAccount)
@@ -165,6 +181,7 @@ final class StopsModel {
         let watcher: (key: Data, epoch: UInt32)
         do {
             signer = try await app.signingKey(for: account)
+            try readList()
             watcher = try await verifiedWatcher()
             try await ensureTradeKey(account: account, watcherKey: watcher.key)
         } catch {
@@ -338,6 +355,11 @@ final class StopsModel {
 
     private func message(_ error: Error) -> String {
         (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    }
+
+    /// True once `mark` is at or past the stop's trigger on its firing side.
+    nonisolated static func crossed(_ stop: HiddenStop, mark: Decimal) -> Bool {
+        stop.above ? mark >= stop.trigger : mark <= stop.trigger
     }
 
     nonisolated static func e8(_ d: Decimal) -> UInt64 {
