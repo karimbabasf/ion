@@ -1,0 +1,20 @@
+[workspace]
+members = ["programs/*", "encrypted-ixs"]
+resolver = "2"
+
+[profile.release]
+# Size over speed: devnet rent is 2,575 lamports per byte and the G2 wallet holds 3 SOL.
+# opt-level 3 gives 867,760 bytes, "s" 754,616, "z" 722,600 (NOTES.md).
+opt-level = "z"
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+[profile.release.build-override]
+opt-level = 3
+incremental = false
+codegen-units = 1
+
+# Arcium 0.16 crates pull solana-nostd-sha256 0.1.3, which declares sol_sha256 as a dynamic
+# symbol; SBPF v3 (the only version devnet deploys) has static syscalls only. See NOTES.md.
+[patch.crates-io]
+solana-nostd-sha256 = { path = "patches/solana-nostd-sha256" }

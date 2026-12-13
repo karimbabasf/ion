@@ -1,0 +1,16 @@
+[toolchain]
+package_manager = "yarn"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+ion = "BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU"
+
+[programs.devnet]
+ion = "BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU"
+
+[provider]
+cluster = "devnet"
+wallet = "~/.config/solana/ion-g2.json"
