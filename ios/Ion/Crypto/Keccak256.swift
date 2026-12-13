@@ -22,11 +22,22 @@ enum Keccak256 {
         10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4, 15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1,
     ]
     /// 1088-bit rate for a 256-bit output.
-    private static let rate = 136
+    static let rate = 136
 
     static func hash(_ input: Data) -> Data {
+        let state = absorb(input, pad: 0x01)
+        var out = Data(capacity: 32)
+        for lane in 0..<4 {
+            for byte in 0..<8 { out.append(UInt8(truncatingIfNeeded: state[lane] >> (8 * UInt64(byte)))) }
+        }
+        return out
+    }
+
+    /// Pads with `pad` (0x01 for Keccak, 0x1F for SHAKE) and absorbs at the 136-byte rate, which
+    /// Keccak-256 and SHAKE256 share. Returns the state after the last permutation.
+    static func absorb(_ input: Data, pad: UInt8) -> [UInt64] {
         var message = [UInt8](input)
-        message.append(0x01)
+        message.append(pad)
         while message.count % rate != 0 { message.append(0) }
         message[message.count - 1] |= 0x80
 
@@ -41,15 +52,10 @@ enum Keccak256 {
             }
             permute(&state)
         }
-
-        var out = Data(capacity: 32)
-        for lane in 0..<4 {
-            for byte in 0..<8 { out.append(UInt8(truncatingIfNeeded: state[lane] >> (8 * UInt64(byte)))) }
-        }
-        return out
+        return state
     }
 
-    private static func permute(_ st: inout [UInt64]) {
+    static func permute(_ st: inout [UInt64]) {
         var bc = [UInt64](repeating: 0, count: 5)
         for round in 0..<24 {
             for i in 0..<5 { bc[i] = st[i] ^ st[i + 5] ^ st[i + 10] ^ st[i + 15] ^ st[i + 20] }
