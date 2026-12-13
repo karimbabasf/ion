@@ -38,11 +38,9 @@ final class TapToFillBench: XCTestCase {
         var receipts: [String] = []
         for i in 0..<20 {
             let button = i.isMultiple(of: 2) ? long : short
-            let name = i.isMultiple(of: 2) ? "Long" : "Short"
             button.tap()
-            // The button shows a spinner while the order is in flight and its label again once the
-            // venue answered.
-            let done = NSPredicate(format: "label BEGINSWITH %@", name)
+            // The button's accessibility value reads "In progress" until the venue answers.
+            let done = NSPredicate(format: "NOT (value CONTAINS 'In progress')")
             expectation(for: done, evaluatedWith: button)
             waitForExpectations(timeout: 8)
             let receipt = app.descendants(matching: .any)["receipt"]

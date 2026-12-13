@@ -36,14 +36,14 @@ struct OnboardingView: View {
             if let error {
                 Text(error)
                     .font(Typeface.sans(15))
-                    .foregroundStyle(Theme.short)
+                    .foregroundStyle(Theme.error)
                     .padding(.bottom, 12)
             }
 
             Button {
                 Task { await create() }
             } label: {
-                if creating { ProgressView().tint(Theme.accent) } else { Text("Create wallet") }
+                BusyLabel(text: "Create wallet", busy: creating, tint: Theme.accent)
             }
             .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 60, radius: 20))
             .disabled(creating)
@@ -73,7 +73,7 @@ struct OnboardingView: View {
         do {
             try await model.createWallet()
         } catch {
-            self.error = error.localizedDescription
+            self.error = "Couldn't create your wallet. Check that Face ID and a passcode are set up, then try again. (\(error.localizedDescription))"
         }
     }
 }

@@ -10,24 +10,19 @@ struct TradeView: View {
     @State private var pendingSide: Bool?
     @State private var taps = 0
     @State private var approveError: String?
+    @State private var formError: String?
     @FocusState private var focused: Bool
 
     private static let presets: [Decimal] = [10, 50, 100, 500]
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            hero
-            stats
-            if let position = model.position(model.selectedCoin) { positionStrip(position).padding(.top, 16) }
-            Spacer(minLength: 12)
-            if !model.agentApproved { approvalNotice.padding(.bottom, 10) }
-            orderCard
-            receiptLine
-            actions
+        GeometryReader { proxy in
+            ScrollView {
+                content.frame(minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 8)
         .background(Theme.ground)
         .sheet(isPresented: $showPicker) { MarketPicker().presentationDetents([.large]) }
         .sensoryFeedback(.impact(weight: .medium), trigger: taps)
@@ -44,6 +39,24 @@ struct TradeView: View {
             }
         }
         .onChange(of: model.selectedCoin) { limitText = "" }
+        .onChange(of: limitText) { formError = nil }
+        .onChange(of: isLimit) { formError = nil }
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            header
+            hero
+            stats
+            if let position = model.position(model.selectedCoin) { positionStrip(position).padding(.top, 16) }
+            Spacer(minLength: 12)
+            if !model.agentApproved { approvalNotice.padding(.bottom, 10) }
+            orderCard
+            receiptLine
+            actions
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
     }
 
     // MARK: header and price
@@ -87,6 +100,8 @@ struct TradeView: View {
                 .minimumScaleFactor(0.5)
                 .contentTransition(reduceMotion ? .identity : .numericText(value: NSDecimalNumber(decimal: mid ?? 0).doubleValue))
                 .animation(.snappy(duration: 0.25), value: mid)
+                .accessibilityLabel("\(model.selectedCoin) price")
+                .accessibilityValue(Fmt.price(mid, szDecimals: market?.szDecimals ?? 0))
                 .accessibilityIdentifier("price")
             HStack(spacing: 10) {
                 if let mid, let prev = model.prevDay[model.selectedCoin], prev > 0 {
@@ -139,9 +154,9 @@ struct TradeView: View {
                 taps += 1
                 Task { await model.close(position, tappedAt: tappedAt) }
             } label: {
-                if model.inFlight.contains("close:\(position.coin)") { ProgressView() } else { Text("Close") }
+                BusyLabel(text: "Close", busy: model.inFlight.contains("close:\(position.coin)"))
             }
-            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 40, radius: 12))
+            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: 12))
             .frame(width: 88)
             .accessibilityIdentifier("closeHere")
         }
@@ -157,16 +172,16 @@ struct TradeView: View {
                 Text("Trading key not approved").font(Typeface.sans(15, .medium)).foregroundStyle(Theme.text)
                 Text(approveError ?? "Hyperliquid rejects orders until your vault approves it.")
                     .font(Typeface.sans(13))
-                    .foregroundStyle(approveError == nil ? Theme.secondary : Theme.warning)
+                    .foregroundStyle(approveError == nil ? Theme.secondary : Theme.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             Button {
                 Task { approveError = await model.approveTrading() }
             } label: {
-                if model.inFlight.contains("approve") { ProgressView().tint(Theme.accent) } else { Text("Approve") }
+                BusyLabel(text: "Approve", busy: model.inFlight.contains("approve"), tint: Theme.accent)
             }
-            .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 40, radius: 12))
+            .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 44, radius: 12))
             .frame(width: 104)
             .accessibilityIdentifier("approve")
         }
@@ -196,10 +211,9 @@ struct TradeView: View {
                     .focused($focused)
                     .accessibilityLabel("Order size in dollars")
                     .accessibilityIdentifier("notional")
-                Text("size").font(Typeface.sans(14)).foregroundStyle(Theme.tertiary)
             }
             .padding(.horizontal, 14)
-            .frame(height: 56)
+            .frame(minHeight: 56)
             .background(Theme.well, in: .rect(cornerRadius: Theme.controlRadius, style: .continuous))
 
             HStack(spacing: 8) {
@@ -209,7 +223,8 @@ struct TradeView: View {
                         Text("$\(HLWire.string(preset))").font(Typeface.mono(15, .medium))
                     }
                     .buttonStyle(FillButtonStyle(fill: selected ? Theme.raised : Theme.well,
-                                                 label: selected ? Theme.text : Theme.secondary, height: 40, radius: 12))
+                                                 label: selected ? Theme.text : Theme.secondary, height: 44, radius: 12))
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("preset\(HLWire.string(preset))")
                 }
             }
@@ -222,7 +237,7 @@ struct TradeView: View {
                         .keyboardType(.decimalPad)
                         .focused($focused)
                         .padding(.horizontal, 14)
-                        .frame(height: 48)
+                        .frame(minHeight: 48)
                         .background(Theme.well, in: .rect(cornerRadius: Theme.controlRadius, style: .continuous))
                         .accessibilityLabel("Limit price")
                     Button("Mid") {
@@ -231,7 +246,7 @@ struct TradeView: View {
                     .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 48, radius: Theme.controlRadius))
                     .frame(width: 72)
                 }
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
 
             facts
@@ -256,7 +271,7 @@ struct TradeView: View {
             Text(title)
                 .font(Typeface.sans(15, .medium))
                 .foregroundStyle(selected ? Theme.text : Theme.secondary)
-                .frame(maxWidth: .infinity, minHeight: 36)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(selected ? Theme.raised : .clear, in: .rect(cornerRadius: 12, style: .continuous))
                 .contentShape(.rect)
         }
@@ -285,20 +300,31 @@ struct TradeView: View {
             Text(label).font(Typeface.sans(12)).foregroundStyle(Theme.tertiary)
             Text(value).font(Typeface.mono(13, .medium)).foregroundStyle(Theme.secondary).lineLimit(1)
         }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: receipt and actions
 
     private var receiptLine: some View {
         ZStack {
-            if let receipt = model.lastReceipt {
+            if let formError {
+                HStack(spacing: 10) {
+                    Image(systemName: "exclamationmark.circle").font(.system(size: 14, weight: .semibold)).accessibilityHidden(true)
+                    Text(formError).font(Typeface.sans(14, .medium))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Theme.error)
+                .padding(.horizontal, 4)
+                .transition(.opacity)
+            } else if let receipt = model.lastReceipt {
                 ReceiptRow(receipt: receipt)
                     .id(receipt.id)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .frame(height: 44)
+        .frame(minHeight: 44)
         .animation(.snappy(duration: 0.3), value: model.lastReceipt?.id)
+        .animation(.smooth(duration: 0.2), value: formError)
     }
 
     private var actions: some View {
@@ -313,6 +339,11 @@ struct TradeView: View {
             // The clock starts here, at the committed tap.
             let tappedAt = ContinuousClock.now
             focused = false
+            if isLimit && limitPrice == nil {
+                formError = "Enter a limit price, or tap Mid."
+                return
+            }
+            formError = nil
             taps += 1
             pendingSide = isBuy
             let limit = isLimit ? limitPrice : nil
@@ -322,16 +353,15 @@ struct TradeView: View {
             }
         } label: {
             VStack(spacing: 2) {
-                if pendingSide == isBuy {
-                    ProgressView().tint(Theme.direction(isBuy))
-                } else {
-                    Text(isBuy ? "Long" : "Short").font(Typeface.sans(19, .semibold, relativeTo: .headline))
-                    Text(isLimit ? "Limit" : "Market").font(Typeface.sans(12, .medium)).opacity(0.75)
-                }
+                Text(isBuy ? "Long" : "Short").font(Typeface.sans(19, .semibold, relativeTo: .headline))
+                Text(isLimit ? "Limit" : "Market").font(Typeface.sans(12, .medium))
             }
+            .opacity(pendingSide == isBuy ? 0 : 1)
+            .overlay { if pendingSide == isBuy { ProgressView().tint(Theme.direction(isBuy)) } }
         }
         .buttonStyle(FillButtonStyle(fill: Theme.directionFill(isBuy), label: Theme.direction(isBuy), height: 68, radius: 20))
-        .disabled(isLimit && limitPrice == nil)
+        .accessibilityLabel("\(isBuy ? "Long" : "Short"), \(isLimit ? "limit" : "market")")
+        .accessibilityValue(pendingSide == isBuy ? "In progress" : "")
         .accessibilityIdentifier(isBuy ? "long" : "short")
     }
 }
@@ -349,8 +379,8 @@ struct ReceiptRow: View {
             Text(text)
                 .font(Typeface.sans(14, .medium))
                 .foregroundStyle(Theme.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             Text("\(receipt.latencyMs) ms")
                 .font(Typeface.mono(14, .medium))
@@ -386,8 +416,8 @@ struct ReceiptRow: View {
     private var color: Color {
         switch receipt.outcome {
         case .success(.filled), .success(.accepted), .success(.resting): Theme.long
-        case .success(.rejected): Theme.short
-        case .failure(let error): error.ambiguous ? Theme.warning : Theme.short
+        case .success(.rejected): Theme.error
+        case .failure(let error): error.ambiguous ? Theme.warning : Theme.error
         }
     }
 }

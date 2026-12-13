@@ -23,7 +23,7 @@ struct LeverageView: View {
                         .font(Typeface.mono(14))
                         .foregroundStyle(Theme.secondary)
                 }
-                .frame(minHeight: 36)
+                .frame(minHeight: 44)
             }
             .listRowBackground(Theme.surface)
             .listRowSeparator(.hidden)
@@ -49,8 +49,25 @@ struct LeverageEditor: View {
     @State private var isCross = true
     @State private var saving = false
     @State private var error: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                editor
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 16)
+                    .frame(minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(Theme.ground)
+        .navigationTitle("Leverage")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+    }
+
+    private var editor: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(market.name).font(Typeface.sans(15, .medium)).foregroundStyle(Theme.secondary)
@@ -58,7 +75,7 @@ struct LeverageEditor: View {
                     .font(Typeface.mono(64, .medium, relativeTo: .largeTitle))
                     .tracking(-2)
                     .foregroundStyle(Theme.text)
-                    .contentTransition(.numericText(value: value))
+                    .contentTransition(reduceMotion ? .identity : .numericText(value: value))
                     .animation(.snappy(duration: 0.2), value: value)
             }
             .padding(.top, 12)
@@ -92,7 +109,7 @@ struct LeverageEditor: View {
             Spacer()
 
             if let error {
-                Text(error).font(Typeface.sans(14)).foregroundStyle(Theme.warning)
+                Text(error).font(Typeface.sans(14)).foregroundStyle(Theme.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button {
@@ -103,26 +120,22 @@ struct LeverageEditor: View {
                     if error == nil { dismiss() }
                 }
             } label: {
-                if saving { ProgressView().tint(Theme.accent) } else { Text("Save \(Int(value))x \(isCross ? "cross" : "isolated")") }
+                BusyLabel(text: "Save \(Int(value))x \(isCross ? "cross" : "isolated")", busy: saving, tint: Theme.accent)
             }
             .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 56, radius: 18))
             .disabled(saving)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 16)
-        .background(Theme.ground)
-        .navigationTitle("Leverage")
-        .navigationBarTitleDisplayMode(.inline)
-        .task {
-            if let current = model.leverage[market.name] {
-                value = Double(current.value)
-                isCross = current.isCross
-            }
-            await model.refreshLeverage(coin: market.name)
-            if let current = model.leverage[market.name] {
-                value = Double(min(current.value, market.maxLeverage))
-                isCross = current.isCross
-            }
+    }
+
+    private func load() async {
+        if let current = model.leverage[market.name] {
+            value = Double(current.value)
+            isCross = current.isCross
+        }
+        await model.refreshLeverage(coin: market.name)
+        if let current = model.leverage[market.name] {
+            value = Double(min(current.value, market.maxLeverage))
+            isCross = current.isCross
         }
     }
 
@@ -131,7 +144,7 @@ struct LeverageEditor: View {
             Text(title)
                 .font(Typeface.sans(15, .medium))
                 .foregroundStyle(selected ? Theme.text : Theme.secondary)
-                .frame(maxWidth: .infinity, minHeight: 40)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .background(selected ? Theme.raised : .clear, in: .rect(cornerRadius: 12, style: .continuous))
                 .contentShape(.rect)
         }

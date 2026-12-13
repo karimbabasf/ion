@@ -34,8 +34,9 @@ struct MarketPicker: View {
                             Image(systemName: "checkmark").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
                         }
                     }
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 44)
                 }
+                .accessibilityAddTraits(market.name == model.selectedCoin ? .isSelected : [])
                 .listRowBackground(Theme.surface)
                 .listRowSeparator(.hidden)
             }

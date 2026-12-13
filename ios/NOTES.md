@@ -37,6 +37,9 @@ Simulator (iPhone 17 Pro Max, iOS 27) on this Mac's network in SF, Release build
 |---|---|---|---|---|---|
 | bench1 (2026-12-12) | 20 | 134 ms | 221 ms | 131 ms | 275 ms |
 | bench2 (2026-12-12) | 20 | 134 ms | 210 ms | 129 ms | 344 ms |
+| bench3 (2026-12-12, after the key-handling fixes) | 20 | 168 ms | 286 ms | 130 ms | 294 ms |
+| bench4 (2026-12-12, after the interface fixes) | 20 | 137 ms | 244 ms | 131 ms | 269 ms |
+| All four pooled | 80 | 137 ms | 269 ms | 129 ms | 344 ms |
 
 Every order was a real signed round trip and every one was rejected, because the account is unfunded: `User or API Wallet 0x<fast key> does not exist.` The venue echoed the fast key's own address in 20 of 20 answers, which proves it recovered our signer from a valid signature over the payload we sent. A fill adds matching time on top; on Hyperliquid that is inside the same block, so the numbers should hold, but funded fills are not measured yet.
 
@@ -54,6 +57,10 @@ Accepted for testnet, revisit before mainnet:
 - No staleness guard on the mid: a market order uses the last mid seen. IOC plus the 1% bound means a stale mid can only fail to fill or fill at a better price, never worse than the bound.
 - `.biometryCurrentSet` makes a Face ID re-enrolment destroy the vault key; the passkey backup is the answer.
 - The simulator build has no Secure Enclave (software P-256 key) and lets DeviceAuth through when no face is enrolled. Device builds compile neither path.
+
+## Interface review
+
+better-interface review by a fresh reviewer (read-only) returned 7 HIGH and 8 MEDIUM findings; all 15 fixed: tertiary text token raised to 4.6:1, display numbers grouped (en_US for people, POSIX stays on the wire), receipts wrap to two lines instead of truncating venue errors, every rejection says how to recover, Reduce Motion gated on every transition, Trade and the leverage editor scroll at large Dynamic Type, busy buttons keep their VoiceOver names, 44 pt targets, errors in amber so a rejected Long never reads as Short-red. 4 LOW findings dropped (one, inner radius 10, contradicts the concentric rule: 16 minus a 4 inset is 12).
 
 ## Dead ends
 

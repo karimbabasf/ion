@@ -43,7 +43,7 @@ struct WalletView: View {
     private var vaultCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             label("Vault key")
-            addressLine(model.vaultAddress, id: "vault")
+            addressLine(model.vaultAddress, id: "vault", name: "vault address")
             Text(VaultKeyStore.usesSecureEnclave
                  ? "Sealed by the Secure Enclave. Face ID on every use. Withdraws and approves trading keys."
                  : "Simulator: a software key stands in for the Secure Enclave. Withdraws and approves trading keys.")
@@ -64,23 +64,20 @@ struct WalletView: View {
                     .font(Typeface.sans(13, .medium))
                     .foregroundStyle(model.agentApproved ? Theme.long : Theme.warning)
             }
-            addressLine(model.fastAddress, id: "fast")
+            addressLine(model.fastAddress, id: "fast", name: "trading key address")
             Text("Trades only. Hyperliquid will not let it withdraw or approve other keys. Unlocked once per session.")
                 .font(Typeface.sans(14))
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let approveError {
-                Text(approveError).font(Typeface.sans(14)).foregroundStyle(Theme.warning)
+                Text(approveError).font(Typeface.sans(14)).foregroundStyle(Theme.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Button {
                 Task { approveError = await model.approveTrading() }
             } label: {
-                if model.inFlight.contains("approve") {
-                    ProgressView().tint(Theme.accent)
-                } else {
-                    Text(model.agentApproved ? "Replace with a new key" : "Approve with Face ID")
-                }
+                BusyLabel(text: model.agentApproved ? "Replace with a new key" : "Approve with Face ID",
+                          busy: model.inFlight.contains("approve"), tint: Theme.accent)
             }
             .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 48, radius: Theme.controlRadius))
         }
@@ -129,9 +126,10 @@ struct WalletView: View {
             Text(label).font(Typeface.sans(12)).foregroundStyle(Theme.tertiary)
             Text(value).font(Typeface.mono(18, .medium)).foregroundStyle(Theme.text)
         }
+        .accessibilityElement(children: .combine)
     }
 
-    private func addressLine(_ address: String?, id: String) -> some View {
+    private func addressLine(_ address: String?, id: String, name: String) -> some View {
         HStack {
             Text(Fmt.shortAddress(address))
                 .font(Typeface.mono(17, .medium))
@@ -145,8 +143,9 @@ struct WalletView: View {
             } label: {
                 Text(copied == id ? "Copied" : "Copy").font(Typeface.sans(14, .medium))
             }
-            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 36, radius: 10))
+            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: 12))
             .frame(width: 84)
+            .accessibilityLabel(copied == id ? "Copied" : "Copy \(name)")
             .disabled(address == nil)
         }
     }

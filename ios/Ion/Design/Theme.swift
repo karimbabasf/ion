@@ -14,7 +14,8 @@ enum Theme {
 
     static let text = Color(hex: 0xF2F3F5)
     static let secondary = Color(hex: 0x9298A2)
-    static let tertiary = Color(hex: 0x626873)
+    /// 4.6:1 on surface, so 12 to 14 pt labels pass WCAG AA.
+    static let tertiary = Color(hex: 0x7C828D)
 
     static let long = Color(hex: 0x3DDC8E)
     static let longFill = Color(hex: 0x12291D)
@@ -23,6 +24,8 @@ enum Theme {
     static let accent = Color(hex: 0x8CC8FF)
     static let accentFill = Color(hex: 0x14243A)
     static let warning = Color(hex: 0xF5C451)
+    /// Errors and rejections. Not red: red means short here, and a rejected Long must not read as one.
+    static let error = Color(hex: 0xF5A35C)
 
     /// Concentric corners: a card of radius 24 with a 8 pt inset holds controls of radius 16.
     static let cardRadius: CGFloat = 24
@@ -84,6 +87,8 @@ struct FillButtonStyle: ButtonStyle {
 
 /// Formatting for numbers on screen. Wire strings come from HLWire; these are for people.
 enum Fmt {
+    /// For people: grouped digits. Wire strings keep POSIX in HLWire.
+    static let display = Locale(identifier: "en_US")
     /// Shown while a value loads. A real ellipsis: Geist Mono turns three periods into a single
     /// ligature that reads as one dot.
     static let pending = "\u{2026}"
@@ -93,28 +98,28 @@ enum Fmt {
         // Under a dollar the venue's own text is already the right precision.
         if abs(d) < 1 { return HLWire.string(d) }
         let decimals = min(HLWire.maxPriceDecimals(szDecimals: szDecimals), decimalsShown(d))
-        return d.formatted(.number.precision(.fractionLength(decimals)).grouping(.automatic).locale(HLWire.posix))
+        return d.formatted(.number.precision(.fractionLength(decimals)).grouping(.automatic).locale(display))
     }
 
     static func usd(_ d: Decimal?, signed: Bool = false) -> String {
         guard let d else { return pending }
-        let text = abs(d).formatted(.number.precision(.fractionLength(2)).grouping(.automatic).locale(HLWire.posix))
+        let text = abs(d).formatted(.number.precision(.fractionLength(2)).grouping(.automatic).locale(display))
         let sign = d < 0 ? "-" : (signed && d > 0 ? "+" : "")
         return "\(sign)$\(text)"
     }
 
     static func percent(_ d: Decimal, fraction: Int = 2) -> String {
-        let text = abs(d * 100).formatted(.number.precision(.fractionLength(fraction)).locale(HLWire.posix))
+        let text = abs(d * 100).formatted(.number.precision(.fractionLength(fraction)).locale(display))
         return (d < 0 ? "-" : "+") + text + "%"
     }
 
     /// $12.3M, $840K, $950.
     static func compactUSD(_ d: Decimal) -> String {
-        "$" + NSDecimalNumber(decimal: d).doubleValue.formatted(.number.notation(.compactName).precision(.significantDigits(3)).locale(HLWire.posix))
+        "$" + NSDecimalNumber(decimal: d).doubleValue.formatted(.number.notation(.compactName).precision(.significantDigits(3)).locale(display))
     }
 
     static func size(_ d: Decimal, szDecimals: Int) -> String {
-        d.formatted(.number.precision(.fractionLength(0...szDecimals)).grouping(.automatic).locale(HLWire.posix))
+        d.formatted(.number.precision(.fractionLength(0...szDecimals)).grouping(.automatic).locale(display))
     }
 
     static func shortAddress(_ a: String?) -> String {
@@ -127,5 +132,21 @@ enum Fmt {
         let whole = HLWire.string(HLWire.round(abs(d), scale: 0, mode: .down))
         let digits = whole == "0" ? 0 : whole.count
         return max(0, 5 - digits)
+    }
+}
+
+/// A button label that keeps its text (and so its VoiceOver name and width) while busy, with a
+/// spinner drawn over it.
+struct BusyLabel: View {
+    let text: String
+    let busy: Bool
+    var tint: Color = Theme.text
+
+    var body: some View {
+        Text(text)
+            .opacity(busy ? 0 : 1)
+            .overlay { if busy { ProgressView().tint(tint) } }
+            .accessibilityLabel(text)
+            .accessibilityValue(busy ? "In progress" : "")
     }
 }

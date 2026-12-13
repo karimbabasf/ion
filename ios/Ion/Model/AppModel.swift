@@ -311,10 +311,10 @@ final class AppModel {
     /// The venue's words, turned into what they mean for this person.
     func friendly(_ message: String) -> String {
         if let fast = fastAddress, message.contains("does not exist"), message.lowercased().contains(fast) {
-            return "Rejected: trading key not approved"
+            return "Rejected. Approve your trading key on the Wallet tab first."
         }
-        if message.hasPrefix("Must deposit") { return "Rejected: fund this wallet first" }
-        if message.contains("Insufficient margin") { return "Rejected: not enough margin" }
+        if message.hasPrefix("Must deposit") { return "Rejected. Send testnet USDC to this wallet first." }
+        if message.contains("Insufficient margin") { return "Rejected. Not enough margin: add funds or lower the size." }
         return message
     }
 

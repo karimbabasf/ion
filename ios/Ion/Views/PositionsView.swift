@@ -52,6 +52,7 @@ struct PositionsView: View {
             Text(label).font(Typeface.sans(12)).foregroundStyle(Theme.tertiary)
             Text(value).font(Typeface.mono(16, .medium)).foregroundStyle(Theme.text)
         }
+        .accessibilityElement(children: .combine)
     }
 
     private var empty: some View {
@@ -74,6 +75,7 @@ struct PositionsView: View {
 
 struct PositionCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let position: Position
 
     var body: some View {
@@ -89,7 +91,7 @@ struct PositionCard: View {
                 Text(Fmt.usd(position.unrealizedPnl, signed: true))
                     .font(Typeface.mono(17, .medium))
                     .foregroundStyle(Theme.direction(position.unrealizedPnl >= 0))
-                    .contentTransition(.numericText())
+                    .contentTransition(reduceMotion ? .identity : .numericText())
             }
             HStack(spacing: 0) {
                 fact("Size", Fmt.size(abs(position.size), szDecimals: szDecimals))
@@ -104,7 +106,7 @@ struct PositionCard: View {
                 let tappedAt = ContinuousClock.now
                 Task { await model.close(position, tappedAt: tappedAt) }
             } label: {
-                if model.inFlight.contains("close:\(position.coin)") { ProgressView() } else { Text("Close at market") }
+                BusyLabel(text: "Close at market", busy: model.inFlight.contains("close:\(position.coin)"))
             }
             .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: Theme.controlRadius))
             .accessibilityIdentifier("close-\(position.coin)")
@@ -122,6 +124,7 @@ struct PositionCard: View {
             Text(label).font(Typeface.sans(12)).foregroundStyle(Theme.tertiary)
             Text(value).font(Typeface.mono(14, .medium)).foregroundStyle(Theme.secondary).lineLimit(1)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -144,9 +147,9 @@ struct OrderRow: View {
             Button {
                 Task { await model.cancel(order) }
             } label: {
-                if model.inFlight.contains("cancel:\(order.oid)") { ProgressView() } else { Text("Cancel") }
+                BusyLabel(text: "Cancel", busy: model.inFlight.contains("cancel:\(order.oid)"))
             }
-            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 40, radius: 12))
+            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: 12))
             .frame(width: 96)
         }
         .padding(.horizontal, 16)
