@@ -10,6 +10,7 @@ Testnet and devnet only until the security review is done.
 | G1 App core | Hot wallet, Hyperliquid testnet prices, one-tap orders, margin setting, close | 20 testnet trades, tap to fill p50 under 400 ms, p95 under 800 ms |
 | G2 Hidden stops | Program, `add_stop`, `seal_to_watcher`, `reseal_all`, `check`, `cancel`, Nitro watcher, relayer | Stop fires within 1 s (p95) of the mark price crossing in 10 of 10 runs; the backstop fires a stop with the watcher off; a watcher restart re-seals every stop; 0 plaintext stops outside the phone, the enclave and the MXE |
 | G3 Shield | Pool, encrypted balances, CCTP funding of a fresh address per position | A trade on a fresh address with no traceable link but the pool |
+| G4 App wiring | Hidden stops and Shield in the iPhone app: attestation check, Rescue encryption in Swift, disaster stop, private balance, private positions | A UI test on the simulator places a hidden stop and a private position end to end against devnet and testnet |
 | Review | Security audit of the whole repo | Critical and important findings fixed |
 
 G0 and G1 run in parallel. G2 starts after G0's numbers are in. G3 follows G2.
