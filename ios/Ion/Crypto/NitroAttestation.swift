@@ -8,11 +8,11 @@ struct WatcherPCRs: Sendable {
     let pcr1: String
     let pcr2: String
 
-    /// watcher/pcrs.json `measurements` (production image, source commit 063f788).
+    /// watcher/pcrs.json `measurements` (production image, source commit 6cbe1f3, fix round B).
     static let production = WatcherPCRs(
-        pcr0: "a3c7ebc0002e1c7442b12c2ea94a682ea2b232dffb7df81bfdac4f128eff73ef6ff7dadc882467f30882c560e0b3d5c6",
+        pcr0: "6336f9d568b2fdcb95a1bbb6b840f131c862e4a5dcce3b69c4571735660b7ccf74434507f12168c399fa90220da48434",
         pcr1: "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
-        pcr2: "9b13bbf119f2b8f31e392bab9e58b3cc8f2976d88c60aca30e4ee4d033d087314a6fd1f137656690f8fad9f7f8f258b5")
+        pcr2: "6429c3999f25b6d2729a70ead82364f23ee01a22aa70920423b1ba63b559670d04c73d1bbd81f595ee27cec771e30355")
 }
 
 enum AttestationError: Error, Equatable, LocalizedError {

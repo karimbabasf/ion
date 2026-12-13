@@ -82,3 +82,37 @@ Exact next steps:
 - Run 2 (07:31Z), all green: decrypted balances 1,000 / 250 / 400, fund_request confirmed 1,669 ms, callback 4,496 ms; close_batch refused before release (BatchUnreleased), closed after (1,743,275 back); close_credit signed by another key refused (BadReturnSignature), signed by D credited 98.967385; withdraw 50; links empty (deposit A -> slot X, fund_request -> depositor A, close_credit -> slot X). Evidence files replaced; run 1 is in git at 6a8abe8.
 - Tests: 7/7 (new: close_credit signature layout and recovery), typecheck clean (fixed a `.ts` import in cctp-probe).
 - PR 2: https://github.com/karimbabasf/ion/pull/10, self-review posted (no Critical; the three Important items are the Not shippable list). G3 set to done in status.json.
+
+## Fix round A (gate R, 2026-12-13): C1, I1 in the program; C2, I3, I6, I7 in the app
+
+Worktree `../ion-fix-a`, branch `fix-a` off origin/main 3496f62. Watcher and relayer/ belong to the other fixer.
+
+### C1 decision: one return account per funded address, no authority in close_credit
+- The lead's sketch ("credit only to the funding slot, at most what D was funded with") fails two ways: a winning position returns more than its funding, so the cap blocks real profits; and it still lets the authority double dip (fund its own D' with 100, keep the 100 on Hyperliquid, credit 100 of someone else's unattributed return to itself, repeat). The report says the same of a funded-only check.
+- Fix: `release_*` creates `Funded` PDA `["funded", pool, D]` (marker: the pool paid D). Returns land in a token account owned by that PDA (CCTP: `sendToEvmWithData` with destinationRecipient = ATA(owner Funded PDA) and the createATA hook, the probed path). `close_credit` is permissionless: D signs the encrypted owner and amount (unchanged message), the program moves exactly `amount` from D's return account into the vault, so a credit can never exceed what reached D's account and never touches anyone else's return. A failed or cancelled credit refunds to D's return account (retry needs no new attest).
+- Stand-in (custodial, A5): new authority-only `attest_return(D, amount)` moves mirror -> D's return account after the relayer sees D's usdSend. The authority still vouches stand-in amounts (testnet only, documented); it can no longer touch CCTP returns at all.
+- USDC sent straight to the vault is never creditable (no authority path left). Documented.
+### I1 decision
+- `release_cctp` open to any payer (report fix; destination, CPI target, forwarder, hook pinned).
+- New `reclaim_funding`: RECLAIM_WINDOWS (10) windows after a batch window ends, an approved, unreleased funding can be paid back to a Solana token account named in a secp256k1 signature by its destination D (the phone holds D). Entry state RECLAIMED; `close_batch` treats it as spent. Covers a relayer that never releases and a CCTP release Circle refuses.
+### Done (fix round A, 2026-12-13)
+- Program: close_credit permissionless from D's return account (ATA of PDA `["funded", pool, D]`), `attest_return` (stand-in, authority), release_* take `destination` and create the Funded marker, release_cctp open to any payer, `reclaim_funding` after RECLAIM_WINDOWS = 10. 5 Rust unit tests (`cargo test -p ion_shield --lib`, needs `arcium build --skip-program` first for build/; that command rewrites Anchor.toml and declare_id!, restore both with git checkout).
+- Devnet upgrade in place: extend +40,000 bytes, buffer `FpbCNY3a...`, deploy `FPMixioaMB6N9guqKnVs3ZzqHWWNitTsFNpcYgLwJNGYNAXpFnjxymfMdEs5JTvQ8xsAoCibh18kVhd7RQjTTdZ`; on-chain bytes sha256 68697fc7db231769... = local build (744,432 bytes). Authority 2.18 SOL after.
+- Red/green on devnet: `npx tsx scripts/fix-a-check.ts` before the upgrade 0/4 (C1 theft accepted, op done; release_cctp NotOwner), after 10/10 (evidence/fix-a-before.json, fix-a-after.json). The red runs moved 3 test USDC mirror -> vault (test mint only).
+- Relayer: shield.ts (closeCredit, attestReturn, reclaimFunding, releaseStandin with destination), routes.ts (release_cctp destination), e2e.ts (attest before credit), IDL regenerated. 9/9 node tests, typecheck clean.
+- iOS: C2 pins (owner 1, pool 2, slot 4; deposit 1 and 3), slot verified on chain at setup and on every read, deposits wait for it; I7 slot and wallet read from public RPC in separate flows, bridge GET /slot and /wallet removed; I3 master_nonce recorded at seal, chainFire fired/notFired/replaced; I6 activeAssetCtx for screen, positions, private positions and stop coins, 10 s freshness on marks and mids. IonTests 99/99 (11 new in FixRoundATests.swift).
+
+### HANDOFF (retired at 402k context)
+Next steps, in order:
+1. Start the Shield bridge from this worktree: `ios/bridge/run.sh` (8788). Check the relayer tunnel on 8787 (`ssh -L 8787:127.0.0.1:8787` to the Tokyo host; SSH allows <home-ip>/24; if this Mac's IP moved outside it, report that, do not edit AWS).
+2. `ios/scripts/e2e.sh FBCE29A1-1E21-4BFB-A5E4-2C24D2C14A92 <scratch dir>` (devnet plus Hyperliquid testnet). It exercises the new bridge close_credit (attest_return, then the D-signed credit) and the app's RPC reads and pins. The stand-in treasury holds about 102 testnet USDC.
+3. Open PR(s) from branch `fix-a`: commit 1 = C1, I1 (shield/, ios/bridge/shield-bridge.ts, docs/shield.md); commit 2 = C2, I3, I6, I7 (ios/). Self-review with `gh pr review --comment`, then `gh pr merge --squash --delete-branch`. No AI attribution lines (a hook blocks them).
+4. Merge origin/main (the I2/I4/I5 fixer edits docs/security-review.md too), mark C1, C2, I1, I3, I6, I7 "fixed in <squash sha>", PR and merge that.
+5. Remove the worktree: `git -C ~/Developer/Apps/ion worktree remove ../ion-fix-a`.
+Limits to state in the PR: the CCTP return leg into a PDA-owned ATA is not run live (Circle forwarder, createATA hook with an off-curve owner); stand-in amounts stay authority-vouched (A5); the iOS red for I3, I6, I7 is a compile failure of the new guards on old code, while C2's test shows the old check accepting the bridge-owned open_slot.
+
+### Gate R finisher (2026-12-13)
+- Live enclave runs fix round B's image (PCR0 6336f9d5). fix-b had no PR; app pins, the attestation fixture and pcrs.json vectors taken from origin/fix-b 28b0f2c (56330a5). IonTests 99/99.
+- iOS e2e (devnet plus HL testnet, bridge from this branch): passed in 276 s, near stop fired, return 98.97 through attest_return and the D-signed close_credit.
+- Self-review found one Important: open `release_cctp` let any payer pick max_fee in (0, 1%]. Circle charges the whole max_fee and a fee under the forwarder's risks funds stuck on HyperEVM, with the entry already RELEASED (no reclaim). Fix: the authority alone for RELEASE_GRACE_WINDOWS (1) after the window, then anyone at exactly the 1% cap. Upgrade `4ByBfjy6...` (extend +10,240), on-chain bytes = local build (745,032, sha256 66be15ba...). Rust 6/6, relayer 9/9; fix-a-check --quick 7/8 (reclaim skipped by --quick) in evidence/fix-a-after-grace.json. The grace gate is not exercised live (no CCTP pool on devnet).
+- Dead end, do not repeat: running fix-a-check while the Shield bridge is up lets the bridge release the check's fundings and pay them on Hyperliquid. It paid 100 testnet USDC from the stand-in treasury to a throwaway D (0x97fadf24...) whose key is gone. Stop the bridge before fix-a-check. The treasury holds 3.73 testnet USDC (perp withdrawable): refill before the next e2e. The quick run left one approved funding (batch 59906831 #1) for reclaim or release.

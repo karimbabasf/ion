@@ -152,8 +152,6 @@ enum ShieldAPI {
     struct Prepared: Sendable { let txId: String; let message: Data }
 
     static func info() async throws -> [String: Any] { try await JSONHTTP.get(base, "info") }
-    static func slot(_ slotId: UInt128) async throws -> [String: Any] { try await JSONHTTP.get(base, "slot/\(slotId)") }
-    static func wallet(_ owner: Data) async throws -> [String: Any] { try await JSONHTTP.get(base, "wallet/\(owner.hexString)") }
     static func faucet(_ owner: Data) async throws { _ = try await JSONHTTP.post(base, "faucet", ["owner": owner.hexString]) }
 
     static func prepare(_ kind: String, _ body: [String: Any]) async throws -> Prepared {
@@ -176,20 +174,36 @@ enum ShieldAPI {
 /// Reads accounts straight from devnet, for facts the relayer must not be trusted to report.
 enum SolanaRPC {
     static func account(_ address: String) async throws -> Data? {
+        try await accountInfo(address)?.data
+    }
+
+    /// The account's data (or `slice` of it) and its owner program; nil when the account does not exist.
+    static func accountInfo(_ address: String, slice: Range<Int>? = nil) async throws -> (data: Data, owner: String)? {
+        var config: [String: Any] = ["encoding": "base64", "commitment": "confirmed"]
+        if let slice { config["dataSlice"] = ["offset": slice.lowerBound, "length": slice.count] }
         var req = URLRequest(url: IonConfig.solanaRPC)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "content-type")
         req.httpBody = try JSONSerialization.data(withJSONObject: [
-            "jsonrpc": "2.0", "id": 1, "method": "getAccountInfo",
-            "params": [address, ["encoding": "base64", "commitment": "confirmed"]],
+            "jsonrpc": "2.0", "id": 1, "method": "getAccountInfo", "params": [address, config],
         ])
         let (data, _) = try await JSONHTTP.session.data(for: req)
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let result = obj["result"] as? [String: Any] else { throw APIError(message: "Solana devnet did not answer.") }
         guard let value = result["value"] as? [String: Any] else { return nil }
-        guard let pair = value["data"] as? [Any], let b64 = pair.first as? String, let raw = Data(base64Encoded: b64) else {
+        guard let pair = value["data"] as? [Any], let b64 = pair.first as? String, let raw = Data(base64Encoded: b64),
+              let owner = value["owner"] as? String else {
             throw APIError(message: "Solana devnet sent an unreadable account.")
         }
-        return raw
+        return (raw, owner)
+    }
+
+    /// Balance of an SPL token account in base units; 0 when the account does not exist yet.
+    static func tokenAmount(_ address: String) async throws -> UInt64 {
+        guard let info = try await accountInfo(address) else { return 0 }
+        guard info.owner == IonConfig.Solana.tokenProgram, info.data.count >= 72 else {
+            throw APIError(message: "That is not a token account on Solana.")
+        }
+        return info.data.subdata(in: 64..<72).withUnsafeBytes { $0.loadUnaligned(as: UInt64.self) }.littleEndian
     }
 }

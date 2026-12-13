@@ -26,6 +26,9 @@ final class AppModel {
     private(set) var openOrders: [OpenOrder] = []
     private(set) var leverage: [String: LeverageSetting] = [:]
     private(set) var assetContext: [String: AssetContext] = [:]
+    /// When each coin's context last arrived, and when the last mids push arrived.
+    private(set) var assetContextAt: [String: Date] = [:]
+    private(set) var midsAt: Date?
     private(set) var connected = false
     private(set) var receipts: [OrderReceipt] = []
     private(set) var inFlight: Set<String> = []
@@ -33,10 +36,14 @@ final class AppModel {
     var selectedCoin: String = UserDefaults.standard.string(forKey: "selectedCoin") ?? "BTC" {
         didSet {
             UserDefaults.standard.set(selectedCoin, forKey: "selectedCoin")
-            let coin = selectedCoin
-            Task { await socket.setCoin(coin) }
+            watchMarks([selectedCoin], as: "screen")
         }
     }
+    /// A mark or mid older than this is not used for a stop decision (security review I6).
+    nonisolated static let markMaxAge: TimeInterval = 10
+    /// Coins whose marks stay live, by who needs them: "screen", "positions", "private", "stops".
+    private var watched: [String: Set<String>] = [:]
+    private var watchVersion = 0
 
     private var marketIndex: [String: Market] = [:]
     private let socket = HLSocket()
@@ -54,6 +61,33 @@ final class AppModel {
     var selectedMarket: Market? { marketIndex[selectedCoin] }
     func market(_ coin: String) -> Market? { marketIndex[coin] }
 
+    /// Hyperliquid's mark for `coin` if it arrived within `markMaxAge`, else nil.
+    func freshMark(_ coin: String, now: Date = .now) -> Decimal? {
+        Self.fresh(assetContext[coin]?.markPx, at: assetContextAt[coin], now: now)
+    }
+
+    /// The mid for `coin` if the last mids push arrived within `markMaxAge`, else nil.
+    func freshMid(_ coin: String, now: Date = .now) -> Decimal? {
+        Self.fresh(mids[coin], at: midsAt, now: now)
+    }
+
+    nonisolated static func fresh(_ value: Decimal?, at: Date?, now: Date, maxAge: TimeInterval = markMaxAge) -> Decimal? {
+        guard let value, let at, now.timeIntervalSince(at) <= maxAge, at <= now.addingTimeInterval(1) else { return nil }
+        return value
+    }
+
+    var watchedCoins: Set<String> { watched.values.reduce(into: Set<String>()) { $0.formUnion($1) } }
+
+    /// Keeps the mark feed open for `coins` on behalf of `owner`; the socket follows the union.
+    func watchMarks(_ coins: Set<String>, as owner: String) {
+        guard watched[owner] != coins else { return }
+        watched[owner] = coins
+        watchVersion += 1
+        let all = watchedCoins
+        let version = watchVersion
+        Task { await socket.setCoins(all, version: version) }
+    }
+
     // MARK: lifecycle
 
     func launch() async {
@@ -61,6 +95,7 @@ final class AppModel {
         fastAddress = FastKeyStore.address
         agentApproved = FastKeyStore.isApproved
         phase = vaultAddress == nil ? .onboarding : .ready
+        watched["screen"] = [selectedCoin]
         await socket.start(user: vaultAddress, coin: selectedCoin) { [weak self] event in
             Task { @MainActor in self?.apply(event) }
         }
@@ -110,13 +145,17 @@ final class AppModel {
     private func apply(_ event: HLSocket.Event) {
         switch event {
         case .connected(let up): connected = up
-        case .mids(let next): mids = next
+        case .mids(let next):
+            mids = next
+            midsAt = .now
         case .account(let summary, let list):
             account = summary
             positions = list.sorted { abs($0.positionValue) > abs($1.positionValue) }
+            watchMarks(Set(list.filter { $0.size != 0 }.map(\.coin)), as: "positions")
         case .openOrders(let list): openOrders = list
         case .assetContext(let coin, let ctx):
             assetContext[coin] = ctx
+            assetContextAt[coin] = .now
             if let prev = ctx.prevDayPx { prevDay[coin] = prev }
         }
     }

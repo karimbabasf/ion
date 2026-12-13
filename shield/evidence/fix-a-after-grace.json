@@ -1,0 +1,69 @@
+{
+  "at": "2026-12-13T23:35:35.459Z",
+  "program": "CGARbtNupMSdeCGT1qvULvRcaxmRqZPikhY9H6y6MHDY",
+  "upgraded": true,
+  "fundings": [
+    {
+      "destination": "0xB07fD3CDd730c7dA0A9e4b171059E2dD740fC3E7",
+      "batch": "HcmTH28Y9ugACsY4VqJCdQCR7EbZc8xbsZb3KvfRgUzz",
+      "index": 0
+    },
+    {
+      "destination": "0x53fc4025cC363B94E9F58CAEB13C182AA6bD74ca",
+      "batch": "HcmTH28Y9ugACsY4VqJCdQCR7EbZc8xbsZb3KvfRgUzz",
+      "index": 1
+    }
+  ],
+  "release": "63c2jCN38eKgtDhMrJeDNoTmy68kCmxqjG7AobYZckVEcuyx8fd25mCqkxQQkNDG7gP12geMn9LxXasoZoFTnQJH",
+  "attest": "2RVYYb5nDCZzvoD1VGZJ6shXQtYosjc4p3Pm2Z1FnZRaFkifaWFu3saaVzWfxpEmLC8VGWtxknN2fMhYpo1JHw4t",
+  "credit": {
+    "sig": "3ouXJ6atrt1CNJD8weyphkZA1whQGj9dfmVAnGUJrCcHUSnGGguie6bpprhisdLVBWVzPRvczfQk89bnzyfEkzKm",
+    "op": "7Y9gEQJSkP6Ya7Dtrqi8s7cYR1QTbsfrGMmqJAHtwxGP",
+    "state": "done",
+    "returnAccountLeft": "0",
+    "slotBalance": "150000000"
+  },
+  "results": [
+    {
+      "check": "C1 credit for an address the pool never funded",
+      "pass": true,
+      "detail": "refused with AccountNotInitialized"
+    },
+    {
+      "check": "C1 stand-in attest for an address the pool never funded",
+      "pass": true,
+      "detail": "refused with AccountNotInitialized"
+    },
+    {
+      "check": "I1 release_cctp open to any payer",
+      "pass": true,
+      "detail": "refused with WrongRoute"
+    },
+    {
+      "check": "C1 credit above what reached the funded address",
+      "pass": true,
+      "detail": "refused with NothingToCredit"
+    },
+    {
+      "check": "C1 credit not signed by the funded address",
+      "pass": true,
+      "detail": "refused with BadReturnSignature"
+    },
+    {
+      "check": "C1 non-authority credit of what D returned",
+      "pass": true,
+      "detail": "op done, return account left 0, slot balance 150000000 (want 150000000)"
+    },
+    {
+      "check": "I1 reclaim before the deadline",
+      "pass": true,
+      "detail": "refused with ReclaimTooEarly"
+    },
+    {
+      "check": "I1 approved funding reclaimable after the deadline",
+      "pass": false,
+      "detail": "skipped (--quick)"
+    }
+  ],
+  "note": "Regression run (--quick) after the release_cctp grace gate upgrade (tx 4ByBfjy6...). The reclaim-after-deadline check is skipped by --quick; it passed in fix-a-after.json and reclaim_funding is unchanged."
+}

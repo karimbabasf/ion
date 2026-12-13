@@ -192,6 +192,7 @@ struct ShieldTransferSheet: View {
         .presentationDetents([.large])
         .presentationBackground(Theme.ground)
         .onChange(of: amountText) { formError = nil }
+        .task { if mode == .deposit { await shield.refreshWallet() } }
     }
 
     private var walletCard: some View {

@@ -1,0 +1,27 @@
+{
+  "at": "2026-12-13T23:05:14.512Z",
+  "program": "CGARbtNupMSdeCGT1qvULvRcaxmRqZPikhY9H6y6MHDY",
+  "upgraded": false,
+  "results": [
+    {
+      "check": "C1 credit for an address the pool never funded",
+      "pass": false,
+      "detail": "accepted: {\"sig\":\"3Fncw6FiQSYtBCfuFBSmtNf5fcYSqtayCyLrnrpTS83J32k39m59MXi3WSwPFZWHqGTfeyegAnb1hAg92gxq2zn4\",\"op\":\"Bc2cHygguFHuy1u4Q6ZzjtE9Zhbb8LHDYURnPmFXDEN\",\"state\":\"done\"}"
+    },
+    {
+      "check": "I1 release_cctp open to any payer",
+      "pass": false,
+      "detail": "refused with NotOwner"
+    },
+    {
+      "check": "C1 credit bounded by what reached the funded address",
+      "pass": false,
+      "detail": "no attest_return or return account in this program"
+    },
+    {
+      "check": "I1 approved funding reclaimable after the deadline",
+      "pass": false,
+      "detail": "no reclaim_funding in this program"
+    }
+  ]
+}
