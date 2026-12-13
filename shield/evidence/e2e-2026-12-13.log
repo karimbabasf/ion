@@ -1,0 +1,42 @@
+> e2e
+> tsx scripts/e2e.ts
+07:31:59 depositors funded with test USDC: {
+  A: 'DSbsVWTZmfgrbqjAAzg98pPKrZHjb92ks1mFok9t3NqX',
+  B: 'A7dEAiyYg6ju1rz3UwfHkZUAZxYCFpz82u3beEmJL1sD',
+  C: '3btxbZmW5RFtuPTdTcDowP1aipNMDZi9jmALw9wqyKwi'
+}
+07:32:02 opened slot Z Amt6RmnbskaMYHUuR6DUE6BZ6YjZYbsm5XZeM2Nteh2E (cursor 8): 48zqQg39evpkGXfg...
+07:32:04 opened slot X HGC6rjQGGNDBhu4jp7ao7JzxUdoHU9MZPEhvLBgfUV4G (cursor 8): 8hvdXpoNZeQU9e6Y...
+07:32:06 opened slot Y FmM7RQjykTy5FeFynt7LXP9EXrQjRJ7VEwjSZVTzxa6s (cursor 8): 43iVcekLiLDFRLRM...
+07:32:06 screening hook on the test denylist entry: {"allowed":false,"reason":"address is on the denylist"}
+07:32:11 deposit A 1000.000000: queue WP9znTqoGTSV8in9... confirmed 1427 ms, callback 3978 ms, done
+07:32:15 deposit B 250.000000: queue 4XxHUntN3NRcoMiT... confirmed 1473 ms, callback 3373 ms, done
+07:32:19 deposit C 400.000000: queue 3HxJiCaemBTc4onH... confirmed 1482 ms, callback 3397 ms, done
+07:32:25 slot X read 1 window(s)
+07:32:31 slot Y read 1 window(s)
+07:32:38 slot Z read 1 window(s)
+07:32:38 slot X decrypted with its view key: 1000.000000 USDC (expected 1000.000000)
+07:32:38 slot Y decrypted with its view key: 250.000000 USDC (expected 250.000000)
+07:32:39 slot Z decrypted with its view key: 400.000000 USDC (expected 400.000000)
+07:32:39 fresh Hyperliquid key D 0x9622d8EB0923805Bd8853bA0228A5d60E8884850 (key in Keychain ion-shield-e2e-position)
+07:32:45 fund_request 100 USDC: queue 4rT61nien1VmcmFk... confirmed 1669 ms, callback 4496 ms, done
+07:32:46 fund_request cost: {"sig":"4rT61nien1VmcmFke5bsaqPyL56cgJHpvgr77NALyeADnvgkEnG95VFkpnVjtEwoSoquKvdYqbCykBP4URqSm5RN","batchId":"59904905","latencyMs":{"queueConfirmed":1669,"callbackObserved":4496},"lamports":{"payerDelta":5827225,"txFee":10000,"computationRentHeld":3156950,"opRentHeld":906400,"netAfterReclaim":1763875}}
+07:32:47 slot X decrypted with its view key: 900.000000 USDC (expected 900.000000)
+07:33:04 close_batch before its funding is released: refused with BatchUnreleased (expected)
+07:33:09 released batch 59904905 #0 100 USDC -> 0x9622d8eb0923805bd8853ba0228a5d60e8884850 via standin-usdsend: 32mP2aNCMmhNeaJZp38GKjk9aV1SrA71BRhNVWvqghDYheETXfivMrBqXWKGM4pi9xprkQaVHyf3sDXnEYtSBcSs
+07:33:12 closed batch 59904905: 1743275 lamports back to DEbofWbEGWPSQHri5vjHKNQYUZk9qYtYhLfCRjiFRGcr: 4anNr3zP9XBnD1yrZUc52GZtDZ22ciCKmEnXzTs7fpFWcTzFXd9giPPvRGFwK5Zt4iNZiCwQKcEDmvBCP2wF2uWR
+07:33:14 D holds 99 USDC on Hyperliquid testnet
+07:33:17 D opened ETH long 0.0168: [{"filled":{"totalSz":"0.0168","avgPx":"1490.8","oid":67062167873}}]
+07:33:22 D closed ETH 0.0168: [{"filled":{"totalSz":"0.0168","avgPx":"1490.2","oid":67062170571}}]
+07:33:26 D sent 98.967385 USDC back to the pool treasury: {"status":"ok","response":{"type":"default"}}
+07:33:27 close_credit signed by a key other than D: refused with BadReturnSignature (expected)
+07:33:32 close_credit 98.967385 signed by D: queue 63mpf8SccwVEuyZv... confirmed 1357 ms, callback 3747 ms, done
+07:33:38 slot X decrypted with its view key: 998.967385 USDC (expected 998.967385)
+07:33:45 withdraw 50: queue 556xDwndLn4xGyZe... confirmed 1573 ms, callback 4578 ms, done
+07:33:45 fresh Solana address 8WpdE2rM21WfaBHhaKreHxh6hXD1HtTtdbcJCyPYnvQt received 50 test USDC
+07:33:46 slot Y decrypted with its view key: 200.000000 USDC (expected 200.000000)
+07:33:48 links: {"depositA_touches_slotX":[],"fundRequest_touches_depositorA":[],"depositorA_tx_count":2}
+07:33:57 reclaimed rent for 8 computations: 28WVV1BZTfSPP463JyEYmGivF9BzaMArKExmUmMBrsLttvFTKTsmdKBgugkksurqyjwdHbAJE4MZFFcMxcGmqqsH
+07:34:00 reclaimed rent for 2 computations: 2a93XazfKrqQukNwqWbAhvGYdkkj7hMovC8AgYr9uYnLSAWNpHJnEx1S5C99ugvgWQqfhEp4ezfH9qnbT4Gyahoq
+07:34:00 reclaimed 0.026962825 SOL of computation rent; trail in state/trail-2026-12-13T07-31-51-769Z.json
+exit 0

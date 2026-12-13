@@ -27,7 +27,8 @@ On chain an observer sees: depositor to vault; inbox entries with amounts; slots
 | Inbox | client-created, zero copy, 512 entries | per entry: MXE nonce, encrypted slot id, amount |
 | Slot | PDA `["slot", pool, slot_id]` | owner (ed25519 key that signs requests), view key (X25519), balance encrypted to the view key, inbox cursor, lock |
 | Op | PDA `["op", pool, computation_offset]` | what a queued computation does when its callback lands |
-| Batch | PDA `["batch", pool, batch_id]` | up to 16 approved fundings of one time window |
+| Batch | PDA `["batch", pool, batch_id]` | up to 16 approved fundings of one time window, and who paid its rent |
+| Receipt | PDA `["ret", pool, nonce]` | exists: the signed return credit with this ciphertext nonce was used |
 | Denied | PDA `["deny", pool, address]` | exists: the address may not deposit |
 
 The slot key and the view key are random per slot. Nothing ties them to a Hyperliquid key, a depositor or each other.
@@ -53,7 +54,8 @@ Each output fits one callback transaction (80 bytes for a balance, 48 for an inb
 | Read credits | `absorb` -> callback | relayer and slot key | slot X read inbox window [a, b) |
 | Fund | `fund_request` -> callback | relayer and slot key | slot X asked for size S to destination D; approved or not |
 | Release | `release_cctp` (production) or `release_standin` (testnet) | anyone (CCTP) or pool authority (stand-in) | size S left the pool for D |
-| Return | `close_credit` -> callback | pool authority | amount R returned, a new inbox entry |
+| Return | `close_credit` -> callback | pool authority and the funded address D (secp256k1, in the same transaction) | D, amount R returned, a new inbox entry |
+| Close a batch | `close_batch` | anyone | the spent batch's rent goes back to its first requester |
 | Withdraw | `withdraw` -> callback pays out | relayer and slot key | slot X paid amount W to a Solana account |
 
 Rules the program enforces:
@@ -62,6 +64,8 @@ Rules the program enforces:
 - One computation per slot at a time (lock plus version). A callback for a stale or cancelled op changes nothing.
 - A computation pending for 1,500 slots (about 10 minutes) can be cancelled by anyone: the slot unlocks, the batch seat frees, a deposit goes back to the depositor.
 - Callbacks never create, resize or close accounts (Arcium rule); `close_op` returns op rent afterwards.
+- A batch closes once its window has ended, nothing is pending and every approved funding has been released; its rent (1,743,275 lamports) goes back to whoever paid the window's first request.
+- A return needs two signatures. The pool authority vouches that the amount arrived. The funded address D signs the exact credit (pool, amount, the one-time key, nonce and encrypted owner) with its Hyperliquid key; the program reads that secp256k1 instruction through the instructions sysvar. The authority cannot pick who gets a return, and D cannot credit an amount the authority did not sign for. A receipt per ciphertext nonce stops a signed credit from being used twice.
 
 ## Funding routes
 
@@ -70,7 +74,7 @@ Relayer interface `FundingRoute` with two implementations.
 | Route | How the fresh address gets USDC | Trust |
 |---|---|---|
 | CCTP (production) | `release_cctp` CPIs Circle CCTP V2 `deposit_for_burn_with_hook` from the vault: Solana domain 5 to HyperEVM domain 19, mint recipient and destination caller the HyperCore forwarder, hook data names D. Circle's forwarder credits D on HyperCore | The destination comes from the batch account, so the relayer cannot redirect funds |
-| Stand-in (testnet only) | `release_standin` moves S from the vault to the mirror; the relayer pays D with `usdSend` from a pool treasury key it holds on Hyperliquid testnet | **Custody shortcut, must not ship.** The relayer holds the treasury key and could pay anyone or no one; returns are attested by the pool authority |
+| Stand-in (testnet only) | `release_standin` moves S from the vault to the mirror; the relayer pays D with `usdSend` from a pool treasury key it holds on Hyperliquid testnet | **Custody shortcut, must not ship.** The relayer holds the treasury key and could pay anyone or no one; return amounts are attested by the pool authority (D signs who gets them) |
 
 Fees on the CCTP route (G0, measured): about 0.24 USDC plus 1 bp in, about 0.07 out, plus 1 USDC once per new HyperCore address. On the stand-in, the first `usdSend` to a new address arrives 1 USDC short.
 
@@ -83,12 +87,15 @@ Fees on the CCTP route (G0, measured): about 0.24 USDC plus 1 bp in, about 0.07 
 | Timing | A slot opened right before a deposit, or reading the inbox right after one, narrows the guess. The phone opens slots early and starts their cursor a few entries back |
 | Slot reuse | Every funding from one slot is linkable to the others. Use a fresh slot per position: returns land as new inbox entries, so a fresh slot can pick them up |
 | Relayer | Sees request timing and IP; batching now, Tor later |
+| Return attribution | `close_credit` names D (its signature and nothing else). D is already public from its funding, and its transfer back to the pool is public on Hyperliquid, so this adds no link; the owner of the return stays encrypted |
 | Same trading habits | None |
 
 ## Scaling limits (MVP)
 
 - Inbox: one account of 512 entries. Production pages it (one account per page, cursor across pages).
-- Cost of reading: one computation per 8 entries a slot has not read. At G0's measured 16,406 lamports net per computation and 1,000 credits a day, an active slot pays about 125 reads a day (about 2 million lamports, 0.12 USD at 57.69 USD per SOL), lazily, only before it acts.
+- Cost of a funding request, measured on devnet (2026-12-13): 10,000 lamports transaction fee (two signatures) plus about 10,600 lamports Arcium fee, so about 20,600 lamports net once the computation rent (3,156,950) and op rent (906,400) are reclaimed. The first request of a window also fronts the batch rent (1,743,275), which `close_batch` returns after the release. G0's single-signature estimate was 16,406.
+- Cost of reading: one computation per 8 entries a slot has not read. At about 20,600 lamports net per computation (two signatures, relayer and slot key, plus the Arcium fee) and 1,000 credits a day, an active slot pays about 125 reads a day (about 2.6 million lamports, 0.15 USD at 57.69 USD per SOL), lazily, only before it acts.
+- A return leaves a 350,200-lamport receipt behind for good (closing it would allow a replay).
 - Batch: 16 fundings per window; a full window sends requests to the next one.
 
 ## Compliance
@@ -107,6 +114,7 @@ A user must be able to prove their own history to an auditor without exposing an
 
 ## Known gaps
 
-- `close_credit` attribution is trusted on both routes: the pool authority says which encrypted owner a return belongs to. Removing that trust needs the return message itself (CCTP hook data on the way back) to carry the encrypted owner.
+- Return amounts are trusted on both routes: the pool authority vouches that R arrived. It cannot credit more than the mirror (stand-in) or the vault's unattributed USDC (CCTP) holds, and since 2026-12-13 it cannot choose who gets a return. Removing the amount trust needs the return itself (CCTP hook data on the way back) to carry the encrypted owner, so the program can credit exactly what the CCTP message minted.
+- One return per signed credit: a D that wants to split a return signs one credit per part.
 - The inbox is append-only and capped at 512 entries.
 - Arcium devnet requires the SBPF v3 build workaround (see `spikes/g0/NOTES.md`).
