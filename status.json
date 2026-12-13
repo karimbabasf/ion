@@ -4,6 +4,7 @@
     { "id": "G1", "name": "App core: hot wallet + fast trading", "state": "running" },
     { "id": "G2", "name": "Hidden triggers on Arcium", "state": "running" },
     { "id": "G3", "name": "Shield + agent", "state": "done" },
+    { "id": "G4", "name": "App wiring: hidden stops + Shield in the iPhone app", "state": "running" },
     { "id": "R", "name": "Security review", "state": "next" }
   ]
 }
