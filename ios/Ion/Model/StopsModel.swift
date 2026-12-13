@@ -84,7 +84,7 @@ final class StopsModel {
         switch stop.phase {
         case .sealing: return .sealing
         case .fired: return .fired
-        case .failed: return .failed(stop.note ?? "Not sent")
+        case .failed: return .failed(stop.note ?? "Not sent. Clear it and add the stop again.")
         case .unsealed: return .backstopOnly
         case .live:
             let fresh = lastHeartbeat.map { Date().timeIntervalSince($0) < Self.heartbeatTimeout } ?? false
@@ -135,7 +135,7 @@ final class StopsModel {
             update(stop.id) { $0.phase = .fired; $0.note = "Fired by the backstop" }
             try? await RelayerAPI.retire(id: try Data(hex: stop.id))
         } catch {
-            update(stop.id) { $0.note = "Backstop fire failed: \(error.localizedDescription)" }
+            update(stop.id) { $0.note = "The backstop fired but this phone could not close the position: \(error.localizedDescription) Close it from Positions." }
         }
     }
 

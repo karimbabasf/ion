@@ -317,7 +317,7 @@ struct PrivatePositionCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("privateStage")
             HiddenStopList(account: .shielded(item.id), coin: item.coin)
-            if item.stage != .funding {
+            if item.stage != .funding || shield.progress == nil {
                 Button {
                     returning = true
                     Task { await shield.closePrivate(item.id); returning = false }

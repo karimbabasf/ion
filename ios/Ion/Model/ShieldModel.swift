@@ -257,7 +257,7 @@ final class ShieldModel {
             let r = try await signAndSubmit(prepared, key: depositor, expect: ShieldTxExpectation(
                 discriminator: [242, 35, 198, 137, 82, 225, 242, 182], dataLength: 104,
                 fixed: [(16, Borsh.u64(micros)), (24, enc.publicKey), (56, Borsh.u128(enc.nonce)), (72, enc.ciphertexts[0])]))
-            guard r["state"] as? String == "done" else { throw APIError(message: "The deposit did not go through.") }
+            guard r["state"] as? String == "done" else { throw APIError(message: "The deposit did not go through. Your test USDC is still in the devnet wallet; try again.") }
             try await absorbAll()
         }
     }
@@ -282,7 +282,7 @@ final class ShieldModel {
             ])
             let r = try await signAndSubmit(prepared, key: owner, expect: ShieldTxExpectation(
                 discriminator: [183, 18, 70, 156, 148, 109, 161, 34], dataLength: 24, fixed: [(16, Borsh.u64(micros))], accounts: [(5, ata)]))
-            guard r["state"] as? String == "done", (r["valid"] as? Int) == 1 else { throw APIError(message: "The pool refused the withdrawal.") }
+            guard r["state"] as? String == "done", (r["valid"] as? Int) == 1 else { throw APIError(message: "The pool refused the withdrawal. Refresh your private balance and try a smaller amount.") }
             lastWithdrawal = "\(Fmt.usd(amount)) sent to new address \(Base58.encode(recipientPub).prefix(6))\u{2026}"
             try await refreshNow()
         }
@@ -313,7 +313,7 @@ final class ShieldModel {
                 fixed: [(16, Borsh.u64(micros)), (24, try Data(hex: key.address))]))
             guard r["state"] as? String == "done", (r["valid"] as? Int) == 1 else {
                 update(position.id) { $0.stage = .done }
-                throw APIError(message: "The pool did not approve this funding.")
+                throw APIError(message: "The pool did not approve this funding. Check that your private balance covers the size, then try again.")
             }
             update(position.id) { $0.stage = .waitingForFunds }
             progress = "Waiting for the pool's next batch\u{2026}"
@@ -353,7 +353,7 @@ final class ShieldModel {
             if p.returnedMicros == nil {
                 guard let state = try await HLHTTP.clearinghouse(user: id) else { throw APIError(message: "Hyperliquid did not answer.") }
                 micros = Self.micros(state.0.withdrawable)
-                guard micros > 0 else { throw APIError(message: "Nothing left on this address to return.") }
+                guard micros > 0 else { throw APIError(message: "Nothing is on this address. If the pool approved the funding it lands within a minute; if not, nothing was spent.") }
                 let amount = HLWire.string(Self.usdc(micros))
                 let time = app.nextNonce()
                 let signature = try key.sign(digest: HLSigner.usdSendDigest(destination: Self.treasury, amount: amount, time: time))
@@ -385,7 +385,7 @@ final class ShieldModel {
         for attempt in 0..<10 {
             do {
                 let r = try await ShieldAPI.closeCredit(body)
-                guard r["state"] as? String == "done" else { throw APIError(message: "The pool did not credit the return.") }
+                guard r["state"] as? String == "done" else { throw APIError(message: "The pool has not credited the return yet. Tap Return funds again; the transfer is recorded and is credited once.") }
                 return
             } catch let e as APIError where e.message.hasPrefix("No uncredited transfer") && attempt < 9 {
                 try await Task.sleep(for: .seconds(2))
