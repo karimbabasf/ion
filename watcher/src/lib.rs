@@ -2,3 +2,4 @@
 //! modules directly.
 
 pub mod rescue;
+pub mod hl;
