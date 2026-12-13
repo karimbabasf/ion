@@ -124,6 +124,12 @@ struct ShieldTxTests {
         #expect(StopsModel.crossed(shortStop, mark: 90_500))
     }
 
+    /// The public safety stop sits beyond the hidden trigger, never between it and the mark.
+    @Test func safetyStopSitsBeyondTheTrigger() {
+        #expect(StopsModel.disasterTrigger(trigger: 90_000, isLong: true, distance: 0.03) == 87_300)
+        #expect(StopsModel.disasterTrigger(trigger: 90_000, isLong: false, distance: 0.03) == 92_700)
+    }
+
     /// The public disaster stop's wire form: hash from the G2 relayer's TypeScript client
     /// (relayer/src/hl/actions.ts on branch g2-relayer) for the same order and nonce.
     @Test func disasterStopTriggerOrderHashMatchesTheRelayerClient() throws {

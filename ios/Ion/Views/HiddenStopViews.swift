@@ -173,7 +173,7 @@ struct AddStopSheet: View {
                     }
 
                     if kind == .stopLoss {
-                        Text("Until the seal confirms, a public safety stop sits \(percent(stops.disasterDistance)) from the mark. It is removed once the enclave holds your stop.")
+                        Text("Until the seal confirms, a public safety stop sits \(percent(stops.disasterDistance)) beyond your stop. It is removed once the enclave holds your stop.")
                             .font(Typeface.sans(13))
                             .foregroundStyle(Theme.secondary)
                             .fixedSize(horizontal: false, vertical: true)

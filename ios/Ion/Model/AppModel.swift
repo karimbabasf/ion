@@ -281,6 +281,9 @@ final class AppModel {
         guard !inFlight.contains(key) else { return nil }
         inFlight.insert(key)
         defer { inFlight.remove(key) }
+        // latency.csv is backed up and tags rows with the vault's fast key: a private position's
+        // fills there would link the vault to that address.
+        let log = log && account == .main
         do {
             let signer = try await signingKey(for: account)
             let nonce = nextNonce()

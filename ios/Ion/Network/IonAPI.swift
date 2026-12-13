@@ -104,6 +104,8 @@ enum RelayerAPI {
         case backstop(on: Bool)
         case backstopFired(ids: [String])
         case retired(id: String)
+        /// The stream (re)connected; events sent while it was down are lost.
+        case connected
     }
 
     /// The relayer's server-sent events, reconnecting until the task is cancelled.
@@ -113,6 +115,7 @@ enum RelayerAPI {
                 while !Task.isCancelled {
                     do {
                         let (bytes, _) = try await JSONHTTP.session.bytes(from: base.appending(path: "events"))
+                        continuation.yield(.connected)
                         var name = "message"
                         for try await line in bytes.lines {
                             if line.hasPrefix("event:") { name = line.dropFirst(6).trimmingCharacters(in: .whitespaces); continue }

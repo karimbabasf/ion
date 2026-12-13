@@ -30,6 +30,10 @@ enum IonConfig {
         /// Stop layout: status at 24, sealed_epoch at 298.
         static let stopStatusOffset = 24
         static let stopSealedEpochOffset = 298
+        /// Stop.status values (program/programs/ion/src/lib.rs STOP_PENDING, STOP_LIVE, STOP_FIRED).
+        static let statusPending: UInt8 = 0
+        static let statusLive: UInt8 = 1
+        static let statusFired: UInt8 = 2
     }
 
     enum Shield {

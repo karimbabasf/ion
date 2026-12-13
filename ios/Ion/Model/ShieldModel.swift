@@ -82,6 +82,7 @@ final class ShieldModel {
     private var secrets: Secrets?
     private var keys: [String: SecpKey] = [:]
     private var pollTask: Task<Void, Never>?
+    private var absorbTask: Task<Void, Never>?
 
     init(app: AppModel) {
         self.app = app
@@ -170,7 +171,8 @@ final class ShieldModel {
                 guard (info["mxe_x25519"] as? String) == IonConfig.Shield.mxeX25519 else {
                     throw APIError(message: "The Shield relayer reports a different encryption key. Nothing was sent.")
                 }
-                let cursor = UInt32(info["inbox_count"] as? Int ?? 0)
+                // A few entries back (docs/shield.md, Timing): the slot's first read must not cover only the next deposit.
+                let cursor = UInt32(max(0, (info["inbox_count"] as? Int ?? 0) - Int.random(in: 2...6)))
                 let view = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: s.viewKey)
                 let viewPub = view.publicKey.rawRepresentation
                 let nonce = UInt128(UInt64.random(in: 1..<UInt64.max))
@@ -196,6 +198,7 @@ final class ShieldModel {
     func refresh() async {
         guard isSetUp, progress == nil else { return }
         do { try await refreshNow() } catch { lastError = (error as? LocalizedError)?.errorDescription }
+        if unreadCredits, absorbTask == nil { absorbLater() }
     }
 
     private func refreshNow() async throws {
@@ -229,6 +232,23 @@ final class ShieldModel {
         try await refreshNow()
     }
 
+    /// Reads new credits after a random 20 to 60 s pause, so on chain the slot's read never follows
+    /// its own deposit or return at once (that timing would link the depositor to the slot).
+    private func absorbLater() {
+        absorbTask?.cancel()
+        absorbTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Int.random(in: 20...60)))
+            guard let self, !Task.isCancelled else { return }
+            defer { self.absorbTask = nil }
+            guard self.progress == nil else { return }
+            self.progress = "Reading pool credits\u{2026}"
+            defer { self.progress = nil }
+            do { try await self.absorbAll() } catch {
+                self.lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+        }
+    }
+
     @discardableResult
     private func signAndSubmit(_ p: ShieldAPI.Prepared, key: Curve25519.Signing.PrivateKey, expect: ShieldTxExpectation) async throws -> [String: Any] {
         try ShieldTxCheck.verify(p.message, signer: key.publicKey.rawRepresentation, expect: expect)
@@ -259,7 +279,8 @@ final class ShieldModel {
                 discriminator: [242, 35, 198, 137, 82, 225, 242, 182], dataLength: 104,
                 fixed: [(16, Borsh.u64(micros)), (24, enc.publicKey), (56, Borsh.u128(enc.nonce)), (72, enc.ciphertexts[0])]))
             guard r["state"] as? String == "done" else { throw APIError(message: "The deposit did not go through. Your test USDC is still in the devnet wallet; try again.") }
-            try await absorbAll()
+            try await refreshNow()
+            absorbLater()
         }
     }
 
@@ -341,36 +362,66 @@ final class ShieldModel {
             guard let key = try positionKey(id), let p = positions.first(where: { $0.id == id }) else {
                 throw APIError(message: "This private position's key is missing.")
             }
-            if let open = live[id], open.size != 0 {
-                await app.close(open, tappedAt: .now, account: .shielded(id))
-                for _ in 0..<10 {
+            // Hyperliquid's own state, never the polled cache: a stale "no position" would send only the
+            // free margin and delete the key of an address that still holds a position.
+            var state = try await Self.state(id)
+            if state.1.contains(where: { $0.size != 0 }) {
+                for open in state.1 where open.size != 0 { await app.close(open, tappedAt: .now, account: .shielded(id)) }
+                for _ in 0..<10 where state.1.contains(where: { $0.size != 0 }) {
                     try await Task.sleep(for: .seconds(1))
-                    await pollOnce()
-                    if live[id] == nil { break }
+                    state = try await Self.state(id)
                 }
-                guard live[id] == nil else { throw APIError(message: "The position did not close. Try again.") }
+                guard !state.1.contains(where: { $0.size != 0 }) else { throw APIError(message: "The position did not close. Try again.") }
             }
+            live[id] = nil
             var micros = p.returnedMicros ?? 0
             if p.returnedMicros == nil {
-                guard let state = try await HLHTTP.clearinghouse(user: id) else { throw APIError(message: "Hyperliquid did not answer.") }
                 micros = Self.micros(state.0.withdrawable)
                 guard micros > 0 else { throw APIError(message: "Nothing is on this address. If the pool approved the funding it lands within a minute; if not, nothing was spent.") }
+                // Saved before sending: if the answer is lost, the next tap credits the transfer instead of finding nothing.
+                update(id) { $0.stage = .returning; $0.returnedMicros = micros }
                 let amount = HLWire.string(Self.usdc(micros))
                 let time = app.nextNonce()
                 let signature = try key.sign(digest: HLSigner.usdSendDigest(destination: Self.treasury, amount: amount, time: time))
                 let outcome = try await app.postSigned(HLActions.usdSend(destination: Self.treasury, amount: amount, time: time), nonce: time, signature: signature)
-                if case .rejected(let message) = outcome { throw APIError(message: message) }
-                update(id) { $0.stage = .returning; $0.returnedMicros = micros }
+                if case .rejected(let message) = outcome {
+                    update(id) { $0.stage = .open; $0.returnedMicros = nil }
+                    throw APIError(message: app.friendly(message))
+                }
             }
-            try await credit(micros: micros, key: key)
+            do {
+                try await credit(micros: micros, key: key)
+            } catch let e as APIError where e.message.hasPrefix("No uncredited transfer") {
+                // The transfer never landed: with the funds still on the address, the next tap sends them again.
+                if let now = try? await HLHTTP.clearinghouse(user: id), Self.micros(now.0.withdrawable) >= micros {
+                    update(id) { $0.stage = .open; $0.returnedMicros = nil }
+                }
+                throw e
+            }
+            // The key stays while anything is left on the address.
+            var after = try await Self.state(id)
+            for _ in 0..<3 where after.0.accountValue >= Decimal(string: "0.01")! {
+                try await Task.sleep(for: .seconds(1))
+                after = try await Self.state(id)
+            }
+            guard !after.1.contains(where: { $0.size != 0 }), after.0.accountValue < Decimal(string: "0.01")! else {
+                update(id) { $0.stage = .open; $0.returnedMicros = nil }
+                throw APIError(message: "Part of the funds is still on this address. Tap Return funds again.")
+            }
             update(id) { $0.stage = .done }
             positions.removeAll { $0.id == id }
             savePositions()
-            live[id] = nil
             Keychain.delete("shield.pos.\(id)")
+            Keychain.delete(StopsModel.approvedItem(.shielded(id)))
             keys[id] = nil
-            try await absorbAll()
+            try await refreshNow()
+            absorbLater()
         }
+    }
+
+    private static func state(_ address: String) async throws -> (AccountSummary, [Position]) {
+        guard let state = try await HLHTTP.clearinghouse(user: address) else { throw APIError(message: "Hyperliquid did not answer.") }
+        return state
     }
 
     private func credit(micros: UInt64, key: SecpKey) async throws {

@@ -84,7 +84,7 @@ better-interface review by a fresh reviewer (read-only) returned 7 HIGH and 8 ME
 | MXE keys pinned in the app (G2 `d22d58...587e`, Shield `b6a406...6f06`) | A relayer-supplied key would let the relayer decrypt every stop. |
 | Watcher key read from chain, not from the relayer | The phone reads `Config.watcher_x25519` and `watcher_epoch` from the Config PDA over public devnet RPC, verifies the attestation for that key, and after the seal reads the Stop account and requires `sealed_epoch` to equal the attested epoch. |
 | One watcher trade key per account | Each account (the vault account and every private position) has its own `key_id`, so the agent approvals on Hyperliquid (public) never link a private position to the vault. |
-| Public disaster stop only for stop-loss hidden stops, default 3% beyond the trigger side of the mark, removed once sealed | Brief. A missed take-profit loses nothing, so it gets no public order. |
+| Public disaster stop only for stop-loss hidden stops, default 3% beyond the hidden trigger (never inside it), removed once sealed | Brief. A missed take-profit loses nothing, so it gets no public order. |
 | One Shield slot per user | Simple first cut. Known leak (docs/shield.md "Slot reuse"): fundings from one slot are linkable to each other. Fresh slot per position is next. |
 | Withdrawals go to a fresh Solana key the phone generates and keeps | Withdrawing to the deposit wallet would link the slot (and its fundings) back to the depositor. |
 
@@ -180,16 +180,4 @@ Not taken, and why:
 - Withdrawn USDC sits on fresh Solana keys the phone keeps (`Secrets.withdrawKeys`), but no screen shows or spends them; `lastWithdrawal` shows the first 6 characters only.
 - A funding refused while the app was killed mid-request leaves a row whose Return funds answers "Nothing is on this address" until removed by hand; the phone has no "forget" action yet.
 - Hidden stops on the vault account are built and unit-tested but not run end to end: the simulator's vault account is unfunded (G1 blocker). Every live run used a private position, which the pool funds.
-
-## Handoff (2026-12-13, G4 owner at its context limit; delete this section before the merge)
-
-State: PR #16 (https://github.com/karimbabasf/ion/pull/16), branch `g4-app-wiring`, pushed, origin/main merged in (G2 PR #15 included). Unit tests: 86 pass (`xcodebuild test -scheme Ion`, run on the clone simulator "Ion G4 Lead Tests" 37FA5342 from the scratch worktree `ion-g4-check`, which is detached and disposable). End-to-end UI test passed twice (run2, run3 above). `status.json` G4 is `done`.
-
-Running: a read-only opus-max reviewer (`g4-review`) writes findings to `/private/tmp/claude-501/-Users-karimbaba/45480430-2fb0-4b19-8783-a591c133df44/scratchpad/review.md` (a stale 2616-byte file from the UI review sat at that path before it; check the timestamp). The Shield bridge runs from `ios/bridge/run.sh` (log: same scratchpad, `bridge.log`). The relayer tunnel on 8787 belongs to another session: leave it.
-
-Next, in order:
-1. Post the review: `gh pr review 16 --comment --body-file <review.md>`.
-2. Fix Critical and Important findings; Lows go to "Left" above. Rerun unit tests.
-3. One final e2e on the code that merges: `ios/scripts/e2e.sh FBCE29A1-1E21-4BFB-A5E4-2C24D2C14A92 /private/tmp/claude-501/ion-g4-e2e-final`. The stand-in treasury held 102.8 USDC after run3; a run needs 101 or more (stop and report if lower, never top it up unasked).
-4. Delete this handoff section, push, `gh pr merge 16 --squash --delete-branch`.
-5. Clean up: `git worktree remove` ion-g4 and ion-g4-check, `xcrun simctl delete 37FA5342-F0EB-4A0B-9E52-780016605B49` (and FBCE29A1 if no longer wanted), stop the bridge (`pkill -f shield-bridge.ts`).
+- Security pass on PR #16 (2026-12-13), Lows not fixed: the Shield bridge's close_credit can credit one transfer twice under concurrent requests or a timed-out submit (the real relayer needs an atomic claim per transfer hash); watcher key and seal checks trust one public devnet RPC (mainnet: cross-check two); `micros` and `e8` convert through `uint64Value` without rejecting negative or oversized input.

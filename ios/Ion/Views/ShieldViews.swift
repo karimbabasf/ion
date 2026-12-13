@@ -50,7 +50,7 @@ struct PrivateBalanceCard: View {
                 .accessibilityLabel(Fmt.usd(shield.balance))
                 .accessibilityIdentifier("privateBalance")
             if shield.unreadCredits {
-                Text("Funds are on their way in. They count after your next deposit, withdrawal or trade.")
+                Text("Funds are on their way in. They show here within a minute or two.")
                     .font(Typeface.sans(13))
                     .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -237,7 +237,7 @@ struct ShieldTransferSheet: View {
     }
 }
 
-/// How far the public safety stop sits from the mark while a hidden stop-loss is sealing.
+/// How far beyond the hidden trigger the public safety stop sits while a hidden stop-loss is sealing.
 struct SafetyStopCard: View {
     @Environment(StopsModel.self) private var stops
 
@@ -250,7 +250,7 @@ struct SafetyStopCard: View {
             Stepper(value: percent, in: 1...10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Safety stop distance").font(Typeface.sans(16, .medium)).foregroundStyle(Theme.text)
-                    Text("\(percent.wrappedValue)% from the mark").font(Typeface.mono(14)).foregroundStyle(Theme.secondary)
+                    Text("\(percent.wrappedValue)% beyond your stop").font(Typeface.mono(14)).foregroundStyle(Theme.secondary)
                 }
             }
             .accessibilityIdentifier("safetyDistance")

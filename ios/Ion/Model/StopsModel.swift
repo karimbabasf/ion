@@ -54,6 +54,8 @@ final class StopsModel {
     private var attested: (key: Data, epoch: UInt32, at: Date)?
     private var heartbeatKey: String?
     private var verifying = false
+    /// Stops with a backstop close running: one close per stop, however many events arrive.
+    private var firing: Set<String> = []
 
     init(app: AppModel, shield: ShieldModel) {
         self.app = app
@@ -128,26 +130,69 @@ final class StopsModel {
             backstopOn = on
         case .backstopFired(let ids):
             for id in ids { if let stop = stops.first(where: { $0.id == id && $0.phase == .live }) { Task { await fireBackstop(stop) } } }
+        case .connected:
+            // The event stream has no replay (relayer/API.md): a fire sent while the app was away is read from the chain.
+            Task { await reconcile() }
         case .retired:
             break
         }
     }
 
-    /// The backstop found the stop crossed while the watcher was down: the phone fires it with the
-    /// account's own trading key, then retires it.
+    /// Fires every live stop the chain shows as fired, for events missed while disconnected.
+    private func reconcile() async {
+        for stop in stops where stop.phase == .live {
+            if (try? await chainStatus(stop.id)) == .some(IonConfig.Stops.statusFired) { await fireBackstop(stop) }
+        }
+    }
+
+    /// The backstop found the stop crossed while the watcher was down, or Hyperliquid refused the
+    /// watcher's order: the phone closes with the account's own trading key, then retires the stop.
+    /// The relayer's word alone never closes a position: the chain must show the stop fired, or
+    /// Hyperliquid's own mark must be past the trigger.
     private func fireBackstop(_ stop: HiddenStop) async {
-        guard let market = app.market(stop.coin), let mid = app.mids[stop.coin] else { return }
-        // The relayer's word alone never closes a position: Hyperliquid's own price must be past the trigger.
-        guard Self.crossed(stop, mark: app.assetContext[stop.coin]?.markPx ?? mid) else {
+        guard !firing.contains(stop.id) else { return }
+        firing.insert(stop.id)
+        defer { firing.remove(stop.id) }
+        var mid = app.mids[stop.coin]
+        for _ in 0..<10 where mid == nil {
+            try? await Task.sleep(for: .seconds(1))
+            mid = app.mids[stop.coin]
+        }
+        guard let market = app.market(stop.coin), let mid else {
+            update(stop.id) { $0.note = "This stop was reported as hit, but there is no \(stop.coin) price yet. Check the position." }
+            return
+        }
+        let chainFired = (try? await chainStatus(stop.id)) == .some(IonConfig.Stops.statusFired)
+        guard chainFired || Self.crossed(stop, mark: app.assetContext[stop.coin]?.markPx ?? mid) else {
             update(stop.id) { $0.note = "The relayer reported this stop as hit, but the price has not reached it. It stays in place." }
             return
         }
+        guard stops.first(where: { $0.id == stop.id })?.phase == .live else { return }
         let isBuy = !stop.positionIsLong
         do {
+            guard let user = stop.tradingAccount == .main ? app.vaultAddress : stop.account,
+                  let state = try await HLHTTP.clearinghouse(user: user) else { throw APIError(message: "Hyperliquid did not answer.") }
+            guard let open = state.1.first(where: { $0.coin == stop.coin && $0.size != 0 }), open.isLong == stop.positionIsLong else {
+                update(stop.id) { $0.phase = .fired; $0.note = "Fired; the position was already closed" }
+                try? await RelayerAPI.retire(id: try Data(hex: stop.id))
+                return
+            }
+            let size = min(stop.size, abs(open.size))
             let key = try await app.signingKey(for: stop.tradingAccount)
             let price = HLWire.marketLimit(mid: mid, isBuy: isBuy, slippage: 0.05, szDecimals: market.szDecimals)
-            let order = HLActions.Order(asset: market.index, isBuy: isBuy, price: price, size: stop.size, reduceOnly: true, tif: .ioc)
-            _ = try await app.postL1(HLActions.order([order]), key: key)
+            let order = HLActions.Order(asset: market.index, isBuy: isBuy, price: price, size: size, reduceOnly: true, tif: .ioc)
+            let outcome = try await app.postL1(HLActions.order([order]), key: key)
+            // Fired only once Hyperliquid filled the whole size; otherwise the stop stays and says why.
+            guard case .filled(let filledText, _, _) = outcome, let filled = Decimal(string: filledText), filled >= size else {
+                let why: String
+                switch outcome {
+                case .rejected(let text): why = app.friendly(text)
+                case .filled(let filledText, _, _): why = "only \(filledText) \(stop.coin) filled."
+                default: why = "the order did not fill."
+                }
+                update(stop.id) { $0.note = "The stop was hit but the close did not complete: \(why) Close it from Positions." }
+                return
+            }
             update(stop.id) { $0.phase = .fired; $0.note = "Fired by the backstop" }
             try? await RelayerAPI.retire(id: try Data(hex: stop.id))
         } catch {
@@ -196,7 +241,7 @@ final class StopsModel {
                               trigger: trigger, size: size, cancelKey: String(cancelKey), phase: .sealing, note: nil, disasterOid: nil, createdAt: .now)
 
         if kind == .stopLoss {
-            stop.disasterOid = await placeDisasterStop(market: market, mark: mark, isLong: long, size: size, key: signer)
+            stop.disasterOid = await placeDisasterStop(market: market, trigger: trigger, isLong: long, size: size, key: signer)
         }
         stops.insert(stop, at: 0)
         save()
@@ -229,17 +274,30 @@ final class StopsModel {
         }
     }
 
+    /// Cancel or Clear. The record holds the stop's only cancel key, so it goes only once the chain
+    /// shows the stop gone or fired, whatever the phase or the relayer says.
     func cancel(_ stop: HiddenStop) async -> String? {
         let key = "cancel:\(stop.id)"
         guard !inFlight.contains(key) else { return nil }
         inFlight.insert(key)
         defer { inFlight.remove(key) }
         do {
-            if stop.phase == .live || stop.phase == .unsealed || stop.phase == .sealing {
+            var status = try await chainStatus(stop.id)
+            // A fire the relayer reported: its retire_stop is usually on the way.
+            if status == IonConfig.Stops.statusLive, stop.phase == .fired {
+                status = try await waitWhileLive(stop.id, seconds: 15)
+            }
+            if status == IonConfig.Stops.statusLive {
                 let ciphertext = try ArciumCipher.encrypt([UInt128(stop.cancelKey)!], to: Self.mxe)
                 guard try await RelayerAPI.cancelStop(id: try Data(hex: stop.id), ciphertext: ciphertext) else {
                     return "The program rejected the cancel."
                 }
+                status = try await waitWhileLive(stop.id, seconds: 30)
+            }
+            switch status {
+            case nil, IonConfig.Stops.statusFired?: break
+            case IonConfig.Stops.statusPending?: return "This stop is still being stored on Solana. Try again in a minute."
+            default: return "The stop is still live on Solana. Try again."
             }
             if let oid = stop.disasterOid, let market = app.market(stop.coin) {
                 _ = try? await app.postL1(HLActions.cancel(asset: market.index, oid: oid), key: try await app.signingKey(for: stop.tradingAccount))
@@ -278,15 +336,39 @@ final class StopsModel {
     }
 
     /// After the seal, the stop account on chain must be live and sealed to the epoch just attested.
+    /// Public devnet RPC can lag the relayer's, so it polls for a few seconds.
     private func confirmSeal(id: Data, epoch: UInt32) async throws {
+        for attempt in 0..<10 {
+            if attempt > 0 { try await Task.sleep(for: .seconds(1.5)) }
+            guard let account = try await stopAccount(id.hexString), account[IonConfig.Stops.stopStatusOffset] == IonConfig.Stops.statusLive else { continue }
+            guard Self.u32(account, at: IonConfig.Stops.stopSealedEpochOffset) == epoch else {
+                throw APIError(message: "The stop was sealed to a watcher Ion did not verify. The public stop stays in place.")
+            }
+            return
+        }
+        throw APIError(message: "The sealed stop did not show up on Solana. Clear it to check it and cancel it if it is live.")
+    }
+
+    /// The stop's account on devnet, read straight from the chain; nil once it is closed.
+    private func stopAccount(_ id: String) async throws -> Data? {
         let program = try Base58.decode(IonConfig.Stops.programId)
-        let address = try SolanaPDA.find(seeds: [Data("stop".utf8), id], programId: program).address
-        guard let account = try await SolanaRPC.account(Base58.encode(address)), account.count >= IonConfig.Stops.stopSealedEpochOffset + 4 else {
-            throw APIError(message: "The sealed stop is not on chain.")
+        let address = try SolanaPDA.find(seeds: [Data("stop".utf8), try Data(hex: id)], programId: program).address
+        guard let account = try await SolanaRPC.account(Base58.encode(address)) else { return nil }
+        guard account.count >= IonConfig.Stops.stopSealedEpochOffset + 4 else { throw APIError(message: "The stop account on Solana is unreadable.") }
+        return account
+    }
+
+    private func chainStatus(_ id: String) async throws -> UInt8? {
+        try await stopAccount(id).map { $0[IonConfig.Stops.stopStatusOffset] }
+    }
+
+    private func waitWhileLive(_ id: String, seconds: Int) async throws -> UInt8? {
+        var status = try await chainStatus(id)
+        for _ in 0..<(seconds / 2) where status == IonConfig.Stops.statusLive {
+            try await Task.sleep(for: .seconds(2))
+            status = try await chainStatus(id)
         }
-        guard account[IonConfig.Stops.stopStatusOffset] == 1, Self.u32(account, at: IonConfig.Stops.stopSealedEpochOffset) == epoch else {
-            throw APIError(message: "The stop was sealed to a watcher Ion did not verify. The public stop stays in place.")
-        }
+        return status
     }
 
     /// The account's watcher trade key: derived inside the enclave from this account's secret
@@ -300,8 +382,9 @@ final class StopsModel {
         } catch {
             throw APIError(message: "Ion could not verify the watcher's trading key: \(message(error)) Your stop was not sent.")
         }
-        let approvedKey = "stops.approved.\(account.tag)"
-        if UserDefaults.standard.string(forKey: approvedKey) == address { return }
+        // Kept in the Keychain, not UserDefaults: a backed-up list of approvals would name every private address.
+        let approvedKey = Self.approvedItem(account)
+        if let cached = try SecretStore.get(approvedKey, context: app.sessionContext), String(decoding: cached, as: UTF8.self) == address { return }
         let nonce = app.nextNonce()
         let signature: EVMSignature
         switch account {
@@ -318,8 +401,10 @@ final class StopsModel {
         if case .rejected(let text) = outcome, !text.contains("already used") {
             throw APIError(message: app.friendly(text))
         }
-        UserDefaults.standard.set(address, forKey: approvedKey)
+        try SecretStore.set(Data(address.utf8), account: approvedKey)
     }
+
+    nonisolated static func approvedItem(_ account: TradingAccount) -> String { "stops.approved.\(account.tag)" }
 
     /// One secret key_id per account, so agent approvals (public) never link two accounts.
     private func keyId(_ account: TradingAccount) throws -> UInt64 {
@@ -332,9 +417,10 @@ final class StopsModel {
         return fresh
     }
 
-    private func placeDisasterStop(market: Market, mark: Decimal, isLong: Bool, size: Decimal, key: SecpKey) async -> Int64? {
+    /// Sits `disasterDistance` beyond the hidden trigger, so it never fires first or shows a tighter level.
+    private func placeDisasterStop(market: Market, trigger: Decimal, isLong: Bool, size: Decimal, key: SecpKey) async -> Int64? {
         let isBuy = !isLong
-        let raw = isLong ? mark * (1 - disasterDistance) : mark * (1 + disasterDistance)
+        let raw = Self.disasterTrigger(trigger: trigger, isLong: isLong, distance: disasterDistance)
         let triggerPx = HLWire.validPrice(raw, szDecimals: market.szDecimals, isBuy: isBuy)
         let limit = HLWire.marketLimit(mid: triggerPx, isBuy: isBuy, slippage: 0.1, szDecimals: market.szDecimals)
         let order = HLActions.Order(asset: market.index, isBuy: isBuy, price: limit, size: size, reduceOnly: true, tif: .gtc,
@@ -355,6 +441,10 @@ final class StopsModel {
 
     private func message(_ error: Error) -> String {
         (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    }
+
+    nonisolated static func disasterTrigger(trigger: Decimal, isLong: Bool, distance: Decimal) -> Decimal {
+        isLong ? trigger * (1 - distance) : trigger * (1 + distance)
     }
 
     /// True once `mark` is at or past the stop's trigger on its firing side.
