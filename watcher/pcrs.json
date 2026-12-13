@@ -3,8 +3,8 @@
   "program_id": "BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU",
   "mxe_x25519": "d22d581b2b17fa2108f0a24b158610e79b0e29e2a13db9bda3c4e060d9d3587e",
   "source": {
-    "commit": "8ec41f0",
-    "watcher_src_tree": "d426fa5c72d2c8cdd13970600b651b109c4f256d",
+    "commit": "063f788",
+    "watcher_src_tree": "8e31ecca0420004219a8d776c1ce816ce65a02bb",
     "cargo_toml_blob": "7c32d25ea40f93d40baef3c9777e80e7ffc2cead",
     "cargo_lock_blob": "40a8b2733e4a4c7138e39e1ba40560f530c54ada",
     "check": "git rev-parse HEAD:watcher/src (and :watcher/Cargo.toml, :watcher/Cargo.lock) must print these; the Dockerfile sends only those to the build"
@@ -14,16 +14,16 @@
     "watcher/host/build-eif.sh <tar> <eif>   (Nitro host, Docker 25.0.18: docker load -i <tar>; nitro-cli build-enclave --docker-uri ion-watcher:g2 --output-file <eif>)"
   ],
   "base_image": "rust@sha256:a41f7740f8b45d45795624eec13a8b42263cc700f19f7e4e86e04d3dda08a479",
-  "image_tar_sha256": "42b483c36fe43fe2dfad5bf076b7c745c03e9cf518eff537e7f5fc40b79f1f8f",
-  "image_config_digest": "sha256:d275555e4cf97ca4c3828f993dde229b7f83f31097d55a59790bfa2598e57db5",
-  "binary_sha256": "66da51c101e7f95f12ddee51f4c0ae54dfd3095acb3c75e0b8e0f14909f70f23",
+  "image_tar_sha256": "8c9e6a8d4dc3067b6a3016128e07ec8bca7b92370b6a1aacfa1807aacab76241",
+  "image_config_digest": "sha256:83684f8ed874e092710da103a96fc255518bc6ad31683e138b42df63e3597638",
+  "binary_sha256": "615964574457f45718d72f1514379271d769c57184c267831f10611f1d7faf0b",
   "binary_bytes": 2429272,
   "nitro_cli": "1.5.4",
   "reproduced": "Two builds from a clean cache (docker builder prune -af between them) gave the same image tar; an EIF built from each gave the same PCR0, PCR1 and PCR2. EIF file hashes differ by design (build time in the metadata section, which no PCR covers): compare PCRs, never EIF hashes.",
   "measurements": {
     "HashAlgorithm": "Sha384",
-    "PCR0": "460d6ce569aefeb0c8300d4c001a436b092351197fdb692b302ff8ae1fb8221e6cdddf72beec4d59d0207a371254f4c3",
+    "PCR0": "a3c7ebc0002e1c7442b12c2ea94a682ea2b232dffb7df81bfdac4f128eff73ef6ff7dadc882467f30882c560e0b3d5c6",
     "PCR1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
-    "PCR2": "d933675530905472267c3556bb2f52fc6cb23e8c71906016abf7158e92b303035acaf45ef2f26fd81b95799145d57a48"
+    "PCR2": "9b13bbf119f2b8f31e392bab9e58b3cc8f2976d88c60aca30e4ee4d033d087314a6fd1f137656690f8fad9f7f8f258b5"
   }
 }
