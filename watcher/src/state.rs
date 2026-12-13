@@ -64,16 +64,18 @@ impl StopPlain {
     }
 }
 
-pub enum SeedState {
+/// Where the seed handshake with the MXE stands (`secret_state` in hello and hb).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SeedState {
     /// Secret not read yet.
     Unknown,
-    /// Secret was empty: this seed is offered for store_secret.
-    Offered(Seed, StoreSecretOffer),
-    /// Secret is pending or stored; waiting for it to be sealed to this watcher's epoch. Holds our
-    /// own seed when we offered it, to check the round trip.
-    Awaiting(Option<Seed>),
-    Ready(Seed),
-    /// The sealed seed is not the one this watcher offered, or did not decrypt. No trade keys.
+    /// Secret is empty (first boot or a reset_secret): `offer` waits for store_secret.
+    Offered,
+    /// Secret is pending or stored, and not sealed to this watcher's epoch yet.
+    Awaiting,
+    /// The copy sealed to this watcher's epoch is our seed (or, on a later boot, the stored seed).
+    Ready,
+    /// The copy sealed to this watcher's epoch is not our seed, or did not decrypt.
     Mismatch,
 }
 
@@ -98,7 +100,17 @@ pub struct Core {
     cipher: RescueCipher,
     config: Option<ConfigAccount>,
     secret: Option<SecretAccount>,
-    seed: SeedState,
+    seed_state: SeedState,
+    /// This watcher's seed: made for an offer, or decrypted from the MXE on a later boot.
+    seed: Option<Seed>,
+    /// The store_secret offer of `seed`, while the state is Offered.
+    offer: Option<StoreSecretOffer>,
+    /// `seed` came back from the MXE sealed to this watcher at least once. From then on trade keys
+    /// derive from it for the life of the process, through a reset_secret or a mismatch, so armed
+    /// stops keep firing with the keys their owners approved.
+    confirmed: bool,
+    /// (epoch, nonce) of the sealed Secret copy last decrypted, so each copy is checked once.
+    checked: Option<(u32, u128)>,
     stops: HashMap<[u8; 32], Tracked>,
     fired: HashSet<[u8; 16]>,
     sz_decimals: HashMap<String, u32>,
@@ -116,7 +128,11 @@ impl Core {
             mxe_pub,
             config: None,
             secret: None,
-            seed: SeedState::Unknown,
+            seed_state: SeedState::Unknown,
+            seed: None,
+            offer: None,
+            confirmed: false,
+            checked: None,
             stops: HashMap::new(),
             fired: HashSet::new(),
             sz_decimals: HashMap::new(),
@@ -138,32 +154,36 @@ impl Core {
     }
 
     pub fn secret_state(&self) -> &'static str {
-        match self.seed {
+        match self.seed_state {
             SeedState::Unknown => "unknown",
-            SeedState::Offered(..) => "offered",
-            SeedState::Awaiting(_) => "awaiting_seal",
-            SeedState::Ready(_) => "ready",
+            SeedState::Offered => "offered",
+            SeedState::Awaiting => "awaiting_seal",
+            SeedState::Ready => "ready",
             SeedState::Mismatch => "mismatch",
         }
     }
 
     pub fn offer(&self) -> Option<&StoreSecretOffer> {
-        match &self.seed {
-            SeedState::Offered(_, o) => Some(o),
-            _ => None,
-        }
+        self.offer.as_ref()
     }
 
+    /// The seed trade keys derive from: ours, once the MXE has sealed it back to us.
     pub fn seed(&self) -> Option<&Seed> {
-        match &self.seed {
-            SeedState::Ready(s) => Some(s),
-            _ => None,
-        }
+        self.seed.as_ref().filter(|_| self.confirmed)
     }
 
     /// Stops that would fire on a crossing mark right now (decrypted, with a trade key).
     pub fn armed(&self) -> usize {
         self.stops.values().filter(|t| t.signer.is_some()).count()
+    }
+
+    /// Ids of the armed stops, sorted (heartbeat `ids`). Ids are public on chain; nothing else
+    /// about a stop leaves this way.
+    pub fn armed_ids(&self) -> Vec<[u8; 16]> {
+        let mut ids: Vec<[u8; 16]> = self.stops.values().filter(|t| t.signer.is_some()).map(|t| t.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
     }
 
     pub fn set_sz_decimals(&mut self, m: HashMap<String, u32>) {
@@ -186,49 +206,50 @@ impl Core {
         self.advance_seed();
     }
 
+    /// Moves the seed handshake on from the latest Config and Secret. The Secret is not write-once
+    /// (`reset_secret` empties it), so every state has a way out:
+    /// - Secret empty, from any state: offer the seed we hold, else a fresh one. A confirmed seed
+    ///   must come back unchanged so every approved agent key survives the reset, and an unconfirmed
+    ///   one keeps any earlier offer of it valid. Signing goes on with a confirmed seed meanwhile.
+    /// - A sealed copy for this watcher's epoch that was not checked yet: Ready if it is our seed
+    ///   (or we hold none, on a later boot), else Mismatch. That covers a reset and re-store that
+    ///   happened between two reads, as well as the first round trip.
+    /// - Otherwise (pending, or stored but not sealed to us): Awaiting, unless already Ready or
+    ///   Mismatch, which hold until the next empty Secret or a new sealed copy.
     fn advance_seed(&mut self) {
         let Some(sec) = self.secret.clone() else { return };
-        loop {
-            let next = match std::mem::replace(&mut self.seed, SeedState::Unknown) {
-                SeedState::Unknown if sec.status == SECRET_EMPTY => {
-                    let seed = Seed::random();
-                    let offer = StoreSecretOffer::new(&seed, &self.mxe_pub);
-                    SeedState::Offered(seed, offer)
+        let sealed_to_me = sec.status == SECRET_STORED && self.my_epoch() == Some(sec.sealed_epoch);
+        let next = if sec.status == SECRET_EMPTY {
+            if self.seed_state == SeedState::Offered {
+                return;
+            }
+            let seed = self.seed.get_or_insert_with(Seed::random);
+            self.offer = Some(StoreSecretOffer::new(seed, &self.mxe_pub));
+            SeedState::Offered
+        } else if sealed_to_me && self.checked != Some((sec.sealed_epoch, sec.sealed_nonce)) {
+            self.checked = Some((sec.sealed_epoch, sec.sealed_nonce));
+            match open_pair(&self.cipher, &sec.sealed, sec.sealed_nonce, 0).map(Seed::from_elements) {
+                Some(got) if self.seed.as_ref().is_none_or(|mine| *mine == got) => {
+                    self.seed = Some(got);
+                    self.confirmed = true;
+                    SeedState::Ready
                 }
-                SeedState::Unknown => SeedState::Awaiting(None),
-                SeedState::Offered(seed, offer) if sec.status == SECRET_EMPTY => {
-                    self.seed = SeedState::Offered(seed, offer);
-                    return;
-                }
-                SeedState::Offered(seed, _) => SeedState::Awaiting(Some(seed)),
-                SeedState::Awaiting(ours) => {
-                    let sealed_to_me = sec.status == SECRET_STORED && self.my_epoch() == Some(sec.sealed_epoch);
-                    if !sealed_to_me {
-                        self.seed = SeedState::Awaiting(ours);
-                        return;
-                    }
-                    match open_pair(&self.cipher, &sec.sealed, sec.sealed_nonce, 0).map(Seed::from_elements) {
-                        Some(got) => match ours {
-                            Some(mine) if mine != got => SeedState::Mismatch,
-                            _ => SeedState::Ready(got),
-                        },
-                        None => SeedState::Mismatch,
-                    }
-                }
-                done => {
-                    self.seed = done;
-                    if let SeedState::Ready(_) = self.seed {
-                        self.derive_signers();
-                    }
-                    return;
-                }
-            };
-            self.seed = next;
+                _ => SeedState::Mismatch,
+            }
+        } else if matches!(self.seed_state, SeedState::Ready | SeedState::Mismatch) {
+            return;
+        } else {
+            SeedState::Awaiting
+        };
+        if next != SeedState::Offered {
+            self.offer = None;
         }
+        self.seed_state = next;
+        self.derive_signers();
     }
 
     fn derive_signers(&mut self) {
-        if let SeedState::Ready(seed) = &self.seed {
+        if let Some(seed) = self.seed.as_ref().filter(|_| self.confirmed) {
             for t in self.stops.values_mut().filter(|t| t.signer.is_none()) {
                 t.signer = Some(seed.trade_key(t.plain.key_id));
             }
@@ -311,8 +332,12 @@ impl Core {
         out
     }
 
-    /// The agent address for a key_id (trade_key requests). `None` until the seed is ready.
+    /// The agent address for a key_id (trade_key requests). Only while Ready: an agent approved
+    /// for a seed the MXE does not hold would die with this process.
     pub fn trade_key_address(&self, key_id: u64) -> Option<[u8; 20]> {
+        if self.seed_state != SeedState::Ready {
+            return None;
+        }
         self.seed().map(|s| hl::address(&s.trade_key(key_id)))
     }
 }
@@ -354,14 +379,33 @@ mod tests {
         (core, mxe)
     }
 
-    /// Runs the seed to Ready through the real flow: offer, store, seal to epoch 3.
-    fn ready(core: &mut Core, mxe: &Mxe) {
-        core.on_secret(parse_secret(&build::secret(0, 0, 0, [[0; 32]; 2])).unwrap());
+    fn empty_secret() -> SecretAccount {
+        parse_secret(&build::secret(0, 0, 0, [[0; 32]; 2])).unwrap()
+    }
+
+    /// What the MXE learns from the current offer: the offered seed's elements.
+    fn offered_seed(core: &Core, mxe: &Mxe) -> [u128; 2] {
         let offer = core.offer().unwrap();
         let shared = mxe.secret.diffie_hellman(&PublicKey::from(offer.pubkey)).to_bytes();
-        let seed = open_pair(&RescueCipher::from_shared_secret(&shared), &offer.cts, u128::from_le_bytes(offer.nonce), 0).unwrap();
-        let sealed = mxe.seal(&core.x25519_pub, &seed, 1001);
-        core.on_secret(parse_secret(&build::secret(SECRET_STORED, 3, 1001, [sealed[0], sealed[1]])).unwrap());
+        open_pair(&RescueCipher::from_shared_secret(&shared), &offer.cts, u128::from_le_bytes(offer.nonce), 0).unwrap()
+    }
+
+    /// The relayer's part: store_secret with the current offer (pending, then stored), then
+    /// seal_secret to epoch 3 at `nonce`. Returns the seed the offer carried.
+    fn store_and_seal(core: &mut Core, mxe: &Mxe, nonce: u128) -> [u128; 2] {
+        let seed = offered_seed(core, mxe);
+        core.on_secret(parse_secret(&build::secret(1, 0, 0, [[0; 32]; 2])).unwrap());
+        assert_eq!(core.secret_state(), "awaiting_seal");
+        assert!(core.offer().is_none());
+        let sealed = mxe.seal(&core.x25519_pub, &seed, nonce);
+        core.on_secret(parse_secret(&build::secret(SECRET_STORED, 3, nonce, [sealed[0], sealed[1]])).unwrap());
+        seed
+    }
+
+    /// Runs the seed to Ready through the real flow: offer, store, seal to epoch 3.
+    fn ready(core: &mut Core, mxe: &Mxe) {
+        core.on_secret(empty_secret());
+        store_and_seal(core, mxe, 1001);
         assert_eq!(core.secret_state(), "ready");
     }
 
@@ -411,6 +455,83 @@ mod tests {
         core.on_secret(parse_secret(&build::secret(SECRET_STORED, 3, 6, [sealed[0], sealed[1]])).unwrap());
         assert_eq!(core.secret_state(), "ready");
         assert!(core.seed().unwrap() == &Seed::from_elements([9, 10]));
+    }
+
+    #[test]
+    fn reset_while_awaiting_offers_a_seed_and_completes_the_round_trip() {
+        let (mut core, mxe) = setup();
+        core.on_secret(parse_secret(&build::secret(SECRET_STORED, 2, 6, [[0; 32]; 2])).unwrap());
+        assert_eq!(core.secret_state(), "awaiting_seal");
+        assert!(core.offer().is_none());
+        core.on_secret(empty_secret());
+        assert_eq!(core.secret_state(), "offered");
+        let seed = store_and_seal(&mut core, &mxe, 7);
+        assert_eq!(core.secret_state(), "ready");
+        assert!(core.seed().unwrap() == &Seed::from_elements(seed));
+    }
+
+    #[test]
+    fn reset_after_a_mismatch_re_offers_our_seed_with_a_new_offer() {
+        let (mut core, mxe) = setup();
+        core.on_secret(empty_secret());
+        let ours = offered_seed(&core, &mxe);
+        let first = core.offer().map(|o| (o.pubkey, o.nonce)).unwrap();
+        let sealed = mxe.seal(&core.x25519_pub, &[1, 2], 5);
+        core.on_secret(parse_secret(&build::secret(SECRET_STORED, 3, 5, [sealed[0], sealed[1]])).unwrap());
+        assert_eq!(core.secret_state(), "mismatch");
+        core.on_secret(empty_secret());
+        assert_eq!(core.secret_state(), "offered");
+        assert_ne!(core.offer().map(|o| (o.pubkey, o.nonce)).unwrap(), first, "one-time key and nonce per offer");
+        assert_eq!(store_and_seal(&mut core, &mxe, 8), ours, "an earlier offer of the seed stays valid");
+        assert_eq!(core.secret_state(), "ready");
+    }
+
+    #[test]
+    fn reset_from_ready_re_offers_the_same_seed_and_keeps_firing() {
+        let (mut core, mxe) = setup();
+        ready(&mut core, &mxe);
+        let agent = core.trade_key_address(77).unwrap();
+        core.on_stop([1; 32], Some(stop_account(&core, &mxe, 1, &btc_stop(), 555, 0)));
+        core.on_secret(empty_secret());
+        assert_eq!(core.secret_state(), "offered");
+        assert!(core.trade_key_address(77).is_none(), "no new agents until the MXE holds the seed again");
+        // A stop sealed meanwhile still arms; both fire with the keys their owners approved.
+        core.on_stop([2; 32], Some(stop_account(&core, &mxe, 2, &btc_stop(), 556, 0)));
+        assert_eq!(core.armed_ids(), vec![[1; 16], [2; 16]]);
+        let fires = core.on_mark("BTC", 1, 1_700_000_000_000);
+        assert_eq!(fires.len(), 2);
+        assert!(fires.iter().all(|f| f.body.is_ok()));
+        let seed = store_and_seal(&mut core, &mxe, 2001);
+        assert_eq!(core.secret_state(), "ready");
+        assert!(core.seed().unwrap() == &Seed::from_elements(seed), "the offer carried the confirmed seed");
+        assert_eq!(core.trade_key_address(77), Some(agent));
+    }
+
+    #[test]
+    fn each_new_sealed_copy_is_checked_against_our_seed() {
+        let (mut core, mxe) = setup();
+        ready(&mut core, &mxe);
+        core.on_stop([1; 32], Some(stop_account(&core, &mxe, 1, &btc_stop(), 555, 0)));
+        // seal_secret again: our seed under a newer nonce.
+        let ours = mxe.seal(&core.x25519_pub, &core.seed().unwrap().to_elements(), 1002);
+        core.on_secret(parse_secret(&build::secret(SECRET_STORED, 3, 1002, [ours[0], ours[1]])).unwrap());
+        assert_eq!(core.secret_state(), "ready");
+        // reset_secret, store_secret of another seed and seal_secret, all between two reads.
+        let other = mxe.seal(&core.x25519_pub, &[3, 4], 3001);
+        core.on_secret(parse_secret(&build::secret(SECRET_STORED, 3, 3001, [other[0], other[1]])).unwrap());
+        assert_eq!(core.secret_state(), "mismatch");
+        assert!(core.trade_key_address(77).is_none());
+        assert_eq!(core.on_mark("BTC", 1, 1).len(), 1, "armed stops still fire with the confirmed seed");
+    }
+
+    #[test]
+    fn armed_ids_are_sorted() {
+        let (mut core, mxe) = setup();
+        ready(&mut core, &mxe);
+        for id in [9u8, 3, 6] {
+            core.on_stop([id; 32], Some(stop_account(&core, &mxe, id, &btc_stop(), 100 + id as u128, 0)));
+        }
+        assert_eq!(core.armed_ids(), vec![[3; 16], [6; 16], [9; 16]]);
     }
 
     #[test]

@@ -21,9 +21,10 @@ impl Drop for Seed {
 }
 
 impl PartialEq for Seed {
+    /// Without an early exit: whoever holds the admin key can have chosen seeds sealed to the
+    /// watcher, and each one is compared against ours.
     fn eq(&self, other: &Self) -> bool {
-        // Not secret-dependent in a way the host can observe: compared once, at boot.
-        self.0 == other.0
+        self.0.iter().zip(other.0.iter()).fold(0u8, |d, (a, b)| d | (a ^ b)) == 0
     }
 }
 
@@ -86,13 +87,15 @@ pub struct StoreSecretOffer {
 
 impl StoreSecretOffer {
     /// Encrypts the seed's two elements to the MXE key with a one-time X25519 key and a random
-    /// nonce, as a client encrypts an `Enc<Shared, [u128; 2]>` input.
+    /// nonce, as a client encrypts an `Enc<Shared, [u128; 2]>` input. The nonce is a client nonce,
+    /// so it stays below 2^64 (the program rejects others; program nonces start at 2^64): only the
+    /// low 8 little-endian bytes are random.
     pub fn new(seed: &Seed, mxe_pub: &[u8; 32]) -> Self {
         let eph = StaticSecret::random_from_rng(OsRng);
         let pubkey = PublicKey::from(&eph).to_bytes();
         let shared = eph.diffie_hellman(&PublicKey::from(*mxe_pub)).to_bytes();
         let mut nonce = [0u8; 16];
-        OsRng.fill_bytes(&mut nonce);
+        OsRng.fill_bytes(&mut nonce[..8]);
         let cts = encrypt_u128s(&shared, &seed.to_elements(), u128::from_le_bytes(nonce));
         StoreSecretOffer { pubkey, nonce, cts: [cts[0], cts[1]] }
     }
@@ -205,6 +208,10 @@ mod tests {
         let mxe_pub = PublicKey::from(&mxe).to_bytes();
         let seed = Seed::random();
         let offer = StoreSecretOffer::new(&seed, &mxe_pub);
+        // A client nonce: the program rejects store_secret with a nonce at or above 2^64.
+        assert_eq!(offer.nonce[8..], [0u8; 8]);
+        assert!(u128::from_le_bytes(offer.nonce) < 1 << 64);
+        assert_ne!(offer.nonce[..8], [0u8; 8], "low half random");
         // The MXE computes the same shared secret from its private key and the offer's pubkey.
         let shared = mxe.diffie_hellman(&PublicKey::from(offer.pubkey)).to_bytes();
         let cipher = RescueCipher::from_shared_secret(&shared);

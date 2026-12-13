@@ -38,6 +38,18 @@ pub fn hello(core: &Core) -> Value {
     m
 }
 
+/// The hello to send now, if it differs from the last one sent (`last` starts as Null). A Secret
+/// state change or a new offer (a reset_secret can take the state out of offered and back within
+/// one heartbeat) both count, so the relayer always holds the current offer or knows there is none.
+pub fn hello_update(core: &Core, last: &mut Value) -> Option<Value> {
+    let h = hello(core);
+    if h == *last {
+        return None;
+    }
+    *last = h.clone();
+    Some(h)
+}
+
 pub fn heartbeat(core: &Core, seq: u64, times: &HashMap<String, Instant>) -> Value {
     let ages: serde_json::Map<String, Value> = core
         .coins()
@@ -47,8 +59,9 @@ pub fn heartbeat(core: &Core, seq: u64, times: &HashMap<String, Instant>) -> Val
             (c, age)
         })
         .collect();
+    let ids: Vec<String> = core.armed_ids().iter().map(hex::encode).collect();
     json!({"type": "hb", "seq": seq, "ts": now_ms(), "x25519": hex::encode(core.x25519_pub),
-        "stops": core.armed(), "secret_state": core.secret_state(), "mark_age_ms": ages})
+        "stops": ids.len(), "ids": ids, "secret_state": core.secret_state(), "mark_age_ms": ages})
 }
 
 pub fn fired(r: &FiredReport) -> Value {
@@ -121,8 +134,8 @@ async fn session(core: &Arc<Mutex<Core>>, times: &MarkTimes, refresh: &mpsc::Sen
         s.push('\n');
         s
     };
-    let h = hello(&core.lock().unwrap());
-    let mut hello_state = h["secret_state"].clone();
+    let mut last_hello = Value::Null;
+    let h = hello_update(&core.lock().unwrap(), &mut last_hello).expect("the first hello differs from Null");
     wr.write_all(send(h).as_bytes()).await.map_err(|e| e.to_string())?;
     log!("control: connected, hello sent");
     let mut hb = tokio::time::interval(HEARTBEAT_EVERY);
@@ -131,11 +144,8 @@ async fn session(core: &Arc<Mutex<Core>>, times: &MarkTimes, refresh: &mpsc::Sen
     loop {
         tokio::select! {
             _ = hb.tick() => {
-                // A new hello whenever the Secret state moved since the last one, so the relayer
-                // always holds the current store_secret offer (or knows there is none).
-                let h = hello(&core.lock().unwrap());
-                if h["secret_state"] != hello_state {
-                    hello_state = h["secret_state"].clone();
+                let update = hello_update(&core.lock().unwrap(), &mut last_hello);
+                if let Some(h) = update {
                     wr.write_all(send(h).as_bytes()).await.map_err(|e| e.to_string())?;
                 }
                 *seq += 1;
@@ -198,13 +208,36 @@ mod tests {
     }
 
     #[test]
-    fn heartbeat_carries_counts_and_ages_only() {
+    fn heartbeat_carries_ids_counts_and_ages_only() {
         let c = core();
         let hb = heartbeat(&c.lock().unwrap(), 7, &HashMap::new());
         let keys: Vec<&str> = hb.as_object().unwrap().keys().map(|k| k.as_str()).collect();
-        assert_eq!(keys.len(), 7, "{keys:?}");
+        assert_eq!(keys.len(), 8, "{keys:?}");
         assert_eq!(hb["mark_age_ms"]["BTC"], Value::Null);
         assert_eq!(hb["stops"], 0);
+        assert_eq!(hb["ids"], json!([]));
+    }
+
+    /// A watcher that booted with the Secret stored, then saw reset_secret empty it: it offers a
+    /// seed, and the next hello carries the store_secret offer.
+    #[test]
+    fn reset_secret_after_boot_brings_a_new_hello_with_an_offer() {
+        let mxe = StaticSecret::from([0x42; 32]);
+        let mut c = Core::new(StaticSecret::from([0x11; 32]), PublicKey::from(&mxe).to_bytes());
+        let me = c.x25519_pub;
+        c.on_config(parse_config(&build::config(me, 2, &[("BTC", 3)])).unwrap());
+        c.on_secret(parse_secret(&build::secret(crate::accounts::SECRET_STORED, 1, 9, [[1; 32]; 2])).unwrap());
+        let mut last = Value::Null;
+        let h = hello_update(&c, &mut last).unwrap();
+        assert_eq!(h["secret_state"], "awaiting_seal");
+        assert!(h.get("store_secret").is_none());
+        assert!(hello_update(&c, &mut last).is_none(), "unchanged: no hello");
+        c.on_secret(parse_secret(&build::secret(0, 0, 0, [[0; 32]; 2])).unwrap());
+        let h = hello_update(&c, &mut last).unwrap();
+        assert_eq!(h["secret_state"], "offered");
+        assert_eq!(h["store_secret"]["cts"].as_array().unwrap().len(), 2);
+        assert_eq!(&h["store_secret"]["nonce"].as_str().unwrap()[16..], "0000000000000000", "client nonce below 2^64");
+        assert!(hello_update(&c, &mut last).is_none());
     }
 
     #[test]
