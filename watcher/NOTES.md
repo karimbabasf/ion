@@ -102,3 +102,15 @@ Deviations from docs/g2-design.md (for the PR and the doc owner):
 - HOLD LIFTED (g2-program, later on 2026-12-13): production stays `BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU`, upgraded in place with the review fixes (tx 5i1DqdKc..., binary sha cf7598c6...). MXE key is still `d22d581b...587e`; Secret is still empty. Bake it now.
 - The fixture program 8qeUMZ is closed. `tests/fixtures/devnet-fixture.json` (offline snapshot) is now the fixture; the test reads only that file, so nothing changes. deploy.json has no `fixture` block any more.
 - Main moved: the program PR #11 merged as 2ab34610 (includes docs/g2-design.md). Merge origin/main into g2-watcher before the PR; watcher changes stay inside `watcher/`, so expect no conflicts. Reread the design's Watcher section after the merge.
+
+## Final gate agent (2026-12-13, from the handoff)
+
+Decisions and why:
+- Seed handshake (state.rs `advance_seed`): an empty Secret from any state offers the seed the watcher holds, else a fresh one. A confirmed seed must come back unchanged (approved agent keys survive a reset_secret); an unconfirmed one is reused too, so an earlier offer of it that lands late still round-trips instead of causing a mismatch. Every read of a copy sealed to my epoch decides Ready or Mismatch from that read (not from the path taken), so a reset plus re-store between two reads is caught and a sweep older than a notification cannot leave the state stuck. A dead end: caching the last checked (epoch, nonce) made a stale empty read followed by the same sealed copy stick in awaiting_seal; removed.
+- A confirmed seed keeps signing for the life of the process (through offered, awaiting and mismatch); trade_key answers only in ready, since an agent approved for a seed the MXE does not hold dies with the process.
+- hello is re-sent when any part of it changes (`hello_update`), not only secret_state: a reset can leave and re-enter offered inside one 5 s tick with a new offer.
+- Seed equality without an early exit (admin can have chosen seeds sealed to the watcher, each compared against ours).
+- store_secret offer nonce: low 8 bytes random, high 8 zero (program `ClientNonce` rejects >= 2^64, so the old random 16 bytes would have failed store_secret on the upgraded BR8j).
+- Red to green: on the old code the reset-from-awaiting, reset-from-ready and nonce tests fail (left "awaiting_seal"/"ready" vs "offered"; nonce >= 2^64); 46 unit + 2 fixture tests pass on the new code.
+- Kept, documented (Minor): a sweep's getProgramAccounts snapshot can be older than a programSubscribe update already applied, so a stop sealed during a sweep can be dropped until the next sweep (<= 30 s, about 1% of seals). Fix later: order by context.slot (gPA withContext, notification context.slot).
+- Asked of g2-relayer (not a watcher change): send `refresh` after a StopCancelled or StopRetired callback (closes are not notified, so a cancelled stop otherwise stays armed up to 30 s), and run store_secret + seal_secret when an attested enclave re-offers after a reset_secret (its #maybeOnboard skips attested keys).

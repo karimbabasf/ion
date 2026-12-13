@@ -109,8 +109,6 @@ pub struct Core {
     /// derive from it for the life of the process, through a reset_secret or a mismatch, so armed
     /// stops keep firing with the keys their owners approved.
     confirmed: bool,
-    /// (epoch, nonce) of the sealed Secret copy last decrypted, so each copy is checked once.
-    checked: Option<(u32, u128)>,
     stops: HashMap<[u8; 32], Tracked>,
     fired: HashSet<[u8; 16]>,
     sz_decimals: HashMap<String, u32>,
@@ -132,7 +130,6 @@ impl Core {
             seed: None,
             offer: None,
             confirmed: false,
-            checked: None,
             stops: HashMap::new(),
             fired: HashSet::new(),
             sz_decimals: HashMap::new(),
@@ -211,14 +208,13 @@ impl Core {
     /// - Secret empty, from any state: offer the seed we hold, else a fresh one. A confirmed seed
     ///   must come back unchanged so every approved agent key survives the reset, and an unconfirmed
     ///   one keeps any earlier offer of it valid. Signing goes on with a confirmed seed meanwhile.
-    /// - A sealed copy for this watcher's epoch that was not checked yet: Ready if it is our seed
-    ///   (or we hold none, on a later boot), else Mismatch. That covers a reset and re-store that
-    ///   happened between two reads, as well as the first round trip.
+    /// - A copy sealed to this watcher's epoch, on every read: Ready if it is our seed (or we hold
+    ///   none, on a later boot), else Mismatch. Deciding from each read, not from the path taken,
+    ///   covers a reset and re-store between two reads, and a sweep older than a notification.
     /// - Otherwise (pending, or stored but not sealed to us): Awaiting, unless already Ready or
-    ///   Mismatch, which hold until the next empty Secret or a new sealed copy.
+    ///   Mismatch, which hold until the next empty Secret or sealed copy.
     fn advance_seed(&mut self) {
         let Some(sec) = self.secret.clone() else { return };
-        let sealed_to_me = sec.status == SECRET_STORED && self.my_epoch() == Some(sec.sealed_epoch);
         let next = if sec.status == SECRET_EMPTY {
             if self.seed_state == SeedState::Offered {
                 return;
@@ -226,8 +222,7 @@ impl Core {
             let seed = self.seed.get_or_insert_with(Seed::random);
             self.offer = Some(StoreSecretOffer::new(seed, &self.mxe_pub));
             SeedState::Offered
-        } else if sealed_to_me && self.checked != Some((sec.sealed_epoch, sec.sealed_nonce)) {
-            self.checked = Some((sec.sealed_epoch, sec.sealed_nonce));
+        } else if sec.status == SECRET_STORED && self.my_epoch() == Some(sec.sealed_epoch) {
             match open_pair(&self.cipher, &sec.sealed, sec.sealed_nonce, 0).map(Seed::from_elements) {
                 Some(got) if self.seed.as_ref().is_none_or(|mine| *mine == got) => {
                     self.seed = Some(got);
@@ -508,10 +503,16 @@ mod tests {
     }
 
     #[test]
-    fn each_new_sealed_copy_is_checked_against_our_seed() {
+    fn every_sealed_copy_is_checked_against_our_seed() {
         let (mut core, mxe) = setup();
         ready(&mut core, &mxe);
         core.on_stop([1; 32], Some(stop_account(&core, &mxe, 1, &btc_stop(), 555, 0)));
+        // A sweep that read the Secret before the seal, then a current read of the same copy.
+        core.on_secret(empty_secret());
+        let same = mxe.seal(&core.x25519_pub, &core.seed().unwrap().to_elements(), 1001);
+        core.on_secret(parse_secret(&build::secret(SECRET_STORED, 3, 1001, [same[0], same[1]])).unwrap());
+        assert_eq!(core.secret_state(), "ready", "decided from the read, not stuck awaiting");
+        assert!(core.offer().is_none());
         // seal_secret again: our seed under a newer nonce.
         let ours = mxe.seal(&core.x25519_pub, &core.seed().unwrap().to_elements(), 1002);
         core.on_secret(parse_secret(&build::secret(SECRET_STORED, 3, 1002, [ours[0], ours[1]])).unwrap());
