@@ -70,7 +70,7 @@ Launch makes an ed25519 key at `~/.ssh/ion-g2-watcher`, a security group open on
 | New-address fee | The first transfer to a never-used address arrives 1 USDC short (10 sent, 9 received) |
 | No mainnet | Nothing here touched mainnet funds; the script only knows `api.hyperliquid-testnet.xyz` |
 
-Fund another testnet address (for example G1's iOS vault, still unfunded per `ios/NOTES.md` on `g1-app-core`):
+Fund another testnet address (for example G1's iOS vault, unfunded per `ios/NOTES.md` as of G1 (#6)):
 
 ```
 cd spikes/g2-setup && node hyperliquid/usd-send.mjs --send 50 --to 0x<address>
