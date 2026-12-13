@@ -1,0 +1,29 @@
+{
+  "what": "Measurements of the production Ion G2 watcher enclave image (non-debug runs only; debug mode reports all-zero PCRs).",
+  "program_id": "BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU",
+  "mxe_x25519": "d22d581b2b17fa2108f0a24b158610e79b0e29e2a13db9bda3c4e060d9d3587e",
+  "source": {
+    "commit": "8ec41f0",
+    "watcher_src_tree": "d426fa5c72d2c8cdd13970600b651b109c4f256d",
+    "cargo_toml_blob": "7c32d25ea40f93d40baef3c9777e80e7ffc2cead",
+    "cargo_lock_blob": "40a8b2733e4a4c7138e39e1ba40560f530c54ada",
+    "check": "git rev-parse HEAD:watcher/src (and :watcher/Cargo.toml, :watcher/Cargo.lock) must print these; the Dockerfile sends only those to the build"
+  },
+  "build": [
+    "watcher/scripts/build-image.sh   (Mac, Docker 29.5.3, buildx v0.34.1: docker buildx build --no-cache --pull=false --platform linux/arm64 --build-arg SOURCE_DATE_EPOCH=0 --output type=docker,name=ion-watcher:g2,dest=out/ion-watcher-image.tar,rewrite-timestamp=true .)",
+    "watcher/host/build-eif.sh <tar> <eif>   (Nitro host, Docker 25.0.18: docker load -i <tar>; nitro-cli build-enclave --docker-uri ion-watcher:g2 --output-file <eif>)"
+  ],
+  "base_image": "rust@sha256:a41f7740f8b45d45795624eec13a8b42263cc700f19f7e4e86e04d3dda08a479",
+  "image_tar_sha256": "42b483c36fe43fe2dfad5bf076b7c745c03e9cf518eff537e7f5fc40b79f1f8f",
+  "image_config_digest": "sha256:d275555e4cf97ca4c3828f993dde229b7f83f31097d55a59790bfa2598e57db5",
+  "binary_sha256": "66da51c101e7f95f12ddee51f4c0ae54dfd3095acb3c75e0b8e0f14909f70f23",
+  "binary_bytes": 2429272,
+  "nitro_cli": "1.5.4",
+  "reproduced": "Two builds from a clean cache (docker builder prune -af between them) gave the same image tar; an EIF built from each gave the same PCR0, PCR1 and PCR2. EIF file hashes differ by design (build time in the metadata section, which no PCR covers): compare PCRs, never EIF hashes.",
+  "measurements": {
+    "HashAlgorithm": "Sha384",
+    "PCR0": "460d6ce569aefeb0c8300d4c001a436b092351197fdb692b302ff8ae1fb8221e6cdddf72beec4d59d0207a371254f4c3",
+    "PCR1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "PCR2": "d933675530905472267c3556bb2f52fc6cb23e8c71906016abf7158e92b303035acaf45ef2f26fd81b95799145d57a48"
+  }
+}
