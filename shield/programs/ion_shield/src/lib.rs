@@ -49,6 +49,9 @@ pub const FUNDING_RECLAIMED: u8 = 3;
 /// Windows after a batch's own window during which only a release can spend its fundings; after
 /// that, the destination of a funding nobody released can reclaim it (300 s windows: 50 minutes).
 pub const RECLAIM_WINDOWS: u64 = 10;
+/// Windows after a batch's own window during which only the pool authority may `release_cctp`
+/// (it picks the fee from Circle's fee API); after that anyone may, at the full fee cap.
+pub const RELEASE_GRACE_WINDOWS: u64 = 1;
 
 /// Native secp256k1 signature-verify program (Ethereum-style addresses).
 pub const SECP256K1_PROGRAM_ID: Pubkey = pubkey!("KeccakSecp256k11111111111111111111111111111");
@@ -607,9 +610,12 @@ pub mod ion_shield {
     }
 
     /// Production route: burns one approved funding from the vault through CCTP V2
-    /// `deposit_for_burn_with_hook` to the HyperCore forwarder. Anyone may submit it once the
-    /// batch window has closed: the destination must equal the batch entry, and the CPI target,
-    /// forwarder and hook are fixed, so the submitter cannot redirect the funds.
+    /// `deposit_for_burn_with_hook` to the HyperCore forwarder. The pool authority may submit it
+    /// once the batch window has closed, with the fee it read from Circle's fee API; anyone may
+    /// submit it RELEASE_GRACE_WINDOWS later, at the full fee cap, so a stalled relayer cannot
+    /// freeze a funding and a stranger cannot pick a fee too low to forward. The destination must
+    /// equal the batch entry, and the CPI target, forwarder and hook are fixed, so the submitter
+    /// cannot redirect the funds.
     pub fn release_cctp<'info>(
         mut ctx: Context<'info, ReleaseCctp<'info>>,
         index: u16,
@@ -617,11 +623,18 @@ pub mod ion_shield {
         destination: [u8; 20],
     ) -> Result<()> {
         require!(ctx.accounts.shield_pool.route == ROUTE_CCTP, ShieldError::WrongRoute);
+        let by_authority = ctx.accounts.payer.key() == ctx.accounts.shield_pool.authority;
+        let now_batch = current_batch(&ctx.accounts.shield_pool)?;
+        require!(
+            by_authority || public_release_open(ctx.accounts.batch.batch_id, now_batch),
+            ShieldError::ReleaseTooEarly
+        );
         let size = take_funding(&ctx.accounts.shield_pool, &mut ctx.accounts.batch, index, &destination)?;
         mark_funded(&mut ctx.accounts.funded, ctx.bumps.funded, size)?;
-        // Circle charges the actual fee, at most max_fee. 1% covers the Fast fee (1 bp) and the
-        // forwarder's gas (about 0.25 USDC) on the 100 size with room to spare.
-        require!(max_fee > 0 && max_fee <= size / 100, ShieldError::BadConfig);
+        // Circle has charged the whole max_fee on every leg run (CCTP.md section 2), and a fee
+        // below the forwarder's risks funds stuck on HyperEVM. 1% covers the Fast fee (1 bp) and
+        // the forwarder's gas (about 0.25 USDC) on the 100 size, so a stranger pays exactly that.
+        require!(release_fee_ok(by_authority, max_fee, size), ShieldError::BadConfig);
         cctp::burn_to_hypercore(&ctx, size, max_fee, destination)?;
         book_release(&mut ctx.accounts.shield_pool, size)?;
         emit!(ReleaseEvent {
@@ -795,6 +808,19 @@ pub fn reclaim_message(pool: &Pubkey, batch_id: u64, index: u16, recipient: &Pub
 /// passed after the batch's own window.
 pub fn reclaim_open(batch_id: u64, now_batch: u64) -> bool {
     now_batch > batch_id.saturating_add(RECLAIM_WINDOWS)
+}
+
+/// Anyone, not only the pool authority, may release a CCTP funding from batch `batch_id` once
+/// RELEASE_GRACE_WINDOWS full windows have passed after the batch's own window.
+pub fn public_release_open(batch_id: u64, now_batch: u64) -> bool {
+    now_batch > batch_id.saturating_add(RELEASE_GRACE_WINDOWS)
+}
+
+/// The CCTP fee cap is 1% of the size; the authority may pick any fee up to it, anyone else pays
+/// the cap exactly.
+pub fn release_fee_ok(by_authority: bool, max_fee: u64, size: u64) -> bool {
+    let cap = size / 100;
+    if by_authority { max_fee > 0 && max_fee <= cap } else { max_fee > 0 && max_fee == cap }
 }
 
 /// A batch entry that can no longer leave the pool again.
@@ -1855,6 +1881,8 @@ pub enum ShieldError {
     BadReturnSignature,
     #[msg("This funding can be reclaimed only after its batch has waited RECLAIM_WINDOWS windows")]
     ReclaimTooEarly,
+    #[msg("Only the pool authority may release this funding until RELEASE_GRACE_WINDOWS windows have passed")]
+    ReleaseTooEarly,
 }
 
 #[cfg(test)]
@@ -1926,6 +1954,19 @@ mod tests {
         want.extend_from_slice(&[9; 32]);
         assert_eq!(m, want);
         assert_eq!(m.len(), RECLAIM_DOMAIN.len() + 74);
+    }
+
+    #[test]
+    fn strangers_release_only_after_the_grace_and_at_the_fee_cap() {
+        assert!(!public_release_open(100, 101));
+        assert!(public_release_open(100, 101 + RELEASE_GRACE_WINDOWS));
+        assert!(!public_release_open(u64::MAX, u64::MAX));
+        assert!(RELEASE_GRACE_WINDOWS < RECLAIM_WINDOWS);
+        let size = 100_000_000;
+        assert!(release_fee_ok(true, 300_000, size));
+        assert!(!release_fee_ok(true, 0, size) && !release_fee_ok(true, 1_000_001, size));
+        assert!(release_fee_ok(false, 1_000_000, size));
+        assert!(!release_fee_ok(false, 1, size) && !release_fee_ok(false, 300_000, size));
     }
 
     #[test]

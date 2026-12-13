@@ -1940,9 +1940,12 @@
       "name": "release_cctp",
       "docs": [
         "Production route: burns one approved funding from the vault through CCTP V2",
-        "`deposit_for_burn_with_hook` to the HyperCore forwarder. Anyone may submit it once the",
-        "batch window has closed: the destination must equal the batch entry, and the CPI target,",
-        "forwarder and hook are fixed, so the submitter cannot redirect the funds."
+        "`deposit_for_burn_with_hook` to the HyperCore forwarder. The pool authority may submit it",
+        "once the batch window has closed, with the fee it read from Circle's fee API; anyone may",
+        "submit it RELEASE_GRACE_WINDOWS later, at the full fee cap, so a stalled relayer cannot",
+        "freeze a funding and a stranger cannot pick a fee too low to forward. The destination must",
+        "equal the batch entry, and the CPI target, forwarder and hook are fixed, so the submitter",
+        "cannot redirect the funds."
       ],
       "discriminator": [
         136,
@@ -2712,6 +2715,11 @@
       "code": 6024,
       "name": "ReclaimTooEarly",
       "msg": "This funding can be reclaimed only after its batch has waited RECLAIM_WINDOWS windows"
+    },
+    {
+      "code": 6025,
+      "name": "ReleaseTooEarly",
+      "msg": "Only the pool authority may release this funding until RELEASE_GRACE_WINDOWS windows have passed"
     }
   ],
   "types": [

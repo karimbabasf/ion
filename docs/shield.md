@@ -54,7 +54,7 @@ Each output fits one callback transaction (80 bytes for a balance, 48 for an inb
 | Deposit | `deposit` -> `deposit_credit` callback | depositor (token transfer) and relayer | depositor, amount, a new inbox entry |
 | Read credits | `absorb` -> callback | relayer and slot key | slot X read inbox window [a, b) |
 | Fund | `fund_request` -> callback | relayer and slot key | slot X asked for size S to destination D; approved or not |
-| Release | `release_cctp` (production) or `release_standin` (testnet) | anyone (CCTP) or pool authority (stand-in); creates D's Funded marker | size S left the pool for D |
+| Release | `release_cctp` (production) or `release_standin` (testnet) | CCTP: the pool authority once the window closed, anyone one window later at the full 1% fee cap (a stranger cannot pick a fee too low to forward); stand-in: pool authority. Creates D's Funded marker | size S left the pool for D |
 | Return arrives | CCTP mint into D's return account (production) or `attest_return` (testnet: mirror to D's return account) | Circle, or the pool authority after it sees D's transfer to the treasury | amount R reached D's return account |
 | Return | `close_credit` -> callback | anyone (fees) and the funded address D (secp256k1, in the same transaction) | D, amount R moved from D's return account into the vault, a new inbox entry |
 | Reclaim | `reclaim_funding` | anyone (fees) and the funded address D (secp256k1, in the same transaction) | an approved funding nobody released, paid to a Solana token account |
