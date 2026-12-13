@@ -303,6 +303,13 @@ impl Core {
             self.stops.remove(&addr);
             return Some("sealed data invalid");
         };
+        // Entry orders stay off until fire dedup exists (docs/architecture.md, double fire). The
+        // phone only seals reduce-only stops; anything else is a malleated ciphertext or a bug, and
+        // arming it would let a fire open or grow a position on the key_id's account.
+        if !plain.reduce_only {
+            self.stops.remove(&addr);
+            return Some("not reduce-only");
+        }
         let signer = self.seed().map(|s| s.trade_key(plain.key_id));
         self.stops.insert(addr, Tracked { id: a.id, epoch: a.sealed_epoch, sealed, plain, signer });
         None
@@ -340,7 +347,8 @@ impl Core {
                 let szd = szd.ok_or("no_meta")?;
                 let sz_e8 = hl::floor_size(t.plain.size, szd).ok_or("size_rounds_to_zero")?;
                 let px_e8 = hl::fire_limit(mark_e8, t.plain.is_buy, SLIPPAGE_BPS, szd);
-                let order = hl::Order { asset, is_buy: t.plain.is_buy, px_e8, sz_e8, reduce_only: t.plain.reduce_only };
+                // Every order this enclave signs is reduce-only, whatever the stop decoded to.
+                let order = hl::Order { asset, is_buy: t.plain.is_buy, px_e8, sz_e8, reduce_only: true };
                 let action = hl::order_action(&order);
                 self.last_nonce = now_ms.max(self.last_nonce + 1);
                 let sig = hl::sign_l1(t.signer.as_ref().unwrap(), &action, self.last_nonce);
@@ -650,6 +658,25 @@ mod tests {
         let bad_coin = StopPlain { coin: 3, ..btc_stop() };
         let acct = stop_account(&core, &mxe, 4, &bad_coin, 9, 0);
         assert_eq!(core.on_stop([4; 32], Some(acct)), Some("sealed data invalid"));
+    }
+
+    /// I2: hidden orders are reduce-only while entry orders are off. A sealed stop that says
+    /// otherwise (a malleated ciphertext from the operator, or a client bug) never arms and never
+    /// becomes an order, so a fire can only shrink a position, never open or grow one.
+    #[test]
+    fn a_stop_that_is_not_reduce_only_never_arms_or_orders() {
+        let (mut core, mxe) = setup();
+        ready(&mut core, &mxe);
+        let entry = StopPlain { reduce_only: false, ..btc_stop() };
+        assert_eq!(core.on_stop([6; 32], Some(stop_account(&core, &mxe, 6, &entry, 11, 0))), Some("not reduce-only"));
+        assert_eq!(core.armed(), 0);
+        assert!(core.armed_ids().is_empty(), "not reported as watched");
+        assert!(core.on_mark("BTC", 1, 1).is_empty(), "a crossing mark sends nothing");
+        // The same stop sealed reduce-only arms and fires with r:true.
+        core.on_stop([7; 32], Some(stop_account(&core, &mxe, 7, &btc_stop(), 12, 0)));
+        let fires = core.on_mark("BTC", 1, 2);
+        assert_eq!(fires.len(), 1);
+        assert!(fires[0].body.as_ref().unwrap().contains(r#""r":true"#));
     }
 
     #[test]

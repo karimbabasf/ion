@@ -3,7 +3,9 @@
 //! It runs the watcher's own code end to end: a stop sealed to a test watcher key with a test MXE
 //! key, decrypted and armed by `state::Core`, a live activeAssetCtx mark, the signed IOC body the
 //! core builds, and the same kept-alive HTTPS client. The trade key comes from a fresh test seed
-//! through the production HKDF derivation; wallet 2 approves it as an agent first.
+//! through the production HKDF derivation; wallet 2 approves it as an agent first. The open is a
+//! plain IOC signed with that trade key (the enclave arms reduce-only stops only); the close is a
+//! hidden stop fired by the core.
 //!
 //!   security find-generic-password -s ion-hl-testnet-wallet-2 -a ion -w | \
 //!     cargo run --example hl_order --features local
@@ -120,30 +122,31 @@ async fn main() {
     let (st, body) = exchange.post_json("/exchange", hl::exchange_body(&action, nonce, &sig), Duration::from_secs(10), 1 << 20).await.expect("approve");
     println!("approveAgent: http {st} {}", String::from_utf8_lossy(&body));
 
-    // 4. Two sealed stops, fired by live marks: open long (above 1), then a reduce-only close.
+    // 4. Open a long with a plain IOC from the trade key, then close it with a hidden reduce-only
+    //    stop (above 1) that the core arms and fires on a live mark.
     let m = mark("BTC").await;
     let size = (12 * 100_000_000u128 * 100_000_000 / m as u128) as u64 / 1000 * 1000 + 1000;
     println!("BTC mark {} ; size {}", hl::wire(m), hl::wire(size));
-    for (i, plain) in [
-        StopPlain { key_id, coin: 0, is_buy: true, above: true, reduce_only: false, trigger: 1, size },
-        StopPlain { key_id, coin: 0, is_buy: false, above: true, reduce_only: true, trigger: 1, size },
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let cts = encrypt_u128s(&to_watcher, &plain.pack(), 100 + i as u128);
-        let acct = parse_stop(&build::stop([i as u8 + 1; 16], STOP_LIVE, 1, 100 + i as u128, 0, [cts[0], cts[1]])).unwrap();
-        assert_eq!(core.on_stop([i as u8 + 1; 32], Some(acct)), None);
-        let live = mark("BTC").await;
-        let fires = core.on_mark("BTC", live, ion_watcher::time::now_ms());
-        assert_eq!(fires.len(), 1);
-        let t0 = std::time::Instant::now();
-        let body = fires.into_iter().next().unwrap().body.expect("order body");
-        let (st, resp) = exchange.post_json("/exchange", body.clone(), Duration::from_secs(10), 1 << 20).await.expect("order");
-        println!("order {} ({}): {} ms http {st} {}", i + 1, if i == 0 { "open" } else { "reduce-only close" }, t0.elapsed().as_millis(), String::from_utf8_lossy(&resp));
-        println!("  parsed: {:?}", parse_order_response(st, &resp));
-        let posted: Value = serde_json::from_str(&body).unwrap();
-        println!("  posted action: {}", posted["action"]);
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
+    let trade_key = core.seed().unwrap().trade_key(key_id);
+    let open = hl::order_action(&hl::Order { asset: 3, is_buy: true, px_e8: hl::fire_limit(m, true, 500, 5), sz_e8: size, reduce_only: false });
+    let nonce = ion_watcher::time::now_ms();
+    let open_body = hl::exchange_body(&open, nonce, &hl::sign_l1(&trade_key, &open, nonce));
+    let t0 = Instant::now();
+    let (st, resp) = exchange.post_json("/exchange", open_body, Duration::from_secs(10), 1 << 20).await.expect("open");
+    println!("order 1 (open): {} ms http {st} {}", t0.elapsed().as_millis(), String::from_utf8_lossy(&resp));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let plain = StopPlain { key_id, coin: 0, is_buy: false, above: true, reduce_only: true, trigger: 1, size };
+    let cts = encrypt_u128s(&to_watcher, &plain.pack(), 101);
+    let acct = parse_stop(&build::stop([2; 16], STOP_LIVE, 1, 101, 0, [cts[0], cts[1]])).unwrap();
+    assert_eq!(core.on_stop([2; 32], Some(acct)), None);
+    let live = mark("BTC").await;
+    let fires = core.on_mark("BTC", live, ion_watcher::time::now_ms());
+    assert_eq!(fires.len(), 1);
+    let t0 = Instant::now();
+    let body = fires.into_iter().next().unwrap().body.expect("order body");
+    let (st, resp) = exchange.post_json("/exchange", body.clone(), Duration::from_secs(10), 1 << 20).await.expect("order");
+    println!("order 2 (reduce-only close): {} ms http {st} {}", t0.elapsed().as_millis(), String::from_utf8_lossy(&resp));
+    println!("  parsed: {:?}", parse_order_response(st, &resp));
+    let posted: Value = serde_json::from_str(&body).unwrap();
+    println!("  posted action: {}", posted["action"]);
 }
