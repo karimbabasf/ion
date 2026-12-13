@@ -153,8 +153,10 @@ final class ShieldModel {
     func setUp() async {
         await run("Setting up your private balance\u{2026}") {
             var s: Secrets
-            if let existing = try? loadSecrets() {
-                s = existing
+            // Only a missing item makes new keys; a failed read must never overwrite slot keys.
+            if let raw = try SecretStore.get(Self.secretsAccount, context: app.sessionContext) {
+                s = try JSONDecoder().decode(Secrets.self, from: raw)
+                secrets = s
             } else {
                 var id = UInt128(0)
                 withUnsafeMutableBytes(of: &id) { _ = SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
