@@ -1,5 +1,5 @@
-//! Hyperliquid mark prices (activeAssetCtx over WSS) and firing over a kept-alive HTTPS
-//! connection to POST /exchange.
+//! Hyperliquid mark prices (activeAssetCtx over WSS), dated by Hyperliquid's own clock, and
+//! firing over a kept-alive HTTPS connection to POST /exchange.
 
 use std::{
     collections::HashMap,
@@ -18,8 +18,8 @@ use crate::net::{self, Http, HttpError};
 use crate::state::{Core, Fire};
 use crate::time::now_ms;
 
-/// When the last mark per coin arrived (heartbeat `mark_age_ms`).
-pub type MarkTimes = Arc<Mutex<HashMap<String, Instant>>>;
+/// How often the mark stream asks Hyperliquid for its time (see `StreamClock`).
+pub const CLOCK_EVERY: Duration = Duration::from_millis(500);
 
 /// The `fired` report for the relayer: ids and timings, never stop contents.
 #[derive(Debug, Clone)]
@@ -107,6 +107,52 @@ pub async fn keep_warm(exchange: Arc<AsyncMutex<Http>>) {
     }
 }
 
+/// The clock request: a small l2Book info request over the mark WebSocket. Its answer carries
+/// Hyperliquid's `time` (ms); the book itself is ignored.
+pub fn clock_request(id: u64, coin: &str) -> String {
+    json!({"method": "post", "id": id, "request": {"type": "info", "payload": {"type": "l2Book", "coin": coin, "nSigFigs": 2}}}).to_string()
+}
+
+fn clock_of(v: &Value) -> Option<u64> {
+    if v.get("channel")?.as_str()? != "post" {
+        return None;
+    }
+    v.pointer("/data/response/payload/data/time")?.as_u64()
+}
+
+/// Dates the marks of one WebSocket connection. activeAssetCtx carries no time, so the stream asks
+/// for Hyperliquid's time every CLOCK_EVERY over the same connection. TLS keeps the order of
+/// frames, so a mark that arrives after an answer stamped t was sent by the server after t,
+/// however long the host held the bytes: t is a lower bound on the mark's send time, and its age
+/// bounds the delay. Marks before the first answer of a connection are undated and never fire.
+#[derive(Default)]
+pub struct StreamClock {
+    server_ms: Option<u64>,
+}
+
+/// One frame of the mark stream, read.
+#[derive(Debug, PartialEq)]
+pub enum Frame<'a> {
+    /// Hyperliquid's time from a clock answer.
+    Clock(u64),
+    /// coin, mark (1e8), date (ms, Hyperliquid's clock).
+    Mark(&'a str, u64, u64),
+    Other,
+}
+
+impl StreamClock {
+    pub fn on_frame<'a>(&mut self, v: &'a Value) -> Frame<'a> {
+        if let Some(t) = clock_of(v) {
+            self.server_ms = Some(self.server_ms.map_or(t, |c| c.max(t)));
+            return Frame::Clock(t);
+        }
+        match (mark_of(v), self.server_ms) {
+            (Some((coin, mark)), Some(t)) => Frame::Mark(coin, mark, t),
+            _ => Frame::Other,
+        }
+    }
+}
+
 fn mark_of(v: &Value) -> Option<(&str, u64)> {
     if v.get("channel")?.as_str()? != "activeAssetCtx" {
         return None;
@@ -118,7 +164,6 @@ fn mark_of(v: &Value) -> Option<(&str, u64)> {
 async fn stream_once(
     core: &Arc<Mutex<Core>>,
     coins: &[String],
-    times: &MarkTimes,
     exchange: &Arc<AsyncMutex<Http>>,
     fired: &mpsc::Sender<FiredReport>,
 ) -> Result<(), String> {
@@ -128,7 +173,10 @@ async fn stream_once(
         ws.send(Message::text(sub.to_string())).await.map_err(|e| e.to_string())?;
     }
     log!("marks: subscribed {:?}", coins);
-    let mut ping = tokio::time::interval(Duration::from_secs(30));
+    // The clock requests also keep the connection busy, so no separate ping.
+    let mut tick = tokio::time::interval(CLOCK_EVERY);
+    let mut clock = StreamClock::default();
+    let mut req = 0u64;
     let mut first = true;
     let mut last_rx = Instant::now();
     loop {
@@ -143,14 +191,20 @@ async fn stream_once(
                     continue;
                 };
                 let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
-                let Some((coin, mark)) = mark_of(&v) else { continue };
+                let (coin, mark, dated) = match clock.on_frame(&v) {
+                    Frame::Mark(coin, mark, dated) => (coin, mark, dated),
+                    Frame::Clock(t) => {
+                        core.lock().unwrap().on_clock(t);
+                        continue;
+                    }
+                    Frame::Other => continue,
+                };
                 let recv_ms = now_ms();
-                times.lock().unwrap().insert(coin.to_string(), recv_at);
                 if first {
-                    log!("marks: first activeAssetCtx mark for {coin}");
+                    log!("marks: first dated mark for {coin}, {} ms behind Hyperliquid's clock", recv_ms as i64 - dated as i64);
                     first = false;
                 }
-                let fires = core.lock().unwrap().on_mark(coin, mark, recv_ms);
+                let fires = core.lock().unwrap().on_mark(coin, mark, dated, recv_ms);
                 for f in fires {
                     let exchange = exchange.clone();
                     let fired = fired.clone();
@@ -161,14 +215,17 @@ async fn stream_once(
                     });
                 }
             }
-            _ = ping.tick() => ws.send(Message::text(r#"{"method":"ping"}"#)).await.map_err(|e| e.to_string())?,
+            _ = tick.tick() => {
+                req += 1;
+                ws.send(Message::text(clock_request(req, &coins[0]))).await.map_err(|e| e.to_string())?;
+            }
             _ = tokio::time::sleep_until(deadline) => return Err("read deadline".into()),
         }
     }
 }
 
 /// Streams marks for the coins in Config; resubscribes when the coin list changes.
-pub async fn run(core: Arc<Mutex<Core>>, times: MarkTimes, exchange: Arc<AsyncMutex<Http>>, fired: mpsc::Sender<FiredReport>) {
+pub async fn run(core: Arc<Mutex<Core>>, exchange: Arc<AsyncMutex<Http>>, fired: mpsc::Sender<FiredReport>) {
     let mut backoff = 1;
     loop {
         let coins = core.lock().unwrap().coins();
@@ -190,7 +247,7 @@ pub async fn run(core: Arc<Mutex<Core>>, times: MarkTimes, exchange: Arc<AsyncMu
             }
         };
         tokio::select! {
-            r = stream_once(&core, &coins, &times, &exchange, &fired) => if let Err(e) = r { log!("marks: stream dropped: {e}") },
+            r = stream_once(&core, &coins, &exchange, &fired) => if let Err(e) = r { log!("marks: stream dropped: {e}") },
             _ = watch => log!("marks: coin list changed"),
         }
         if started.elapsed() > Duration::from_secs(60) {
@@ -221,5 +278,24 @@ mod tests {
         assert_eq!(mark_of(&v), Some(("BTC", 9_123_450_000_000)));
         let v: Value = serde_json::from_str(r#"{"channel":"subscriptionResponse","data":{}}"#).unwrap();
         assert_eq!(mark_of(&v), None);
+    }
+
+    /// I4: marks are dated by the newest clock answer before them on the connection; none before
+    /// the first answer; an older answer never moves the clock back.
+    #[test]
+    fn marks_are_dated_by_the_last_clock_answer_on_the_stream() {
+        let frame = |s: &str| serde_json::from_str::<Value>(s).unwrap();
+        let mark = frame(r#"{"channel":"activeAssetCtx","data":{"coin":"BTC","ctx":{"markPx":"91234.5"}}}"#);
+        let answer = |t: u64| frame(&format!(r#"{{"channel":"post","data":{{"id":1,"response":{{"type":"info","payload":{{"type":"l2Book","data":{{"coin":"BTC","time":{t},"levels":[[],[]]}}}}}}}}}}"#));
+        let mut c = StreamClock::default();
+        assert_eq!(c.on_frame(&mark), Frame::Other, "undated before the first answer");
+        assert_eq!(c.on_frame(&answer(1_000)), Frame::Clock(1_000));
+        assert_eq!(c.on_frame(&mark), Frame::Mark("BTC", 9_123_450_000_000, 1_000));
+        assert_eq!(c.on_frame(&answer(900)), Frame::Clock(900));
+        assert_eq!(c.on_frame(&mark), Frame::Mark("BTC", 9_123_450_000_000, 1_000), "never back");
+        assert_eq!(c.on_frame(&answer(2_500)), Frame::Clock(2_500));
+        assert_eq!(c.on_frame(&mark), Frame::Mark("BTC", 9_123_450_000_000, 2_500));
+        let req: Value = serde_json::from_str(&clock_request(7, "BTC")).unwrap();
+        assert_eq!(req["request"]["payload"]["type"], "l2Book");
     }
 }

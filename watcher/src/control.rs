@@ -4,9 +4,9 @@
 //! Message reference: watcher/README.md.
 
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::VecDeque,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use base64::Engine;
@@ -16,7 +16,7 @@ use tokio::sync::mpsc;
 
 use crate::keys::open_trade_key_request;
 use crate::log;
-use crate::marks::{FiredReport, MarkTimes};
+use crate::marks::FiredReport;
 use crate::net;
 use crate::nsm;
 use crate::state::Core;
@@ -50,17 +50,12 @@ pub fn hello_update(core: &Core, last: &mut Value) -> Option<Value> {
     Some(h)
 }
 
-pub fn heartbeat(core: &Core, seq: u64, times: &HashMap<String, Instant>) -> Value {
-    let ages: serde_json::Map<String, Value> = core
-        .coins()
-        .into_iter()
-        .map(|c| {
-            let age = times.get(&c).map(|t| json!(t.elapsed().as_millis() as u64)).unwrap_or(Value::Null);
-            (c, age)
-        })
-        .collect();
+/// `mark_age_ms` is the age of each coin's last applied mark by Hyperliquid's clock, so a host
+/// that delays the stream shows up here instead of hiding behind fresh local receive times.
+pub fn heartbeat(core: &Core, seq: u64, now: u64) -> Value {
+    let ages: serde_json::Map<String, Value> = core.mark_ages(now).into_iter().map(|(c, age)| (c, json!(age))).collect();
     let ids: Vec<String> = core.armed_ids().iter().map(hex::encode).collect();
-    json!({"type": "hb", "seq": seq, "ts": now_ms(), "x25519": hex::encode(core.x25519_pub),
+    json!({"type": "hb", "seq": seq, "ts": now, "x25519": hex::encode(core.x25519_pub),
         "stops": ids.len(), "ids": ids, "secret_state": core.secret_state(), "mark_age_ms": ages})
 }
 
@@ -140,7 +135,6 @@ async fn flush_fired<W: AsyncWrite + Unpin>(wr: &mut W, unsent: &mut VecDeque<Fi
 
 async fn session(
     core: &Arc<Mutex<Core>>,
-    times: &MarkTimes,
     refresh: &mpsc::Sender<()>,
     fired_rx: &mut mpsc::Receiver<FiredReport>,
     unsent: &mut VecDeque<FiredReport>,
@@ -168,13 +162,14 @@ async fn session(
                 if let Some(h) = update {
                     wr.write_all(send(h).as_bytes()).await.map_err(|e| e.to_string())?;
                 }
-                // No heartbeat on chain data the watcher cannot vouch for (it also holds fires then):
-                // to the relayer it looks down, and the backstop takes over.
+                // No heartbeat on chain data or marks the watcher cannot vouch for (it also holds
+                // fires then): to the relayer it looks down, and the backstop takes over.
                 let beat = {
                     let c = core.lock().unwrap();
-                    c.chain_fresh().then(|| {
+                    let now = now_ms();
+                    (c.chain_fresh() && c.marks_fresh(now)).then(|| {
                         *seq += 1;
-                        heartbeat(&c, *seq, &times.lock().unwrap())
+                        heartbeat(&c, *seq, now)
                     })
                 };
                 if let Some(m) = beat {
@@ -203,11 +198,11 @@ async fn session(
 }
 
 /// Keeps the control connection up. Fire reports queue while it is down.
-pub async fn run(core: Arc<Mutex<Core>>, times: MarkTimes, refresh: mpsc::Sender<()>, mut fired_rx: mpsc::Receiver<FiredReport>) {
+pub async fn run(core: Arc<Mutex<Core>>, refresh: mpsc::Sender<()>, mut fired_rx: mpsc::Receiver<FiredReport>) {
     let mut seq = 0u64;
     let mut unsent = VecDeque::new();
     loop {
-        if let Err(e) = session(&core, &times, &refresh, &mut fired_rx, &mut unsent, &mut seq).await {
+        if let Err(e) = session(&core, &refresh, &mut fired_rx, &mut unsent, &mut seq).await {
             log!("control: {e}");
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -241,7 +236,7 @@ mod tests {
     #[test]
     fn heartbeat_carries_ids_counts_and_ages_only() {
         let c = core();
-        let hb = heartbeat(&c.lock().unwrap(), 7, &HashMap::new());
+        let hb = heartbeat(&c.lock().unwrap(), 7, 1_700_000_000_000);
         let keys: Vec<&str> = hb.as_object().unwrap().keys().map(|k| k.as_str()).collect();
         assert_eq!(keys.len(), 8, "{keys:?}");
         assert_eq!(hb["mark_age_ms"]["BTC"], Value::Null);

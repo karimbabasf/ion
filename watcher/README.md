@@ -1,6 +1,6 @@
 # Ion watcher (G2)
 
-A Rust program that runs in an AWS Nitro Enclave on the G2 host. It holds the stops sealed to its key in memory, watches Hyperliquid testnet marks, and fires each stop once as an IOC order signed with a per-user trade key. Its X25519 key never leaves the enclave; clients check its attestation document (PCRs in `pcrs.json`) before sealing anything to it. Contract: `docs/g2-design.md`, Watcher section. Decisions and evidence: `NOTES.md`.
+A Rust program that runs in an AWS Nitro Enclave on the G2 host. It holds the stops sealed to its key in memory, watches Hyperliquid testnet marks, and fires each stop once as a reduce-only IOC order signed with a per-user trade key (a stop that is not reduce-only is never armed). Its X25519 key never leaves the enclave; clients check its attestation document (PCRs in `pcrs.json`) before sealing anything to it. Contract: `docs/g2-design.md`, Watcher section. Decisions and evidence: `NOTES.md`.
 
 Production deployment: program `BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU` on Solana devnet, baked into the image together with the MXE key (`src/config.rs`, written by `scripts/bake-config.sh`).
 
@@ -40,6 +40,10 @@ security find-generic-password -s ion-hl-testnet-wallet-2 -a ion -w | cargo run 
 
 Feature `local` (TCP instead of vsock, no NSM) exists only for Mac runs; the image is built without it.
 
+## Marks and time
+
+`activeAssetCtx` frames carry no time, so the mark stream sends an `l2Book` info request over the same WebSocket every 500 ms and reads Hyperliquid's `time` from each answer. TLS keeps frame order, so a mark is dated by the newest answer before it (a lower bound on when Hyperliquid sent it). A mark fires nothing when its date is more than 3 s behind the enclave clock (corrected against the NSM timestamp when off by more than 250 ms), when it is older than a mark already applied for that coin, or, per stop, when it is dated inside or before the Solana second the stop was created in (`Stop.created_at`). Residual: a host can still delay the stream by up to about 3 s minus the normal lag (p99 1.75 s on the Tokyo host) without being noticed.
+
 ## Control channel
 
 JSON lines over vsock (enclave is the client). Lines over 16 KiB drop the connection. Nothing on this channel carries a key, a seed, or the trigger, size, coin or side of a live stop.
@@ -49,7 +53,7 @@ Enclave to relayer:
 | Message | Fields |
 |---|---|
 | `hello` | `x25519`, `secret_state`, `store_secret?{pubkey, nonce, cts[2]}`. Sent on connect and again whenever any field changes. `nonce` is the hex of the 16 little-endian bytes of a u128 below 2^64. |
-| `hb` | every 5 s while the chain view is fresh (last full sweep started under 65 s ago; otherwise no hb and no fires, so the backstop takes over): `seq`, `ts`, `x25519`, `stops` (armed count), `ids` (armed stop ids, sorted, hex), `secret_state`, `mark_age_ms{coin: ms or null}` |
+| `hb` | every 5 s while the chain view and the marks are fresh (last full sweep started under 65 s ago, and Hyperliquid's clock on the mark stream under 3 s old; otherwise no hb and no fires, so the backstop takes over): `seq`, `ts`, `x25519`, `stops` (armed count), `ids` (armed stop ids, sorted, hex), `secret_state`, `mark_age_ms{coin: ms or null}` (age of the last applied mark by Hyperliquid's clock, so a delayed stream shows here) |
 | `fired` | `id`, `recv_ms`, `sent_ms`, `ack_ms`, `recv_to_ack_us`, `ok`, `oid`, `err_kind`. Queued while the channel is down and resent on reconnect, so the same id can arrive twice: dedupe by id. |
 | `resp` | `rid` plus the answer to a request |
 
