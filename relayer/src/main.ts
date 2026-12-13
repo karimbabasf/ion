@@ -25,6 +25,7 @@ const backstop = new Backstop(feeds, pythKey, async (windows, reason) => {
   if (fired.length) emit("backstop_fired", { ids: fired, reason });
 });
 const watcher = new Watcher(chain, backstop);
+chain.onEvent = (e) => { if (e.name === "StopCancelled" || e.name === "StopRetired") watcher.refresh(String(e.name)); };
 
 // Port 7000 is shared with the watcher agent's stub until its gate is done: off unless asked.
 if (process.env.ION_CONTROL === "1") {

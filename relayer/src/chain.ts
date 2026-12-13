@@ -35,6 +35,8 @@ function plainEvent(e: { name: string; data: any }): Record<string, unknown> {
 
 export class Chain {
   readonly ion: Ion;
+  /** Called for every decoded program event (after the SSE emit). */
+  onEvent: ((e: Record<string, unknown>) => void) | undefined;
   #claims: BNType[] = [];
   #claimTimer: ReturnType<typeof setInterval>;
 
@@ -74,7 +76,7 @@ export class Chain {
       ok: !cb.callback_err, err: cb.callback_err ? errText(JSON.stringify(cb.callback_err)) : undefined,
       events: events.map((e) => String(e.name)),
     });
-    for (const e of events) emit("chain", e);
+    for (const e of events) { emit("chain", e); this.onEvent?.(e); }
     if (cb.callback_err) throw new Error(`${circuit} callback: ${errText(JSON.stringify(cb.callback_err))}`);
     return cb;
   }
@@ -86,7 +88,7 @@ export class Chain {
     const full = await this.ion.txResult(r.sig, true);
     const events = this.ion.decodeEvents(full.logs ?? []).map(pascal).map(plainEvent);
     record("tx", { ix: name, ...label, sig: r.sig, ms: Date.now() - t0, fee: r.fee });
-    for (const e of events) emit("chain", e);
+    for (const e of events) { emit("chain", e); this.onEvent?.(e); }
     return { sig: r.sig, events };
   }
 

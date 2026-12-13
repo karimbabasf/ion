@@ -46,6 +46,13 @@ export class Watcher {
     record("watcher_hello", { x25519: m.x25519, secret_state: m.secret_state, store_secret: !!m.store_secret });
     this.#hello.set(m.x25519, m);
     this.#latest = m.x25519;
+    // The registered enclave re-offers its seed after a reset_secret: store and seal it again.
+    if (m.x25519 === this.attestedKey && m.store_secret && !this.#onboarding) {
+      this.#onboarding = this.#reseed(m)
+        .catch((e) => record("reseed_error", { x25519: m.x25519, err: errText(e) }))
+        .finally(() => { this.#onboarding = undefined; });
+      return;
+    }
     this.#maybeOnboard(m.x25519);
   }
 
@@ -72,6 +79,25 @@ export class Watcher {
   }
 
   disconnected(): void { emit("watcher", { connected: false }); }
+
+  /** Closed stop accounts get no programSubscribe notification: tell the enclave to re-read. */
+  refresh(reason: string): void {
+    if (!this.control?.connected) return;
+    this.control.request("refresh", {}, 5_000)
+      .then(() => record("refresh_sent", { reason }))
+      .catch((e) => record("refresh_error", { reason, err: errText(e) }));
+  }
+
+  async #reseed(m: Hello): Promise<void> {
+    const st = await this.#chain.watcherState();
+    if (st.secret !== "empty" || st.x25519 !== m.x25519) { record("reseed_skipped", { secret: st.secret }); return; }
+    const t0 = Date.now();
+    const nonce = BigInt("0x" + Buffer.from(m.store_secret!.nonce, "hex").reverse().toString("hex")).toString();
+    const store = await this.#chain.storeSecret(m.store_secret!.pubkey, nonce, m.store_secret!.cts);
+    const seal = await this.#chain.sealSecret();
+    record("reseeded", { x25519: m.x25519, store_sig: store.callback_sig ?? "", seal_sig: seal.callback_sig ?? "", ms: Date.now() - t0 });
+    emit("watcher", { reseeded: true, x25519: m.x25519 });
+  }
 
   #failedAt = new Map<string, number>();
 

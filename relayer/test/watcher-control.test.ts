@@ -22,6 +22,7 @@ function fakeChain() {
     stops: async () => ["aa", "bb"].map((id) => ({ id, status: "live", sealedEpoch: st.epoch })),
     reseal: async (ids: string[]) => { calls.push(`reseal:${ids.length}`); return [{ callback_sig: "r1" }, { callback_sig: "r2" }]; },
     retireStop: async (id: string) => { calls.push(`retire:${id}`); return { sig: "rt" }; },
+    resetSecret: () => { st.secret = "empty"; },
   };
   return chain;
 }
@@ -48,7 +49,10 @@ test("new enclave: attest, register, store and seal the seed, reseal every live 
   w.control = new Control({ hello: (m) => w.hello(m), heartbeat: (m) => w.heartbeat(m), fired: (m) => w.fired(m), disconnected: () => w.disconnected() });
   await w.control.listen(port);
   try {
-  const e = await enclave(port, (m, send) => { if (m.type === "attest") send({ type: "resp", rid: m.rid, doc: Buffer.from(K1).toString("base64") }); });
+  const e = await enclave(port, (m, send) => {
+    if (m.type === "attest") send({ type: "resp", rid: m.rid, doc: Buffer.from(K1).toString("base64") });
+    if (m.type === "refresh") send({ type: "resp", rid: m.rid, ok: true });
+  });
   e.send({ type: "hb", seq: 0, ts: Date.now(), x25519: K1, stops: 0, ids: [], secret_state: "empty" });
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(backstop.beats, 0, "a heartbeat from an unregistered key does not count");
@@ -65,6 +69,16 @@ test("new enclave: attest, register, store and seal the seed, reseal every live 
   e.send({ type: "fired", id: "aa", recv_ms: 1, sent_ms: 2, ack_ms: 3, recv_to_ack_us: 2000, ok: true, oid: 9 });
   e.send({ type: "fired", id: "bb", recv_ms: 1, sent_ms: 2, ack_ms: 3, recv_to_ack_us: 2000, ok: false, err_kind: "rejected" });
   await until(() => chain.calls.includes("retire:aa"));
+  // A refresh request reaches the enclave and its answer resolves.
+  w.refresh("StopRetired");
+  // After a reset_secret the registered enclave re-offers its seed: stored and sealed again.
+  chain.calls.length = 0;
+  chain.resetSecret();
+  e.send({ type: "hello", x25519: K1, secret_state: "offered", store_secret: { pubkey: "33".repeat(32), nonce: "06".padEnd(32, "0"), cts: ["44".repeat(32), "55".repeat(32)] } });
+  await until(() => chain.calls.includes("seal_secret"));
+  assert.deepEqual(chain.calls, ["store_secret", "seal_secret"]);
+  chain.calls.length = 0;
+  chain.calls.push("retire:aa");
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(chain.calls.filter((c: string) => c.startsWith("retire")).length, 1, "retired once, failed fire not retired");
   // Restart: a new key in a heartbeat triggers onboarding with the stored seed (no store_secret).
