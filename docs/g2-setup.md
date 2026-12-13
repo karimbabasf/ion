@@ -13,6 +13,9 @@ security find-generic-password -s <service> -a ion -w
 | Solana devnet RPC (Helius, free plan: 1M credits a month) | Keychain `ion-solana-devnet-rpc` (full URL with key) | `getHealth` returned `ok`; `getGenesisHash` returned `EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG` (devnet) |
 | G2 devnet wallet | `~/.config/solana/ion-g2.json`, pubkey `5mx3rhWx6hm5dgCFcKiykAt3ErtvkpKkJkDUCGNPJWNL` | `solana balance` = 3 SOL (before the Pyth run) |
 | Pyth API key (Pyth Terminal, Elite plan trial) | Keychain `ion-pyth-api-key` | Hermes returned a signed BTC/USD update; posted and verified on devnet (below) |
+| AWS account | Account `150239151135`, created 2026-12-13, Free plan with 100 USD credits until 2027-06-13 | `aws freetier get-account-plan-state` |
+| AWS CLI profile `ion` (IAM user `ion-g2-cli`, policy `IonG2WatcherEC2` from `spikes/g2-setup/aws/iam-policy.json`) | `~/.aws/config` `[profile ion]`, region ap-northeast-1; the access key sits in Keychain `ion-aws-g2-cli` and is read by `credential_process`; there is no `~/.aws/credentials` file | `sts get-caller-identity` = `user/ion-g2-cli`. Dry runs: tagged `c7g.large` with enclaves = allowed; untagged = denied; `c7g.4xlarge` = denied; `iam list-users` = denied |
+| Billing alert | AWS Budget `ion-monthly-50`: 50 USD a month, email at 80% and 100% actual and 100% forecast | Created by `setup-iam.sh` |
 | Pyth pull update on devnet | `spikes/g2-setup/pyth/post-btc-update.mjs`, results in `spikes/g2-setup/pyth/results.jsonl` | One BTC/USD update posted with full Wormhole verification, read back on chain, accounts closed |
 
 ### Pyth facts
@@ -30,6 +33,29 @@ security find-generic-password -s <service> -a ion -w
 | On-chain check | `PriceUpdateV2` feed id matched, price equal to the Hermes price, verification level `full` |
 
 Run it again: `cd spikes/g2-setup && npm ci && node pyth/post-btc-update.mjs`. The receiver SDK declares Node ^24 (we run 26, works) and is loaded through its CJS build. `package.json` overrides `jito-ts`'s pinned `@solana/web3.js` 1.77 (its `rpc-websockets` import crashes on load); nothing here uses jito-ts.
+
+## AWS watcher host
+
+The policy lets profile `ion` run only instances tagged `Project=ion-g2` in ap-northeast-1, of these types: c7g/c6g/m7g large and xlarge, c7i/c6i/m6i xlarge. It can stop, start and terminate only those, and manage only its own tagged security group, key pair and volumes. To widen it, edit `iam-policy.json` and re-run `setup-iam.sh` after `aws login --profile ion-admin` (root console session; log out after with `aws logout --profile ion-admin`). The admin session was logged out after setup.
+
+| Fact | Value |
+|---|---|
+| Nitro Enclaves capable types in ap-northeast-1 | 841 (families include c6g, c7g, c8g, c9g, m7g, c6i, c7i, m6i) |
+| vCPU quota, Running On-Demand Standard instances (L-1216C47A) | 5 vCPUs: one 2 or 4 vCPU watcher fits |
+| Default type | `c7g.large`: 2 vCPU Graviton3, 4 GiB. Enclave gets 1 vCPU and 2 GiB (AWS allows 1 vCPU on 2-vCPU Graviton) |
+| Price (AWS Pricing API, on demand, Linux, Tokyo) | c6g.large 0.0856, c7g.large 0.0910, c8g.large 0.1001, c7g.xlarge 0.1819, c6i.xlarge 0.2140 USD/hour. c7g.large is about 66 USD/month plus 1.54 USD for the 16 GB gp3 disk |
+| Free plan | Credits (100 USD) pay for the instance until they run out or 2027-06-13; then the account must be upgraded to the paid plan |
+
+Commands (nothing has been launched):
+
+```
+spikes/g2-setup/aws/launch-watcher.sh             # plan and price only, creates nothing
+spikes/g2-setup/aws/launch-watcher.sh --yes       # launches c7g.large; TYPE=c7g.xlarge to change
+spikes/g2-setup/aws/teardown-watcher.sh --dry-run # list what exists
+spikes/g2-setup/aws/teardown-watcher.sh           # terminate everything tagged ion-g2 and prove it is gone
+```
+
+Launch makes an ed25519 key at `~/.ssh/ion-g2-watcher`, a security group open only to SSH from the launching machine's public IP, IMDSv2 only, an encrypted 16 GB gp3 root disk, and user data that installs `aws-nitro-enclaves-cli` and its devel package, sets the allocator, and enables the allocator and Docker. Launch only with Karim's yes on that exact action and cost.
 
 ## Blocked or limited
 
