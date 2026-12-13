@@ -172,6 +172,11 @@ impl Http {
 
 pub type Ws = tokio_tungstenite::WebSocketStream<TlsStream<Raw>>;
 
+/// A WebSocket with nothing received for this long is dropped and redialed. Both streams see
+/// traffic far more often (marks about every second, pongs to our pings every 20 or 30 s), so
+/// only a stalled connection hits it.
+pub const WS_READ_DEADLINE: Duration = Duration::from_secs(60);
+
 /// A WebSocket over TLS to `ep` at `path`.
 pub async fn ws(ep: &Endpoint, path: &str) -> io::Result<Ws> {
     let stream = tls(ep).await?;

@@ -7,10 +7,12 @@
 //          {type: "trade_key", rid, client_pub, box_nonce, box} (hex fields).
 // Answer:  {address, doc}: doc must verify (attestation.ts) with nonce = challenge,
 //          public_key = the watcher's attested X25519 key, and
-//          user_data = sha256("ion-trade-key-v1" || key_id_le8 || address20).
+//          user_data = HKDF-SHA256(X25519(client, watcher), salt "ion-trade-key-v1",
+//          info "user_data" || key_id_le8 || address20): keyed, so the relayer, which sees the
+//          address and the document, cannot test key_id guesses against it.
 //
 //   node verify/trade-key.ts --self-test
-import { createCipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes } from "node:crypto";
+import { createCipheriv, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { verifyAttestation } from "./attestation.ts";
@@ -41,13 +43,15 @@ function keyIdLe(keyId: bigint): Buffer {
   return b;
 }
 
-export function userData(keyId: bigint, address: Uint8Array): Uint8Array {
-  return createHash("sha256").update(LABEL).update(keyIdLe(keyId)).update(address).digest();
+/** `shared` is X25519(client, watcher) of the request (buildRequest returns it). */
+export function userData(shared: Uint8Array, keyId: bigint, address: Uint8Array): Uint8Array {
+  const info = Buffer.concat([Buffer.from("user_data"), keyIdLe(keyId), address]);
+  return new Uint8Array(hkdfSync("sha256", shared, LABEL, info, 32));
 }
 
 export type TradeKeyRequest = { type: "trade_key"; rid: string; client_pub: string; box_nonce: string; box: string };
 
-/** Builds the request. Keep `challenge` and `keyId` to check the answer. */
+/** Builds the request. Keep `challenge`, `keyId` and `shared` (secret) to check the answer. */
 export function buildRequest(watcherPub: Uint8Array, keyId: bigint, opts: { clientPriv?: Uint8Array; boxNonce?: Uint8Array; challenge?: Uint8Array; rid?: string } = {}) {
   const client = opts.clientPriv ? x25519Private(opts.clientPriv) : generateKeyPairSync("x25519").privateKey;
   const shared = diffieHellman({ privateKey: client, publicKey: x25519Public(watcherPub) });
@@ -64,13 +68,13 @@ export function buildRequest(watcherPub: Uint8Array, keyId: bigint, opts: { clie
     box_nonce: Buffer.from(boxNonce).toString("hex"),
     box: sealed.toString("hex"),
   };
-  return { request, challenge: Uint8Array.from(challenge), keyId };
+  return { request, challenge: Uint8Array.from(challenge), keyId, shared: Uint8Array.from(shared) };
 }
 
 /** Checks the enclave's answer and returns the agent address to approve. Throws on any mismatch. */
 export function checkResponse(
   resp: { address?: string; doc?: string; err?: string },
-  ctx: { watcherPub: Uint8Array; keyId: bigint; challenge: Uint8Array; pcrs: Pcrs; maxAgeMs?: number },
+  ctx: { watcherPub: Uint8Array; keyId: bigint; challenge: Uint8Array; shared: Uint8Array; pcrs: Pcrs; maxAgeMs?: number },
 ): string {
   if (resp.err) throw new Error(`watcher error: ${resp.err}`);
   if (!resp.address || !/^0x[0-9a-f]{40}$/.test(resp.address)) throw new Error("address missing or not lowercase hex");
@@ -80,7 +84,7 @@ export function checkResponse(
     pcrs: ctx.pcrs,
     nonce: ctx.challenge,
     publicKey: ctx.watcherPub,
-    userData: userData(ctx.keyId, address),
+    userData: userData(ctx.shared, ctx.keyId, address),
     maxAgeMs: ctx.maxAgeMs ?? 300_000,
   });
   return resp.address;
@@ -91,18 +95,18 @@ function selfTest(dir: URL) {
   // here must be byte-identical, so the enclave opens what the phone seals.
   const v = JSON.parse(readFileSync(new URL("fixtures/trade-key-vector.json", dir), "utf8"));
   const h = (s: string) => Buffer.from(s, "hex");
-  const { request } = buildRequest(h(v.watcher_pub), BigInt(v.key_id), { clientPriv: h(v.client_priv), boxNonce: h(v.box_nonce), challenge: h(v.challenge), rid: "t" });
+  const { request, shared } = buildRequest(h(v.watcher_pub), BigInt(v.key_id), { clientPriv: h(v.client_priv), boxNonce: h(v.box_nonce), challenge: h(v.challenge), rid: "t" });
   if (request.box !== v.box) throw new Error(`box differs from the Rust vector:\n ts   ${request.box}\n rust ${v.box}`);
   if (request.client_pub !== v.client_pub) throw new Error("client_pub differs");
   console.log("pass: TS box is byte-identical to the Rust vector");
-  if (Buffer.from(userData(BigInt(v.key_id), h(v.address.slice(2)))).toString("hex") !== v.user_data) throw new Error("user_data differs");
+  if (Buffer.from(userData(shared, BigInt(v.key_id), h(v.address.slice(2)))).toString("hex") !== v.user_data) throw new Error("user_data differs");
   console.log("pass: user_data matches the Rust vector");
 
   // Binding checks against a real attestation document: it has no user_data and another nonce, so
   // a forged trade_key answer built from it must fail.
   const fx = JSON.parse(readFileSync(new URL("fixtures/attestation.json", dir), "utf8"));
   const pcrs = JSON.parse(readFileSync(new URL("../pcrs.json", dir), "utf8")).measurements;
-  const ctx = { watcherPub: h(fx.x25519), keyId: 7n, challenge: h(fx.nonce).subarray(0, 16), pcrs, maxAgeMs: Number.MAX_SAFE_INTEGER };
+  const ctx = { watcherPub: h(fx.x25519), keyId: 7n, challenge: h(fx.nonce).subarray(0, 16), shared: randomBytes(32), pcrs, maxAgeMs: Number.MAX_SAFE_INTEGER };
   for (const [what, resp] of [
     ["an attest document replayed as a trade_key answer", { address: "0x" + "11".repeat(20), doc: fx.doc_b64 }],
     ["an uppercase address", { address: "0x" + "AB".repeat(20), doc: fx.doc_b64 }],

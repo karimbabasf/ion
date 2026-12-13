@@ -2,6 +2,7 @@
 //! Everything that decides whether a stop is armed or fired lives here and is unit tested.
 
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use k256::ecdsa::SigningKey;
 use x25519_dalek::{PublicKey, StaticSecret};
@@ -13,6 +14,11 @@ use crate::rescue::RescueCipher;
 
 /// Limit price distance from the mark for a fire (docs/g2-design.md: mark -/+ 5%).
 pub const SLIPPAGE_BPS: u64 = 500;
+
+/// Chain data older than this (from the start of the last full sweep) stops fires and heartbeats.
+/// A watcher that cannot see cancels and backstop fires must look down, so the backstop takes over
+/// instead of the watcher firing on stale state. Two sweep periods plus slack.
+pub const CHAIN_MAX_AGE: Duration = Duration::from_secs(65);
 
 /// A stop as the phone encrypted it (StopData minus cancel_key, which only the MXE sees).
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +119,8 @@ pub struct Core {
     fired: HashSet<[u8; 16]>,
     sz_decimals: HashMap<String, u32>,
     last_nonce: u64,
+    /// Start of the last sweep that read Config, Secret and every Stop.
+    last_sweep: Option<Instant>,
 }
 
 impl Core {
@@ -134,6 +142,7 @@ impl Core {
             fired: HashSet::new(),
             sz_decimals: HashMap::new(),
             last_nonce: 0,
+            last_sweep: None,
         }
     }
 
@@ -181,6 +190,18 @@ impl Core {
         ids.sort_unstable();
         ids.dedup();
         ids
+    }
+
+    /// A sweep that started at `started` read every account and was applied.
+    pub fn on_sweep(&mut self, started: Instant) {
+        if self.last_sweep.is_none_or(|t| started > t) {
+            self.last_sweep = Some(started);
+        }
+    }
+
+    /// The chain view is recent enough to fire on and to report healthy.
+    pub fn chain_fresh(&self) -> bool {
+        self.last_sweep.is_some_and(|t| t.elapsed() < CHAIN_MAX_AGE)
     }
 
     pub fn set_sz_decimals(&mut self, m: HashMap<String, u32>) {
@@ -298,6 +319,9 @@ impl Core {
 
     /// A mark for `coin`. Every armed stop it crosses fires once, here and now.
     pub fn on_mark(&mut self, coin: &str, mark_e8: u64, now_ms: u64) -> Vec<Fire> {
+        if !self.chain_fresh() {
+            return vec![];
+        }
         let Some(cfg) = &self.config else { return vec![] };
         let Some(idx) = cfg.coins.iter().position(|c| c.name == coin) else { return vec![] };
         let asset = cfg.coins[idx].hl_asset;
@@ -371,6 +395,7 @@ mod tests {
         core.set_sz_decimals([("BTC".to_string(), 5), ("ETH".to_string(), 4)].into());
         let me = core.x25519_pub;
         core.on_config(parse_config(&build::config(me, 3, &[("BTC", 3), ("ETH", 4)])).unwrap());
+        core.on_sweep(Instant::now());
         (core, mxe)
     }
 
@@ -523,6 +548,21 @@ mod tests {
         assert_eq!(core.secret_state(), "mismatch");
         assert!(core.trade_key_address(77).is_none());
         assert_eq!(core.on_mark("BTC", 1, 1).len(), 1, "armed stops still fire with the confirmed seed");
+    }
+
+    #[test]
+    fn stale_chain_data_holds_fires_until_a_sweep_lands() {
+        let (mut core, mxe) = setup();
+        ready(&mut core, &mxe);
+        core.on_stop([1; 32], Some(stop_account(&core, &mxe, 1, &btc_stop(), 555, 0)));
+        core.last_sweep = Instant::now().checked_sub(CHAIN_MAX_AGE + Duration::from_secs(1));
+        assert!(!core.chain_fresh());
+        assert!(core.on_mark("BTC", 1, 1).is_empty(), "a cancel may be in the chain data it cannot see");
+        assert_eq!(core.armed(), 1, "held, not dropped");
+        core.on_sweep(Instant::now().checked_sub(CHAIN_MAX_AGE * 2).unwrap());
+        assert!(!core.chain_fresh(), "an older sweep never moves freshness back");
+        core.on_sweep(Instant::now());
+        assert_eq!(core.on_mark("BTC", 1, 2).len(), 1);
     }
 
     #[test]

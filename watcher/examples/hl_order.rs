@@ -11,7 +11,7 @@
 //! The wallet key is read from stdin and never printed. Opens a long of about 12 USDC notional on
 //! BTC and closes it with a reduce-only IOC.
 
-use std::{io::Read, time::Duration};
+use std::{io::Read, time::{Duration, Instant}};
 
 use futures_util::{SinkExt, StreamExt};
 use ion_watcher::{
@@ -91,6 +91,7 @@ async fn main() {
     core.set_sz_decimals(marks::load_sz_decimals(&mut info).await.expect("meta"));
     let me = core.x25519_pub;
     core.on_config(parse_config(&build::config(me, 1, &[("BTC", 3)])).unwrap());
+    core.on_sweep(Instant::now()); // stands in for a chain sweep: fires need fresh chain data
     core.on_secret(parse_secret(&build::secret(0, 0, 0, [[0; 32]; 2])).unwrap());
     let offer = core.offer().unwrap();
     let to_mxe = mxe.diffie_hellman(&PublicKey::from(offer.pubkey)).to_bytes();

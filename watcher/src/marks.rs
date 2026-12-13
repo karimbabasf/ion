@@ -130,11 +130,14 @@ async fn stream_once(
     log!("marks: subscribed {:?}", coins);
     let mut ping = tokio::time::interval(Duration::from_secs(30));
     let mut first = true;
+    let mut last_rx = Instant::now();
     loop {
+        let deadline = tokio::time::Instant::from_std(last_rx + net::WS_READ_DEADLINE);
         tokio::select! {
             msg = ws.next() => {
                 let msg = msg.ok_or("closed")?.map_err(|e| e.to_string())?;
                 let recv_at = Instant::now();
+                last_rx = recv_at;
                 let Message::Text(t) = msg else {
                     if let Message::Close(_) = msg { return Err("server closed".into()) }
                     continue;
@@ -159,6 +162,7 @@ async fn stream_once(
                 }
             }
             _ = ping.tick() => ws.send(Message::text(r#"{"method":"ping"}"#)).await.map_err(|e| e.to_string())?,
+            _ = tokio::time::sleep_until(deadline) => return Err("read deadline".into()),
         }
     }
 }

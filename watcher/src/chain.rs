@@ -79,6 +79,9 @@ pub async fn sweep(http: &mut Http, core: &Arc<Mutex<Core>>) -> Result<SweepStat
     }
     if st.config {
         c.on_snapshot(parsed);
+        if st.secret {
+            c.on_sweep(t0);
+        }
     }
     st.armed = c.armed();
     st.ms = t0.elapsed().as_millis();
@@ -119,17 +122,19 @@ fn apply(core: &Arc<Mutex<Core>>, v: &Value) {
     }
 }
 
-async fn subscribe_once(core: &Arc<Mutex<Core>>, last_event: &Arc<Mutex<Instant>>) -> Result<(), String> {
+async fn subscribe_once(core: &Arc<Mutex<Core>>) -> Result<(), String> {
     let mut ws = net::ws(&net::SOLANA, "/").await.map_err(|e| e.to_string())?;
     let sub = json!({"jsonrpc": "2.0", "id": 1, "method": "programSubscribe",
         "params": [PROGRAM_ID, {"encoding": "base64", "commitment": "confirmed"}]});
     ws.send(Message::text(sub.to_string())).await.map_err(|e| e.to_string())?;
     let mut ping = tokio::time::interval(Duration::from_secs(20));
+    let mut last_rx = Instant::now();
     loop {
+        let deadline = tokio::time::Instant::from_std(last_rx + net::WS_READ_DEADLINE);
         tokio::select! {
             msg = ws.next() => {
                 let msg = msg.ok_or("closed")?.map_err(|e| e.to_string())?;
-                *last_event.lock().unwrap() = Instant::now();
+                last_rx = Instant::now();
                 match msg {
                     Message::Text(t) => {
                         if let Ok(v) = serde_json::from_str::<Value>(&t) {
@@ -146,21 +151,20 @@ async fn subscribe_once(core: &Arc<Mutex<Core>>, last_event: &Arc<Mutex<Instant>
                 }
             }
             _ = ping.tick() => ws.send(Message::Ping(Vec::new().into())).await.map_err(|e| e.to_string())?,
+            _ = tokio::time::sleep_until(deadline) => return Err("read deadline".into()),
         }
     }
 }
 
 /// Keeps the subscription up and runs a sweep every 30 s and on every `refresh`.
 pub async fn run(core: Arc<Mutex<Core>>, mut refresh: mpsc::Receiver<()>) {
-    let last_event = Arc::new(Mutex::new(Instant::now()));
     {
         let core = core.clone();
-        let last_event = last_event.clone();
         tokio::spawn(async move {
             let mut backoff = 1;
             loop {
                 let started = Instant::now();
-                if let Err(e) = subscribe_once(&core, &last_event).await {
+                if let Err(e) = subscribe_once(&core).await {
                     log!("chain: subscription dropped: {e}");
                 }
                 if started.elapsed() > Duration::from_secs(60) {

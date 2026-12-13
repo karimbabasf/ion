@@ -49,8 +49,8 @@ Enclave to relayer:
 | Message | Fields |
 |---|---|
 | `hello` | `x25519`, `secret_state`, `store_secret?{pubkey, nonce, cts[2]}`. Sent on connect and again whenever any field changes. `nonce` is the hex of the 16 little-endian bytes of a u128 below 2^64. |
-| `hb` | every 5 s: `seq`, `ts`, `x25519`, `stops` (armed count), `ids` (armed stop ids, sorted, hex), `secret_state`, `mark_age_ms{coin: ms or null}` |
-| `fired` | `id`, `recv_ms`, `sent_ms`, `ack_ms`, `recv_to_ack_us`, `ok`, `oid`, `err_kind` |
+| `hb` | every 5 s while the chain view is fresh (last full sweep started under 65 s ago; otherwise no hb and no fires, so the backstop takes over): `seq`, `ts`, `x25519`, `stops` (armed count), `ids` (armed stop ids, sorted, hex), `secret_state`, `mark_age_ms{coin: ms or null}` |
+| `fired` | `id`, `recv_ms`, `sent_ms`, `ack_ms`, `recv_to_ack_us`, `ok`, `oid`, `err_kind`. Queued while the channel is down and resent on reconnect, so the same id can arrive twice: dedupe by id. |
 | `resp` | `rid` plus the answer to a request |
 
 `secret_state`: `unknown`, `offered` (Secret empty: store `store_secret`, then `seal_secret`), `awaiting_seal`, `ready`, `mismatch` (the copy sealed to this watcher is not its seed). After a `reset_secret` the watcher offers its seed again; once confirmed, the same seed, so every approved agent key survives, and armed stops keep firing meanwhile.
@@ -62,6 +62,6 @@ Relayer to enclave (`rid`: a string up to 64 characters, or a number):
 | Request | Answer |
 |---|---|
 | `attest{rid, nonce}` (hex, 1 to 64 bytes) | `{doc}`: base64 attestation document, public_key = x25519, nonce = yours |
-| `trade_key{rid, client_pub, box_nonce, box}` | `{address, doc}` with doc.nonce = the challenge in the box and doc.user_data = sha256 over "ion-trade-key-v1", key_id_le8 and address20, concatenated; or `{err: seed_not_ready, bad_box, bad_request}`. Answered only in `ready`. |
+| `trade_key{rid, client_pub, box_nonce, box}` | `{address, doc}` with doc.nonce = the challenge in the box and doc.user_data = HKDF-SHA256(ikm X25519(client, watcher), salt "ion-trade-key-v1", info "user_data" then key_id_le8 then address20), so only the phone can check it and the relayer cannot search key_id; or `{err: seed_not_ready, bad_box, bad_request}`. Answered only in `ready`. |
 | `refresh{rid}` | `{ok: true}` and an immediate chain sweep. Send it after a cancel or retire: closed accounts are not notified, so a closed stop otherwise stays armed until the next 30 s sweep. |
 | anything else | `{err: unknown_type}` |

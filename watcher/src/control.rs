@@ -4,17 +4,17 @@
 //! Message reference: watcher/README.md.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use base64::Engine;
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 
-use crate::keys::{open_trade_key_request, trade_key_user_data};
+use crate::keys::open_trade_key_request;
 use crate::log;
 use crate::marks::{FiredReport, MarkTimes};
 use crate::net;
@@ -108,12 +108,12 @@ pub fn handle(core: &Arc<Mutex<Core>>, refresh: &mpsc::Sender<()>, line: &str) -
             let (pk, opened, address) = {
                 let c = core.lock().unwrap();
                 let opened = open_trade_key_request(c.x25519_secret(), &client_pub, &box_nonce, &sealed);
-                let address = opened.as_ref().ok().and_then(|(key_id, _)| c.trade_key_address(*key_id));
+                let address = opened.as_ref().ok().and_then(|(key_id, _, _)| c.trade_key_address(*key_id));
                 (c.x25519_pub, opened, address)
             };
-            let Ok((key_id, challenge)) = opened else { return resp(json!({"err": "bad_box"})) };
+            let Ok((key_id, challenge, request_key)) = opened else { return resp(json!({"err": "bad_box"})) };
             let Some(address) = address else { return resp(json!({"err": "seed_not_ready"})) };
-            match nsm::attestation(&pk, &challenge, Some(&trade_key_user_data(key_id, &address))) {
+            match nsm::attestation(&pk, &challenge, Some(&request_key.user_data(key_id, &address))) {
                 Ok(doc) => resp(json!({"address": crate::hl::address_hex(&address), "doc": b64(doc)})),
                 Err(e) => resp(json!({"err": e})),
             }
@@ -126,7 +126,26 @@ pub fn handle(core: &Arc<Mutex<Core>>, refresh: &mpsc::Sender<()>, line: &str) -
     }
 }
 
-async fn session(core: &Arc<Mutex<Core>>, times: &MarkTimes, refresh: &mpsc::Sender<()>, fired_rx: &mut mpsc::Receiver<FiredReport>, seq: &mut u64) -> Result<(), String> {
+/// Writes queued fire reports in order. A report whose write fails stays queued for the next
+/// session, so the relayer still learns of the fire and retires the stop.
+async fn flush_fired<W: AsyncWrite + Unpin>(wr: &mut W, unsent: &mut VecDeque<FiredReport>) -> Result<(), String> {
+    while let Some(r) = unsent.front() {
+        let mut line = fired(r).to_string();
+        line.push('\n');
+        wr.write_all(line.as_bytes()).await.map_err(|e| e.to_string())?;
+        unsent.pop_front();
+    }
+    Ok(())
+}
+
+async fn session(
+    core: &Arc<Mutex<Core>>,
+    times: &MarkTimes,
+    refresh: &mpsc::Sender<()>,
+    fired_rx: &mut mpsc::Receiver<FiredReport>,
+    unsent: &mut VecDeque<FiredReport>,
+    seq: &mut u64,
+) -> Result<(), String> {
     let stream = net::dial_control().await.map_err(|e| e.to_string())?;
     let (mut rd, mut wr) = tokio::io::split(stream);
     let send = |v: Value| {
@@ -138,6 +157,7 @@ async fn session(core: &Arc<Mutex<Core>>, times: &MarkTimes, refresh: &mpsc::Sen
     let h = hello_update(&core.lock().unwrap(), &mut last_hello).expect("the first hello differs from Null");
     wr.write_all(send(h).as_bytes()).await.map_err(|e| e.to_string())?;
     log!("control: connected, hello sent");
+    flush_fired(&mut wr, unsent).await?;
     let mut hb = tokio::time::interval(HEARTBEAT_EVERY);
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
@@ -148,12 +168,22 @@ async fn session(core: &Arc<Mutex<Core>>, times: &MarkTimes, refresh: &mpsc::Sen
                 if let Some(h) = update {
                     wr.write_all(send(h).as_bytes()).await.map_err(|e| e.to_string())?;
                 }
-                *seq += 1;
-                let m = heartbeat(&core.lock().unwrap(), *seq, &times.lock().unwrap());
-                wr.write_all(send(m).as_bytes()).await.map_err(|e| e.to_string())?;
+                // No heartbeat on chain data the watcher cannot vouch for (it also holds fires then):
+                // to the relayer it looks down, and the backstop takes over.
+                let beat = {
+                    let c = core.lock().unwrap();
+                    c.chain_fresh().then(|| {
+                        *seq += 1;
+                        heartbeat(&c, *seq, &times.lock().unwrap())
+                    })
+                };
+                if let Some(m) = beat {
+                    wr.write_all(send(m).as_bytes()).await.map_err(|e| e.to_string())?;
+                }
             }
             Some(r) = fired_rx.recv() => {
-                wr.write_all(send(fired(&r)).as_bytes()).await.map_err(|e| e.to_string())?;
+                unsent.push_back(r);
+                flush_fired(&mut wr, unsent).await?;
             }
             n = rd.read(&mut chunk) => {
                 let n = n.map_err(|e| e.to_string())?;
@@ -175,8 +205,9 @@ async fn session(core: &Arc<Mutex<Core>>, times: &MarkTimes, refresh: &mpsc::Sen
 /// Keeps the control connection up. Fire reports queue while it is down.
 pub async fn run(core: Arc<Mutex<Core>>, times: MarkTimes, refresh: mpsc::Sender<()>, mut fired_rx: mpsc::Receiver<FiredReport>) {
     let mut seq = 0u64;
+    let mut unsent = VecDeque::new();
     loop {
-        if let Err(e) = session(&core, &times, &refresh, &mut fired_rx, &mut seq).await {
+        if let Err(e) = session(&core, &times, &refresh, &mut fired_rx, &mut unsent, &mut seq).await {
             log!("control: {e}");
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -218,6 +249,33 @@ mod tests {
         assert_eq!(hb["ids"], json!([]));
     }
 
+    struct Broken;
+
+    impl AsyncWrite for Broken {
+        fn poll_write(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>, _: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+        }
+        fn poll_flush(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn fire_reports_survive_a_failed_write() {
+        let report = |b: u8| FiredReport { id: [b; 16], recv_ms: 1, sent_ms: 2, ack_ms: 3, recv_to_ack_us: 4, ok: true, oid: Some(5), err_kind: None };
+        let mut unsent = VecDeque::from([report(1), report(2)]);
+        assert!(flush_fired(&mut Broken, &mut unsent).await.is_err());
+        assert_eq!(unsent.len(), 2, "kept for the next session");
+        let mut out = Vec::new();
+        flush_fired(&mut out, &mut unsent).await.unwrap();
+        assert!(unsent.is_empty());
+        let lines: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(lines.iter().map(|v| v["id"].as_str().unwrap().to_string()).collect::<Vec<_>>(), vec![hex::encode([1u8; 16]), hex::encode([2u8; 16])]);
+    }
+
     /// A watcher that booted with the Secret stored, then saw reset_secret empty it: it offers a
     /// seed, and the next hello carries the store_secret offer.
     #[test]
@@ -253,7 +311,7 @@ mod tests {
         // A well-formed box before the seed is ready.
         let client = StaticSecret::from([6u8; 32]);
         let wpub = c.lock().unwrap().x25519_pub;
-        let sealed = crate::keys::seal_trade_key_request(&client, &wpub, &[1; 12], 5, &[2; 16]);
+        let (sealed, _) = crate::keys::seal_trade_key_request(&client, &wpub, &[1; 12], 5, &[2; 16]);
         let req = json!({"type": "trade_key", "rid": 9, "client_pub": hex::encode(PublicKey::from(&client).to_bytes()), "box_nonce": hex::encode([1u8; 12]), "box": hex::encode(&sealed)});
         let r = handle(&c, &tx, &req.to_string());
         assert_eq!(r["err"], "seed_not_ready");

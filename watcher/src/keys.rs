@@ -4,7 +4,7 @@ use chacha20poly1305::{aead::Aead, ChaCha20Poly1305, KeyInit, Nonce};
 use hkdf::Hkdf;
 use k256::ecdsa::SigningKey;
 use rand_core::{OsRng, RngCore};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroize;
 
@@ -118,14 +118,41 @@ pub enum BoxError {
     Length,
 }
 
+/// X25519(client, watcher) of one trade_key request: only the phone and the enclave hold it.
+pub struct RequestKey([u8; 32]);
+
+impl Drop for RequestKey {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl RequestKey {
+    /// What the attestation document's user_data commits to in a trade_key reply:
+    /// HKDF-SHA256(ikm = X25519(client, watcher), salt = "ion-trade-key-v1",
+    /// info = "user_data" || key_id_le8 || address20). Keyed, so the relayer, which sees the address
+    /// and the document, has nothing to test key_id guesses against (a plain hash would give it an
+    /// offline 2^64 search for a key_id, and with it orders on that user's account).
+    pub fn user_data(&self, key_id: u64, address: &[u8; 20]) -> [u8; 32] {
+        let mut info = b"user_data".to_vec();
+        info.extend(key_id.to_le_bytes());
+        info.extend(address);
+        let mut out = [0u8; 32];
+        Hkdf::<Sha256>::new(Some(TRADE_KEY_LABEL), &self.0)
+            .expand(&info, &mut out)
+            .expect("32 bytes is a valid HKDF length");
+        out
+    }
+}
+
 /// Opens a trade_key request: box = ChaCha20-Poly1305(HKDF-SHA256(X25519(client, watcher),
-/// salt "ion-trade-key-v1"), key_id_le8 || challenge16). Returns (key_id, challenge).
+/// salt "ion-trade-key-v1"), key_id_le8 || challenge16). Returns (key_id, challenge, request key).
 pub fn open_trade_key_request(
     watcher: &StaticSecret,
     client_pub: &[u8; 32],
     box_nonce: &[u8; 12],
     sealed: &[u8],
-) -> Result<(u64, [u8; 16]), BoxError> {
+) -> Result<(u64, [u8; 16], RequestKey), BoxError> {
     let shared = watcher.diffie_hellman(&PublicKey::from(*client_pub));
     if !shared.was_contributory() {
         return Err(BoxError::LowOrderKey);
@@ -141,7 +168,7 @@ pub fn open_trade_key_request(
     let key_id = u64::from_le_bytes(plain[..8].try_into().unwrap());
     let challenge: [u8; 16] = plain[8..].try_into().unwrap();
     plain.zeroize();
-    Ok((key_id, challenge))
+    Ok((key_id, challenge, RequestKey(shared.to_bytes())))
 }
 
 fn box_key(shared: &[u8; 32]) -> [u8; 32] {
@@ -152,22 +179,15 @@ fn box_key(shared: &[u8; 32]) -> [u8; 32] {
     k
 }
 
-/// What the attestation document's user_data commits to in a trade_key reply.
-pub fn trade_key_user_data(key_id: u64, address: &[u8; 20]) -> [u8; 32] {
-    let mut h = Sha256::new();
-    h.update(TRADE_KEY_LABEL);
-    h.update(key_id.to_le_bytes());
-    h.update(address);
-    h.finalize().into()
-}
-
-/// Client side of the box, for tests and the Mac-side tools (the phone's code mirrors it).
-pub fn seal_trade_key_request(client: &StaticSecret, watcher_pub: &[u8; 32], box_nonce: &[u8; 12], key_id: u64, challenge: &[u8; 16]) -> Vec<u8> {
+/// Client side of the box, for tests and the Mac-side tools (the phone's code mirrors it). Returns
+/// the box and the request key the client checks user_data with.
+pub fn seal_trade_key_request(client: &StaticSecret, watcher_pub: &[u8; 32], box_nonce: &[u8; 12], key_id: u64, challenge: &[u8; 16]) -> (Vec<u8>, RequestKey) {
     let shared = client.diffie_hellman(&PublicKey::from(*watcher_pub));
     let key = box_key(shared.as_bytes());
     let mut plain = key_id.to_le_bytes().to_vec();
     plain.extend(challenge);
-    ChaCha20Poly1305::new((&key).into()).encrypt(Nonce::from_slice(box_nonce), plain.as_slice()).unwrap()
+    let sealed = ChaCha20Poly1305::new((&key).into()).encrypt(Nonce::from_slice(box_nonce), plain.as_slice()).unwrap();
+    (sealed, RequestKey(shared.to_bytes()))
 }
 
 #[cfg(test)]
@@ -227,7 +247,7 @@ mod tests {
         let client = StaticSecret::from([0x34u8; 32]);
         let wpub = PublicKey::from(&watcher).to_bytes();
         let (nonce, challenge, key_id) = ([0x56u8; 12], [0x78u8; 16], 0x0123_4567_89ab_cdefu64);
-        let sealed = seal_trade_key_request(&client, &wpub, &nonce, key_id, &challenge);
+        let (sealed, client_key) = seal_trade_key_request(&client, &wpub, &nonce, key_id, &challenge);
         let address = hl::address(&Seed::from_bytes([0x9a; 32]).trade_key(key_id));
         let got = serde_json::json!({
             "watcher_pub": hex::encode(wpub),
@@ -238,12 +258,17 @@ mod tests {
             "key_id": key_id.to_string(),
             "box": hex::encode(&sealed),
             "address": hl::address_hex(&address),
-            "user_data": hex::encode(trade_key_user_data(key_id, &address)),
+            "user_data": hex::encode(client_key.user_data(key_id, &address)),
         });
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/verify/fixtures/trade-key-vector.json");
         let want: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
         assert_eq!(got, want, "regenerate {path} with:\n{}", serde_json::to_string_pretty(&got).unwrap());
-        assert_eq!(open_trade_key_request(&watcher, &PublicKey::from(&client).to_bytes(), &nonce, &sealed), Ok((key_id, challenge)));
+        let (k, c, watcher_key) = open_trade_key_request(&watcher, &PublicKey::from(&client).to_bytes(), &nonce, &sealed).unwrap();
+        assert_eq!((k, c), (key_id, challenge));
+        assert_eq!(watcher_key.user_data(key_id, &address), client_key.user_data(key_id, &address));
+        // Bound to this request's secret: another client's key gives another value.
+        let (_, other) = seal_trade_key_request(&StaticSecret::from([0x35u8; 32]), &wpub, &nonce, key_id, &challenge);
+        assert_ne!(other.user_data(key_id, &address), client_key.user_data(key_id, &address));
     }
 
     #[test]
@@ -254,11 +279,12 @@ mod tests {
         let cpub = PublicKey::from(&client).to_bytes();
         let n = [1u8; 12];
         let ch = [2u8; 16];
-        let mut b = seal_trade_key_request(&client, &wpub, &n, 0xdead_beef_0123, &ch);
-        assert_eq!(open_trade_key_request(&watcher, &cpub, &n, &b), Ok((0xdead_beef_0123, ch)));
+        let (mut b, _) = seal_trade_key_request(&client, &wpub, &n, 0xdead_beef_0123, &ch);
+        let (k, c, _) = open_trade_key_request(&watcher, &cpub, &n, &b).unwrap();
+        assert_eq!((k, c), (0xdead_beef_0123, ch));
         b[3] ^= 1;
-        assert_eq!(open_trade_key_request(&watcher, &cpub, &n, &b), Err(BoxError::Auth));
+        assert_eq!(open_trade_key_request(&watcher, &cpub, &n, &b).err(), Some(BoxError::Auth));
         // The all-zero point gives a non-contributory shared secret.
-        assert_eq!(open_trade_key_request(&watcher, &[0u8; 32], &n, &b), Err(BoxError::LowOrderKey));
+        assert_eq!(open_trade_key_request(&watcher, &[0u8; 32], &n, &b).err(), Some(BoxError::LowOrderKey));
     }
 }
