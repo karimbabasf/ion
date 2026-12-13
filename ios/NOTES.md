@@ -87,3 +87,96 @@ better-interface review by a fresh reviewer (read-only) returned 7 HIGH and 8 ME
 | Public disaster stop only for stop-loss hidden stops, default 3% beyond the trigger side of the mark, removed once sealed | Brief. A missed take-profit loses nothing, so it gets no public order. |
 | One Shield slot per user | Simple first cut. Known leak (docs/shield.md "Slot reuse"): fundings from one slot are linkable to each other. Fresh slot per position is next. |
 | Withdrawals go to a fresh Solana key the phone generates and keeps | Withdrawing to the deposit wallet would link the slot (and its fundings) back to the depositor. |
+
+## Crypto port (Rescue, Nitro attestation, trade key, Solana addresses)
+
+Code: `Ion/Crypto/{Field25519,Shake256,Rescue,ArciumCipher,CBOR,NitroAttestation,TradeKey,Base58,SolanaPDA}.swift`. Tests: `IonTests/{RescueTests,AttestationTests,SolanaTests}.swift`, vectors in `IonTests/Vectors/` (generators in `scripts/vectors/` and `bridge/vectors.ts`).
+
+### Decisions
+
+| Decision | Why |
+|---|---|
+| Rescue is a line-for-line port of `watcher/src/rescue.rs` (same names, same constant generation, same CTR layout) | That file already reproduces Arcium's TS client; a second independent reading of arcis would be a second place to get it wrong. Pinned by all of `rescue_ts.json`: 6 KDF keys, 36 cases both directions plus decrypt at every start offset, 16 hashes. |
+| Field: four `UInt64` limbs, schoolbook multiply unrolled, reduce with 2^256 = 38 | No bignum dependency. Not constant time: inputs are the phone's own stop values and public ciphertexts, and only the phone could time it. |
+| `mac` uses `multipliedFullWidth` plus 64-bit carries, not `UInt128` arithmetic | Same speed in Release, 9x faster in Debug (UInt128 ops: 2.6 us per field multiply at -Onone vs 0.28 us). The vector tests went from 68 s to 3 s. |
+| Exponentiation: left-to-right 4-bit window | x^(1/5) is a 255-bit exponent, 50 of them per Rescue block; the window cuts the non-squaring multiplies per exponentiation from about 128 to about 76. |
+| SHAKE256 reuses `Keccak256`'s Keccak-f (now `absorb(_:pad:)` and `permute` are internal) | Same 136-byte rate; only the pad byte differs (0x1F). Keccak256.hash behavior and tests unchanged. |
+| Round constants and MDS matrices are `static let` | Computed once per process (about 2 ms in Release on a Mac). |
+| Tests use Swift Testing, not XCTest | Every existing file in IonTests uses Swift Testing; parameterized `@Test(arguments:)` lets the 36 cases run as separate cases. |
+| StopData vector: `scripts/vectors/gen-stop.mjs` loads `@arcium-hq/client` 0.16.0 from `watcher/vectors/node_modules` and mirrors `stopValues` | `relayer/src/ion.ts` imports Anchor and web3.js, which the vectors package does not install. Fixed ephemeral keys (0x41.., 0x42.., 0x43..), fixed nonces below 2^64, peer = `mxe_x25519` from `watcher/pcrs.json`. Edge stop: every u64 field at 2^64 - 1, coin 255, cancel_key 2^128 - 1. |
+| `ArciumCipher.sharedSecret` maps any CryptoKit agreement failure on a 32-byte key to `lowOrderPoint`, and also checks for an all-zero output | A 32-byte input only fails agreement when it is a bad point; the zero check holds whether or not CryptoKit rejects it first. |
+| `encrypt(_:to:)` nonce: one `UInt64` from `SystemRandomNumberGenerator` | Same range as `clientNonce()` (8 random bytes in a 16-byte LE buffer). |
+| Chain check: SecTrust (basic X.509 policy), pinned AWS root as the only anchor, network fetch off, verify date = document timestamp; then the chain SecTrust built must equal (leaf, cabundle reversed) byte for byte | SecTrust already checks each signature, issuer names, CA flags, path lengths and validity; doing it with CryptoKit means a hand DER parser for TBS, extensions and dates, which is more code to get wrong. The exact-path check keeps the TS semantics (every bundle cert used, in order). Before SecTrust: SHA-256 of the pinned DER must equal AWS's published fingerprint, and `cabundle[0]` must equal the pinned DER. COSE ES384 signature: CryptoKit P384 with the leaf key from `SecCertificateCopyKey`. |
+| `SecTrustEvaluateWithError` is synchronous | Call `NitroAttestation.verify` and `TradeKeyRequest.check` off the main actor. About 5 ms per document in the simulator. |
+| Debug-mode documents get their own error (`debugMode`, PCR0 all zero) before the PCR compare | Plainer message than "PCR0 does not match"; the real debug fixture fails with it. |
+| `AttestationError` also carries `badAddress` for `TradeKeyRequest.check` | One error type for the whole "is this answer trustworthy" step; the spec left trade-key errors open. `build` throws `ArciumCipherError` (`lowOrderPoint`, `badLength` for a nonce not 12 bytes or a challenge not 16). |
+| `verify(... root:rootSHA256:)` and `verifyChain` are internal | Only so tests can pin another root and move the clock; the public entry point always uses the AWS root. |
+| Wrong-root test uses a throwaway self-signed P-384 cert (openssl, embedded in the test) | Forging a document under another root would need a new signature; the test covers both `cabundle[0]` mismatch and a corrupted pin, and `verifyChain` with that root as anchor. |
+| `SolanaPDA.isOnCurve` = y (sign bit cleared) below p, then (y^2 - 1) / (d y^2 + 1) is zero or a square (Euler criterion), and x = 0 must not carry the sign bit | That is exactly when noble's `fromHex` (zip215 off, which web3.js 1.99 uses) succeeds; checking squareness skips the square root. Vectors cover 24 random keys (14 on the curve), real keys, and the y = 1, p - 1, p, p + 1, 2^255 - 1 edges with and without the sign bit. |
+| `SolanaPDA.find` mirrors web3.js: seeds over 32 bytes throw, bumps 255 down to 1 (never 0), no 16-seed limit | The 16-seed cap is the runtime's, not web3.js's; the phone only rederives addresses it already expects, so matching web3.js is the useful contract. ATA vectors come from `getAssociatedTokenAddressSync` with spl-token's `TOKEN_PROGRAM_ID` and `ASSOCIATED_TOKEN_PROGRAM_ID`. |
+| `gen-solana.mjs` loads the CommonJS builds from `shield/relayer/node_modules` | The web3.js ESM build has a directory import (jayson) that Node's ESM loader refuses. |
+
+### Measurements
+
+Mac (Apple silicon), swiftc, one stop (8 values):
+
+| Build | Field multiply | KDF + key schedule | Encrypt 8 values |
+|---|---|---|---|
+| -O | 20 ns | 3 to 6 ms (first call includes constants) | 1 to 2 ms |
+| -Onone | 0.28 us | 35 ms | 6 ms |
+
+### Not done / limits
+
+- No positive end-to-end trade_key test: a passing answer needs a live enclave to sign user_data for our request. Covered instead: the box and user_data are byte-identical to the Rust vector, a fresh box opens with the enclave-side derivation, and a replayed attest document fails on user_data.
+- The `watcher error` case of trade-key.ts selfTest (`{err: ...}`) is a transport concern; `check` takes the address and document after the caller has parsed the reply.
+- Not checked on a physical iPhone; SecTrust behaves the same on device, but it has only run in the simulator.
+
+## Screens and the end-to-end test
+
+### Decisions
+
+| Decision | Why |
+|---|---|
+| No new tabs. Positions, Trade and Wallet each gain one block; two sheets (add hidden stop, deposit or withdraw) | Karim asked for a simple UI with the fewest screens. |
+| A private position reuses `PositionCard`, with a "Private" tag (lock symbol, accent text, no pill) and "Close and return" | Same facts as a vault position; the tag is the only difference that matters to the user. |
+| A private position with no live Hyperliquid position (funding, waiting for funds, returning, or open after a stop fired) shows its stage in words and one "Return funds" button | `closePrivate` already skips the close when nothing is open, so one button covers every leftover state. |
+| Stop state is a text label with one SF Symbol, colored by meaning: Sealing (spinner, grey), Watched by enclave (accent), Backstop only (amber), Fired (white), failure text (orange error token) | Design law bans pills with colored dots; green and red mean long and short in this app, so no stop state uses them. |
+| Fired and failed stops show "Clear", live ones "Cancel"; stops whose position is gone list under "Hidden stops without a position" | Brief: the user must be able to clear fired stops after the position is gone. `StopsModel.cancel` only calls the relayer for live, unsealed or sealing stops. |
+| The add-stop sheet closes as soon as the new stop appears in the list (phase Sealing), not when the seal confirms | The seal takes tens of seconds; the row carries Sealing to Watched. Errors before the stop exists (validation, watcher attestation, trade key) stay in the sheet; later errors land on the row as failure text. |
+| Prefill: trigger 2% from the mark on the losing side for a stop, the winning side for a take-profit, rounded away from the mark on the venue's price grid; size = the whole position | Brief. Rounding away keeps the prefill on the safe side of 2%. |
+| Trade: a "Private" switch inside the order card; on, it shows the funding sizes (above-balance sizes disabled), forces Market (Limit disabled), hides the trading-key notice and shows the Shield progress or error in the receipt line | `openPrivate` places a market order from a fresh address; the vault's trading key and margin settings do not apply. |
+| Safety stop distance: a Stepper, 1% to 10% in 1% steps, on a small Wallet card | `StopsModel.disasterDistance` is persisted; whole percents are enough for a disaster stop. |
+| Withdraw has no "Max" | Fees on a round trip make the exact balance move; the field shows the available balance instead. |
+
+### End-to-end test
+
+`ios/scripts/e2e.sh <udid> <out>` on a dedicated simulator, "Ion G4 E2E" (FBCE29A1, a clone of the iPhone 17 Pro Max one), derived data under /private/tmp/claude-501/ion-g4-e2e/.
+
+- run1 (2026-12-13 10:25): set up 22 s, test USDC 31 s, deposit 100 at 50 s. Then "The pool did not approve this funding." Root cause in the bridge (below). The pool had in fact approved it and the stand-in paid 100 USDC to the fresh address 18 s later; the test's teardown (`G4Recovery`) tapped Return funds until the close_credit went through (10:27:20). Treasury 105.93 to 104.93 (the 1 USDC new-address fee); the fresh address is back to 0.
+
+- run2 (2026-12-13 10:30, after the bridge fix): passed, 363 s of test. Set up 19 s, deposit at 48 s, private position open 32 s after the Long tap (fund_request, batch, stand-in payment, order), stop-loss 2% away watched by the enclave 19 s after Seal, cancel 9 s. Near stop at 48,245 with the mark at 48,265 (4 bps): **fired**, 65 s after Seal. Return of the funds: balance 98.94 (round trip cost 1.06 USDC), withdraw 10: 88.94. Treasury 104.93 to 103.87. e2e.sh then tripped on a zsh glob with no old shots (fixed with `(N)`); screenshots copied by hand for that run.
+
+- run3 (2026-12-13 10:42, final code): `e2e passed in 566 s` (538 s of test). Position open 31 s after the tap, stop watched 18 s after Seal. Near stop at 48,123 with the mark at 48,143: **did not fire** in 6 minutes (BTC moved up), so the test cancelled it. Round trip cost 1.01 USDC (balance 98.99), withdraw 10: 88.99. Treasury 103.87 to 102.86. ios/screenshots/g4-01 to g4-24 are this run; g4-20b and g4-21b are run2's fired-stop states.
+
+### Bridge and model fixes the run exposed
+
+| File | Change | Why |
+|---|---|---|
+| ios/bridge/shield-bridge.ts `sendAndWait` | `valid` for fund_request and withdraw is now the circuit's verdict: 1 if the funding is in the batch (fund_request) or the fresh recipient account holds the amount (withdraw), else 0 | `Op.valid` is the number of inbox entries the circuit read (0 after an absorb), not the approval. The phone checks `valid == 1`, so every approved funding read as refused, and the phone dropped a position the pool then paid. Withdrawals had the same bug. |
+
+### Interface review (fresh read-only reviewer, better-interface, 2026-12-13)
+
+4 HIGH, 5 MEDIUM, 2 LOW, 9 dropped below the bar. Taken: Reduce Motion gate on both new numeric transitions; a "Funding for the fresh address" label over the size chips (the $100 chip sat under the $100 order preset); VoiceOver announcement when a stop changes state (the seal lands after the sheet closed); Cancel and Clear widths grow at large Dynamic Type; the accent left the Private tag and the Watched label (Theme.swift reserves it for actions).
+Not taken, and why:
+- Two-tap confirm on Cancel stop: the app's order Cancel and Close at market are one tap, and a cancelled stop is undone by adding one.
+- Disabled buttons look like plain text: that is FillButtonStyle's shared disabled look, and the brief asks for above-balance sizes to be disabled.
+- "Backstop only" reworded: the brief names the label.
+- Error copy in the models ("The deposit did not go through.", "Not sent"), and the withdrawal line that shows only 6 characters of the address with no screen for withdrawn funds: model text and a missing feature, outside this gate (see Left).
+
+### Dead ends
+
+### Left
+
+- Withdrawn USDC sits on fresh Solana keys the phone keeps (`Secrets.withdrawKeys`), but no screen shows or spends them; `lastWithdrawal` shows the first 6 characters only.
+- A funding refused while the app was killed mid-request leaves a row whose Return funds answers "Nothing is on this address" until removed by hand; the phone has no "forget" action yet.
+- Hidden stops on the vault account are built and unit-tested but not run end to end: the simulator's vault account is unfunded (G1 blocker). Every live run used a private position, which the pool funds.
