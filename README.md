@@ -12,6 +12,7 @@ Status: G0 (devnet spike). Testnet and devnet only.
 |---|---|
 | `docs/architecture.md` | The system: boxes, keys, transactions, circuits, risks |
 | `docs/build-plan.md` | Gates, owners and the numbers each gate must hit |
+| `status.json` | Live gate state (done, running, next), updated in each gate's PR |
 | `spikes/` | Throwaway probes that answer open questions |
 | `ios/` | SwiftUI app (G1) |
 | `program/` | Solana program and Arcis circuits (G2, G3) |
