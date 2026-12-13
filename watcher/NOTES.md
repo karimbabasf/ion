@@ -36,3 +36,53 @@ order 1 (open): 1141 ms http 200 {..."filled":{"totalSz":"0.00025","avgPx":"4907
 order 2 (reduce-only close): 1242 ms http 200 {..."filled":{"totalSz":"0.00025","avgPx":"49074.0","oid":67061555924}}
 ```
 Both filled: the wire format, signature, HKDF trade key, sealed-stop decrypt and the 5% IOC limit (51521 buy, 46613 sell, 5 significant figures) are right. Times are from SF, not Tokyo.
+
+### Reproducibility so far (2026-12-13)
+
+- Two clean image builds (second after `docker builder prune -af`) of the placeholder config: identical image tar `64e1803d...f172` and binary `3e733bd8...818c` (2,429,272 bytes). Build: `scripts/build-image.sh` (rust@sha256:a41f7740..., `--locked`, `rewrite-timestamp=true`, SOURCE_DATE_EPOCH=0).
+- Two `nitro-cli build-enclave` runs (Nitro CLI 1.5.4, host) from one tar give identical PCR0/1/2, while the EIF files differ (`6994...` vs `ac72...`): the EIF metadata section carries the build time, which no PCR covers. Compare PCRs, never EIF hashes.
+- Real-config image (program 8qeUMZ..., commit 0bddd21): tar `fb9c2e86ccbbd1d25c6a2f64d85c8462a3a4641df62092aceb910a13071bfc0d`, binary `1ea1812ca9200d0bca3d6bd6ea81c970c5193274e65e22a06e829bf610ee83d3`, PCR0 `e86c4554f332dbc8b49cb7dad2e4dac4b1c82ba487567b0764c2b90630a5b29cd1879474f20ecfc1e2899be2bc4e9594`, PCR1 `3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03`, PCR2 `18acbe3bf65cc3d5a21d5bd0c875f019227103c85767cc0975097af91d598880bdedb4e7daac3d9100e09fb5ea15c17c`. Not yet recorded in pcrs.json (needs the final two-build pass, below).
+
+### Acceptance 5: from inside the enclave (debug run, real config, host console)
+
+```
+[1797146924519] clock: within -324 ms of the NSM timestamp
+[1797146924547] boot: hyperliquid meta, 213 perps
+[1797146925219] boot: getProgramAccounts config=true secret=true stops=1 armed=0 in 670 ms; secret_state=awaiting_seal
+[1797146925224] control: connected, hello sent
+[1797146925241] marks: subscribed ["BTC", "ETH", "SOL", "HYPE"]
+[1797146925271] marks: first activeAssetCtx mark for BTC
+[1797146925613] chain: programSubscribe ok (199712)
+```
+Stub on the host saw `hb` every 5000 +/- 1 ms with `mark_age_ms` 135 to 1056 for all four coins. The one stop is the fixture stop, sealed to the TEST key's epoch 2, so it is correctly not armed.
+
+### Acceptance 6: devnet fixture (`cargo test --test devnet_fixture`)
+
+Both tests pass: the real MXE's sealed Stop and Secret (program 8qeUMZ..., captured into `tests/fixtures/devnet-fixture.json`) decrypt with the TEST key to the expected stop and seed, and the same accounts drive `state::Core` to secret `ready` and one armed stop.
+
+## Handoff (2026-12-13, context retired at about 400k)
+
+State:
+- Branch `g2-watcher`, worktree `../ion-g2-watcher`. All code committed except what the last commit of this session adds (verify/).
+- On the host now: a DEBUG enclave of the real-config image (PCRs read as zero), `ion-vsock-{hl,solana,control}` units active, and `node ~/ion/host/stub-relayer.mjs --attest out/attest-debug.json` running (log `~/ion/out/stub-debug.log`). Host dir `~/ion/{host,out}`.
+- `verify/attestation.ts` passes on the debug document (chain to the pinned AWS root, COSE signature, nonce, public_key = hello x25519). `verify/trade-key.ts` box matches the Rust vector by construction of the test; its self-test also needs `verify/fixtures/attestation.json` and `pcrs.json` (step 3).
+- Open decision with the lead: the fixture Secret landed on the production deployment (8qeUMZ...), so production trade keys derive from the published test seed. If the lead picks a fresh deployment: `scripts/bake-config.sh <new deploy.json>`, rebuild, rerun steps 2 to 4.
+
+Next steps, in order:
+1. `cargo test --features local` and `cargo test` (vectors need `npm ci` in `vectors/`).
+2. Final reproducible pair: `scripts/build-image.sh` twice with `docker builder prune -af` between; copy each tar to the host and run `host/build-eif.sh`; write `watcher/pcrs.json` as {nitro_cli: "1.5.4", build: [the two commands], image_tar_sha256, binary_sha256, measurements: {PCR0, PCR1, PCR2}}.
+3. Production run: `host/stop.sh`; restart the stub as `node host/stub-relayer.mjs --attest out/attest-prod.json`; `host/run.sh out/ion-watcher.eif` (non-debug). Copy `attest-prod.json` to `verify/fixtures/attestation.json` and add `debug_doc_b64` from `attest-debug.json` (negative case). Run `node verify/attestation.ts --self-test`, `node verify/trade-key.ts --self-test`, and `node verify/attestation.ts --doc verify/fixtures/attestation.json` (acceptance 4 line). Record the hb gaps from the stub log.
+4. `watcher/README.md`: what it is, how to build, run, test; the control channel reference (below).
+5. Push, PR to main, harsh self-review with `gh pr review --comment` (security pass list in the brief), fix Critical and Important, `gh pr merge --squash --delete-branch`. Leave the production enclave running; report its x25519 (from the hello in the stub log) and PCRs.
+
+Control channel as built (for README and the relayer):
+- enclave to relayer: `hello{x25519, secret_state, store_secret?{pubkey, nonce, cts[2]}}` (sent on connect and again whenever secret_state changes; nonce = hex of the 16 little-endian bytes of the u128), `hb{seq, ts, x25519, stops, secret_state, mark_age_ms{coin: ms|null}}` every 5 s, `fired{id, recv_ms, sent_ms, ack_ms, recv_to_ack_us, ok, oid, err_kind}`, `resp{rid, ...}`.
+- secret_state: unknown, offered, awaiting_seal, ready, mismatch. err_kind: no_meta, size_rounds_to_zero, connect_failed, ambiguous, timeout, http_<code>, bad_json, venue_rejected, order_rejected, unknown_status.
+- relayer to enclave: `attest{rid, nonce(hex, 1..64 bytes)}` -> `{doc}`; `trade_key{rid, client_pub, box_nonce, box}` -> `{address, doc}` or `{err: seed_not_ready|bad_box|bad_request}`; `refresh{rid}` -> `{ok: true}`; anything else -> `{err: unknown_type}`. rid: string up to 64 chars or a number. Lines over 16 KiB drop the connection.
+
+Deviations from docs/g2-design.md (for the PR and the doc owner):
+- hello is re-sent when secret_state changes, so the relayer always holds the current store_secret offer.
+- programSubscribe runs without filters and classifies accounts by discriminator (gets Config and Secret changes at once).
+- Closed (cancelled or retired) stops leave the armed set at the next 30 s sweep: programSubscribe does not notify a close (the account leaves the program). A cancelled stop can still fire inside that window. Fix later: accountSubscribe per armed stop, or logsSubscribe for StopCancelled.
+- Added: the clock is checked against the NSM-signed timestamp at boot and every 10 minutes and set when off by more than 1 s (HL nonces and certificate validity must not depend on the host's clock).
+- Rescue is a port, not an arcis-compiler dependency (see Decisions).

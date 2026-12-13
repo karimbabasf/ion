@@ -212,6 +212,33 @@ mod tests {
         assert!(Seed::from_elements(got) == seed);
     }
 
+    /// The vector verify/trade-key.ts checks its own box against (both sides must agree byte for
+    /// byte). Fixed keys; the values are in verify/fixtures/trade-key-vector.json.
+    #[test]
+    fn trade_key_box_vector() {
+        let watcher = StaticSecret::from([0x21u8; 32]);
+        let client = StaticSecret::from([0x34u8; 32]);
+        let wpub = PublicKey::from(&watcher).to_bytes();
+        let (nonce, challenge, key_id) = ([0x56u8; 12], [0x78u8; 16], 0x0123_4567_89ab_cdefu64);
+        let sealed = seal_trade_key_request(&client, &wpub, &nonce, key_id, &challenge);
+        let address = hl::address(&Seed::from_bytes([0x9a; 32]).trade_key(key_id));
+        let got = serde_json::json!({
+            "watcher_pub": hex::encode(wpub),
+            "client_priv": hex::encode(client.to_bytes()),
+            "client_pub": hex::encode(PublicKey::from(&client).to_bytes()),
+            "box_nonce": hex::encode(nonce),
+            "challenge": hex::encode(challenge),
+            "key_id": key_id.to_string(),
+            "box": hex::encode(&sealed),
+            "address": hl::address_hex(&address),
+            "user_data": hex::encode(trade_key_user_data(key_id, &address)),
+        });
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/verify/fixtures/trade-key-vector.json");
+        let want: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        assert_eq!(got, want, "regenerate {path} with:\n{}", serde_json::to_string_pretty(&got).unwrap());
+        assert_eq!(open_trade_key_request(&watcher, &PublicKey::from(&client).to_bytes(), &nonce, &sealed), Ok((key_id, challenge)));
+    }
+
     #[test]
     fn trade_key_box_round_trip_and_tamper() {
         let watcher = StaticSecret::from([5u8; 32]);
