@@ -138,3 +138,10 @@ Decisions and why:
 - Relayer log: watcher_hello `c0d5baa2...` awaiting_seal (Secret already stored by the first enclave), watcher_onboarded epoch 2 with pcr0 a3c7ebc0, backstop_off, hello ready (the seed came back through seal_secret, so agent keys approved for the first enclave's trade keys still work).
 - Attestation through the relayer API (`POST 127.0.0.1:8787/attest`, my nonce `b2e1340b...`): `node verify/attestation.ts --doc out/attest-prod-v2.json --pcrs pcrs.json --max-age-ms 300000` ok, public_key `c0d5baa2976c48d163dbf934f96fa64b5456d05a7062de4c3415d0cc0381ff0b` = Config.watcher_x25519 (epoch 2). Now the verifier fixture; self-tests 8 of 8 and 5 of 5.
 - Heartbeats (relayer `/watcher`): seq 15 to 19, gaps 5000, 4999, 5001, 4999 ms; `ids: []`, `stops: 0`, `ready`, mark ages about 1 s for BTC, ETH, HYPE, SOL; clock offset -89 ms.
+
+### Gate owner design call on the two open items (2026-12-13)
+
+- No lease. A lease (relayer acks hb, watcher fires only within 8 s of an ack) turns "relayer down" into "nothing fires", and stop availability beats double-fire risk. Consequence kept: a control-only outage of 12 s or more can turn the backstop on while the watcher still fires.
+- Double fire across an enclave restart before `retire_stop` lands: accepted for G2, because every hidden order the client creates is reduce-only, so a repeat on a flat position is rejected. Caveat (watcher agent): a stop smaller than the position can reduce it once more; reduce-only never flips or grows it.
+- Entry orders (`reduce_only` false) stay off until fire dedup exists: a write-ahead `firing{id}` the relayer records and excludes from reseal, or a deterministic cloid proven to dedupe on Hyperliquid.
+- No image change for either: the running image stays PCR0 a3c7ebc0 (pcrs.json). The swap to it happened at 09:16:11 UTC, before the gate owner's "ask before touching the enclave" and the relayer's go reached this agent; the relayer had already re-pinned and was rejecting the old enclave, and 0 stops were live.
