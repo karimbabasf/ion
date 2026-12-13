@@ -1,0 +1,117 @@
+{
+ "source": "@arcium-hq/client 0.16.0 RescueCipher + x25519, encryptForMxe shape with a fixed key and nonce",
+ "note": "Integers are decimal strings; ciphertexts are 32-byte little-endian hex.",
+ "cases": [
+  {
+   "stop": {
+    "keyId": "81985529216486895",
+    "coin": 3,
+    "isBuy": false,
+    "above": false,
+    "reduceOnly": true,
+    "trigger": "9650000000",
+    "size": "150000",
+    "cancelKey": "1512366075204170929049582354406559215"
+   },
+   "priv": "4141414141414141414141414141414141414141414141414141414141414141",
+   "pub": "7a1a4e709bf085ac494aba0469b9b1eda0ab1f78b16aabb79ffeda90623e8522",
+   "mxe_pub": "d22d581b2b17fa2108f0a24b158610e79b0e29e2a13db9bda3c4e060d9d3587e",
+   "shared": "67c9fb1163f0c5fe01446ce5d91e452122154472331146263d40b85a0ad56227",
+   "nonce": "9256980075485798929",
+   "values": [
+    "81985529216486895",
+    "3",
+    "0",
+    "0",
+    "1",
+    "9650000000",
+    "150000",
+    "1512366075204170929049582354406559215"
+   ],
+   "ciphertexts": [
+    "c328ff4ff4b09c6138a9010aa40d9c8c6892bf47186b46b2d40badea797d7c30",
+    "50de39887ed23443773fd41af8e8a190924f51c85d1f778c64d0fb117ac75c61",
+    "62e859ae315ba53cd0aaad9aa738bc157c5e75790ed2a9f9826d88874d040d6c",
+    "5858c1325fc4b098d7ad83da3ba569774be32a20ae08cb4e7ca77100e428295a",
+    "8fc51ee24bb33df4bd948cb0eee8fa75e9480d2331f92dec08bf75fbc5229601",
+    "47a5b47c5e9163b52bb99a39f03acfc3c4cd8d5cee13e52dfd13216b5cc56d2f",
+    "0eda69c4a3ed5e0f6a55efc8fa6f40155ddcbd3b871b7769e4ef81da38a8bb08",
+    "11fe13bbead012c3d4497dca6b2df20a4f59149658e17d533d3efbd55a703253"
+   ]
+  },
+  {
+   "stop": {
+    "keyId": "1",
+    "coin": 135,
+    "isBuy": true,
+    "above": true,
+    "reduceOnly": false,
+    "trigger": "1",
+    "size": "1",
+    "cancelKey": "0"
+   },
+   "priv": "4242424242424242424242424242424242424242424242424242424242424242",
+   "pub": "132c442be010fbd57e72603328aa76e71fccc1503aae219327d14d9c9993f472",
+   "mxe_pub": "d22d581b2b17fa2108f0a24b158610e79b0e29e2a13db9bda3c4e060d9d3587e",
+   "shared": "9ba1b7ffac1acff681975486401e44c435ecfc304edfbe3f1dd374723afc8b48",
+   "nonce": "9329037669523726865",
+   "values": [
+    "1",
+    "135",
+    "1",
+    "1",
+    "0",
+    "1",
+    "1",
+    "0"
+   ],
+   "ciphertexts": [
+    "4703fda577ed6ec1131242a6e2a669608380f2bb25958867946f5dd3a7f83b2f",
+    "8138f3d485bf600773799d17f54d8c92bc6b9a7f45d4a36181dcec5f2df2dd43",
+    "7bd57c71366bb031118383c025d28d2e4ca12902fcbff75c2fa22c89f2187939",
+    "dd21de3333688006f3b9c1cec0326b1fa72979176e09b01fcf171edd1b696b43",
+    "df99e08e40230ddc690174b39241b02b97456ff103e0057a834a9e3831ad384b",
+    "0369d228c3c1ebe2005dfcb14e121c6d584ab059db33a0f66883d75a058e953d",
+    "45b93825769ad4647d5c95b51c0dea351777264cf8a47f9ce0822f026d62bf47",
+    "5d8a8560b06cc922801116a1064db78c41ff60c4a32d4496a4b14ee2e0c40003"
+   ]
+  },
+  {
+   "stop": {
+    "keyId": "18446744073709551615",
+    "coin": 255,
+    "isBuy": true,
+    "above": false,
+    "reduceOnly": true,
+    "trigger": "18446744073709551615",
+    "size": "18446744073709551615",
+    "cancelKey": "340282366920938463463374607431768211455"
+   },
+   "priv": "4343434343434343434343434343434343434343434343434343434343434343",
+   "pub": "cdefd8783a91b446640e2e1f95599db35e484a0071bd2182b3b60d0812c10c70",
+   "mxe_pub": "d22d581b2b17fa2108f0a24b158610e79b0e29e2a13db9bda3c4e060d9d3587e",
+   "shared": "f714c2eb53ba3129cc3db0b82c35effc9949cb02482134abeb2d2758e5044b58",
+   "nonce": "9401095263561654801",
+   "values": [
+    "18446744073709551615",
+    "255",
+    "1",
+    "0",
+    "1",
+    "18446744073709551615",
+    "18446744073709551615",
+    "340282366920938463463374607431768211455"
+   ],
+   "ciphertexts": [
+    "81d4971a88af166cdd17b90dd25c104efbe0d571b4a5abf2ae635498a04f405c",
+    "ddede62325292c8bbbb3c5807dd4c116f52bad296cea3f4d3ad505153322fd25",
+    "ccf996dbe1abf4f89d5f430fe7fd43fe2a9b7e638a3852ae04fe448022cf4007",
+    "b285d80e5190f95070c54a71da2c7769ee5563f1911f6cd3a677b057f329a44d",
+    "cc7e22c329a946811af1a621e5263bdd638a405682a68bed99bedd1a1cdac156",
+    "8756c1f2b5436c88cfdaeaf93886c81471141c46eb8cdbb75e52557a12e3d22a",
+    "c8f3f25a1d9d9cf3cec87bb131ae2a58d14bb5775d7ada77a83fadcb1b93647e",
+    "c25d8da21a433d119997fad9a32b07ad4cbc729a74f768653e7da7f44f9d0b26"
+   ]
+  }
+ ]
+}
