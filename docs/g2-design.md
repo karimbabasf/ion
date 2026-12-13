@@ -14,7 +14,8 @@ Deployments (Solana devnet, Arcium cluster 456, addresses in `program/deploy.jso
 | Watcher (attested Nitro enclave) | stop secrecy while running, firing | n/a |
 | MXE (Arcium cluster 456) | secrecy (at least one honest Arx node) | n/a |
 | Admin key | registering only attested watcher keys; the one-time seed store | n/a |
-| Relayer (operator key, fee payer, network proxy) | liveness only | reading stops, changing stops, choosing nonces |
+| Relayer (operator key, fee payer, network proxy) | liveness only | reading stops, changing stops, choosing nonces (G2: it also holds admin, see below) |
+| Program upgrade authority (ion-g2.json in G2) | shipping only reviewed code | n/a: it can ship a comp def or program that seals every stop to any key, so it sits inside the admin-trust gap |
 | Solana RPC seen by the watcher (TLS end to end through the proxy) | integrity of account data | n/a |
 
 G2 gap, stated in architecture.md: the relayer process holds the admin key so that a watcher restart re-seals without a human. A malicious admin can register a key it controls and call `reseal_all` and `seal_secret`. Fix before mainnet: zk-verified Nitro attestation on chain, or an admin multisig of independent verifiers.
@@ -73,7 +74,7 @@ Sealed stop packing (two u128 elements; the watcher unpacks):
 
 `check` per stop: pick `(h, l)` for `stop.coin` (no match gives h = 0, l = u64::MAX), fired = `above ? h >= trigger : l <= trigger`. Coins with no window update this round get the same sentinel, so nothing fires for them.
 
-Batch sizes come from the callback limit (G0: about 659 bytes for output plus extra accounts): reseal 5 stops = 48 + 10*32 output + 5*32 accounts = 528 bytes; check 8 stops = 1 byte + 8*32 accounts.
+Batch sizes come from the callback limit (G0: about 659 bytes for output plus extra accounts): reseal 5 stops = 48 + 10*32 output + 6*32 accounts (Config plus 5 stops) = 560 bytes; check 8 stops = 1 byte + 8*32 accounts.
 
 ### Instructions
 
@@ -94,7 +95,7 @@ Batch sizes come from the callback limit (G0: about 659 bytes for output plus ex
 | `set_roles(admin, operator)` | admin | hands both roles to new keys |
 | `reset_secret()` | admin | Secret back to empty (rotation, recovery from an aborted store_secret) |
 
-Why the relayer cannot learn stops through `check`: a check only takes prices the program verified from Pyth (real, Wormhole-signed, newer than the last check), only reads accounts the program created, and only the operator may queue it.
+What `check` does and does not protect (corrected after the PR #11 review): a check only takes prices the program verified from Pyth (real, Wormhole-signed, newer than the coin's last window, and no older than any stop in the batch), only reads accounts the program created, and only the operator may queue it. That stops a relayer from choosing prices. It does not stop an operator from learning a stop: Rescue CTR is additive, so the operator can replay a phone's input into new stop ids with `cts[5]` (the trigger) shifted by chosen offsets and binary-search the trigger with checks (about 14 rounds), learn `above` and the coin the same way, or shift a real stop's size or key before it is stored. In G2 that adds nothing, because the same key is the admin and can register its own watcher. The fix for the admin/relayer split is a MAC inside the encrypted stop: a one-time key and a tag over the 8 fields and the stop id, checked in `add_stop`, with the stop going live only when it verifies. An id commitment alone is not enough, since the operator can retire and re-add the same id.
 
 Events: `StopStored{id}`, `StopSealed{id, epoch}`, `StopsFired{ids, round}`, `StopCancelled{id}`, `CancelRejected{id}`, `StopRetired{id}`, `WatcherSet{epoch, x25519}`, `SecretStored`, `SecretSealed{epoch}`.
 
@@ -109,7 +110,9 @@ Events: `StopStored{id}`, `StopSealed{id, epoch}`, `StopsFired{ids, round}`, `St
 - `post_window` also requires high >= low after scaling, each coin at most once per window, and a positive price; prices scale to 1e8 units from any Pyth exponent.
 - `live_stops` is kept by the add_stop, check and cancel callbacks and by `retire_stop`.
 - Stops in batches (reseal, check) and in the cancel callback are remaining accounts checked by owner, size and discriminator; duplicates in a batch are rejected; a stop closed while its computation was in flight is skipped.
-- Known G2 gaps, all inside the admin-trust gap above: the relayer can replay a phone ciphertext into a second stop id, and a reseal still in flight could write an old stop's seal into a PDA that was closed and re-created with the same id. `post_window` has no maximum age against the chain clock (only newer than the last window). Fix with the admin/relayer split (a MAC or an id commitment inside the encrypted stop).
+- Review fixes (PR #11): `check` rejects a batch (`WindowBeforeStop`) unless every updated coin's `high_time` and `low_time` are at or after each stop's `created_at`, so a stop never fires on prices from before it existed. `add_stop`, `cancel_stop` and `store_secret` reject client nonces at or above 2^64 (`ClientNonce`), so program outputs cannot be fed back in as client input. `add_stop` sets `sealed_nonce` and `store_secret` sets `Secret.sealed_nonce` to the new output nonce, so a seal computation queued for an earlier stop at the same address, or for a seed before a reset, cannot land on the new one.
+- Sentinel limit: an above-stop with trigger 0, or a below-stop with trigger u64::MAX, fires on every check (h >= 0, l <= MAX). Clients must reject those triggers.
+- Known G2 gaps, all inside the admin-trust gap above: operator malleability and check probing (see above); a check or cancel callback still in flight could act on a stop that was closed and re-created at the same address within its 4 s window (seals are bound by nonce, checks and cancels are not); `post_window` has no maximum age against the chain clock (only newer than the last window and than the stops it judges).
 
 ## Watcher (Rust, AWS Nitro Enclave on c7g.large, 1 vCPU, 2 GiB)
 

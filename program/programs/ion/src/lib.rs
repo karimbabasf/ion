@@ -43,6 +43,7 @@ pub const STOP_SEALED_EPOCH: usize = 298;
 pub const STOP_SEALED_NONCE: usize = 302;
 pub const STOP_SEALED_INDEX: usize = 318;
 pub const STOP_SEALED: usize = 319;
+pub const STOP_CREATED_AT: usize = 383;
 /// `Enc<Mxe, StopData>` as the Arx nodes read it: 16-byte nonce plus 8 ciphertexts.
 pub const STOP_PACKED_LEN: u32 = 16 + 8 * 32;
 /// `Enc<Mxe, [u128; 2]>` inside Secret: nonce at 9, two ciphertexts after it.
@@ -192,12 +193,15 @@ pub mod ion {
         nonce: u128,
         cts: [[u8; 32]; 8],
     ) -> Result<()> {
+        require!(nonce < NONCE_START, IonError::ClientNonce);
         let n = ctx.accounts.config.take_nonce()?;
         let stop = &mut ctx.accounts.stop;
         stop.id = id;
         stop.status = STOP_PENDING;
         stop.bump = ctx.bumps.stop;
         stop.master_nonce = n + 1;
+        // A seal computation queued for an earlier stop at this address has a lower nonce.
+        stop.sealed_nonce = n + 1;
         stop.created_at = Clock::get()?.unix_timestamp;
         ctx.accounts.sign_pda_account.bump = ctx.bumps.sign_pda_account;
         let args = ArgBuilder::new()
@@ -430,6 +434,26 @@ pub mod ion {
         computation_offset: u64,
     ) -> Result<()> {
         let stops = live_stop_keys(ctx.remaining_accounts, CHECK_BATCH)?;
+        // A window may only judge stops that existed before its prices: the stop's coin is
+        // secret, so every updated coin's high and low must be no older than every stop.
+        let window = &ctx.accounts.window;
+        let newest_stop = ctx
+            .remaining_accounts
+            .iter()
+            .map(|ai| -> Result<i64> {
+                let d = ai.try_borrow_data()?;
+                Ok(i64::from_le_bytes(d[STOP_CREATED_AT..STOP_CREATED_AT + 8].try_into().unwrap()))
+            })
+            .collect::<Result<Vec<i64>>>()?
+            .into_iter()
+            .max()
+            .unwrap_or(i64::MIN);
+        for c in window.coins.iter().filter(|c| c.high_time != 0) {
+            require!(
+                c.high_time >= newest_stop && c.low_time >= newest_stop,
+                IonError::WindowBeforeStop
+            );
+        }
         ctx.accounts.sign_pda_account.bump = ctx.bumps.sign_pda_account;
         let window = &ctx.accounts.window;
         let mut args = ArgBuilder::new();
@@ -498,6 +522,7 @@ pub mod ion {
         ct: [u8; 32],
     ) -> Result<()> {
         require!(ctx.accounts.stop.status == STOP_LIVE, IonError::StopNotLive);
+        require!(nonce < NONCE_START, IonError::ClientNonce);
         ctx.accounts.sign_pda_account.bump = ctx.bumps.sign_pda_account;
         let args = ArgBuilder::new()
             .packed_account(
@@ -585,10 +610,13 @@ pub mod ion {
             ctx.accounts.secret.status == SECRET_EMPTY,
             IonError::SecretNotEmpty
         );
+        require!(nonce < NONCE_START, IonError::ClientNonce);
         let n = ctx.accounts.config.take_nonce()?;
         let secret = &mut ctx.accounts.secret;
         secret.status = SECRET_PENDING;
         secret.master_nonce = n + 1;
+        // A seal_secret queued before a reset has a lower nonce and cannot land on this seed.
+        secret.sealed_nonce = n + 1;
         ctx.accounts.sign_pda_account.bump = ctx.bumps.sign_pda_account;
         let args = ArgBuilder::new()
             .x25519_pubkey(pubkey)
@@ -1701,6 +1729,10 @@ pub enum IonError {
     Overflow,
     #[msg("A callback account is missing")]
     MissingAccount,
+    #[msg("Client-chosen nonces must be below 2^64")]
+    ClientNonce,
+    #[msg("Window prices are older than a stop in the batch")]
+    WindowBeforeStop,
 }
 
 #[cfg(test)]
@@ -1736,7 +1768,7 @@ mod tests {
         assert_eq!(read_u128(&data, STOP_SEALED_NONCE), 7);
         assert_eq!(data[STOP_SEALED_INDEX], 8);
         assert_eq!(&data[STOP_SEALED..STOP_SEALED + 64], &[9; 64][..]);
-        assert_eq!(&data[383..391], &(-1i64).to_le_bytes());
+        assert_eq!(&data[STOP_CREATED_AT..391], &(-1i64).to_le_bytes());
     }
 
     #[test]

@@ -110,3 +110,11 @@ Steps for whoever deploys the production program (same code, new id):
 - `scripts/sanity.ts` (no watcher key, no Secret): add_stop then check with the empty window (nothing fired), retire, 2 claims. Secret empty, watcher_epoch 0. Results in `program/results/sanity.jsonl`.
 - deploy.json: top level = production; `fixture` carries the 8qeUMZ deployment (program_id, mxe_x25519, pdas, comp_defs, `relayer/src/idl/ion-fixture.json`). Relayer scripts target production by default; `ION_IDL=ion-fixture.json` targets the fixture.
 - The fixture keypair moved to `program/target/deploy/ion-fixture-keypair.json` (gitignored).
+
+## PR #11 review (fresh opus-max, 2026-12-13): 0 Critical, 2 Important, 5 Minor
+
+- I2 fixed in code: `check` rejects windows older than any stop in the batch (`WindowBeforeStop`).
+- Minors fixed in the same build: client nonces < 2^64 (`ClientNonce`, M4); `sealed_nonce` primed at add_stop (M1, seal part) and at store_secret (M2).
+- Docs only: I1 (operator malleability plus check probing; the real fix is the MAC deferred to the admin/relayer split; the old "cannot learn stops through check" line was wrong), M3 (sentinel limit), M5 (upgrade authority row, reseal callback 560 B).
+- Not fixed, documented: check/cancel callbacks are not bound to a stop instance (closed and re-created address within about 4 s; malicious operator only).
+- New binary 725,712 bytes (sha cf7598c6...), declare_id BR8j. The fixture 8qeUMZ keeps the pre-review binary (decrypt paths unchanged). Upgrade of BR8j in place needs about 1.88 SOL in hand; asked the lead for 743,000,000 lamports. Fallback: close BR8j, deploy a new id.

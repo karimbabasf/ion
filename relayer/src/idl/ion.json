@@ -2862,6 +2862,16 @@
       "code": 6022,
       "name": "MissingAccount",
       "msg": "A callback account is missing"
+    },
+    {
+      "code": 6023,
+      "name": "ClientNonce",
+      "msg": "Client-chosen nonces must be below 2^64"
+    },
+    {
+      "code": 6024,
+      "name": "WindowBeforeStop",
+      "msg": "Window prices are older than a stop in the batch"
     }
   ],
   "types": [
