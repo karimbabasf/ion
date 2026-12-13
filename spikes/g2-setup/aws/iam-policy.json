@@ -1,0 +1,105 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadTokyo",
+      "Effect": "Allow",
+      "Action": ["ec2:Describe*", "ec2:GetConsoleOutput"],
+      "Resource": "*",
+      "Condition": { "StringEquals": { "aws:RequestedRegion": "ap-northeast-1" } }
+    },
+    {
+      "Sid": "ReadQuotaPriceAmi",
+      "Effect": "Allow",
+      "Action": [
+        "servicequotas:GetServiceQuota",
+        "servicequotas:ListServiceQuotas",
+        "pricing:GetProducts",
+        "ssm:GetParameter",
+        "ssm:GetParameters",
+        "sts:GetCallerIdentity"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "RunOnlyTaggedSmallNitroInstances",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:ap-northeast-1:*:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "ion-g2",
+          "ec2:InstanceType": [
+            "c7g.large", "c7g.xlarge", "c6g.large", "c6g.xlarge",
+            "m7g.large", "m7g.xlarge", "c7i.xlarge", "c6i.xlarge", "m6i.xlarge"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "RunTaggedVolumes",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:ap-northeast-1:*:volume/*",
+      "Condition": { "StringEquals": { "aws:RequestTag/Project": "ion-g2" } }
+    },
+    {
+      "Sid": "RunSupportingResources",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": [
+        "arn:aws:ec2:ap-northeast-1::image/*",
+        "arn:aws:ec2:ap-northeast-1:*:network-interface/*",
+        "arn:aws:ec2:ap-northeast-1:*:subnet/*",
+        "arn:aws:ec2:ap-northeast-1:*:security-group/*",
+        "arn:aws:ec2:ap-northeast-1:*:key-pair/*"
+      ]
+    },
+    {
+      "Sid": "TagOnlyAtCreate",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": "arn:aws:ec2:ap-northeast-1:*:*/*",
+      "Condition": {
+        "StringEquals": { "ec2:CreateAction": ["RunInstances", "CreateSecurityGroup", "ImportKeyPair"] }
+      }
+    },
+    {
+      "Sid": "ManageOwnInstances",
+      "Effect": "Allow",
+      "Action": ["ec2:StartInstances", "ec2:StopInstances", "ec2:RebootInstances", "ec2:TerminateInstances"],
+      "Resource": "arn:aws:ec2:ap-northeast-1:*:instance/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/Project": "ion-g2" } }
+    },
+    {
+      "Sid": "CreateTaggedSecurityGroupAndKey",
+      "Effect": "Allow",
+      "Action": ["ec2:CreateSecurityGroup", "ec2:ImportKeyPair"],
+      "Resource": ["arn:aws:ec2:ap-northeast-1:*:security-group/*", "arn:aws:ec2:ap-northeast-1:*:key-pair/*"],
+      "Condition": { "StringEquals": { "aws:RequestTag/Project": "ion-g2" } }
+    },
+    {
+      "Sid": "CreateSecurityGroupInVpc",
+      "Effect": "Allow",
+      "Action": "ec2:CreateSecurityGroup",
+      "Resource": "arn:aws:ec2:ap-northeast-1:*:vpc/*"
+    },
+    {
+      "Sid": "ManageOwnSecurityGroupAndKey",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:AuthorizeSecurityGroupIngress",
+        "ec2:RevokeSecurityGroupIngress",
+        "ec2:DeleteSecurityGroup",
+        "ec2:DeleteKeyPair",
+        "ec2:DeleteVolume"
+      ],
+      "Resource": [
+        "arn:aws:ec2:ap-northeast-1:*:security-group/*",
+        "arn:aws:ec2:ap-northeast-1:*:key-pair/*",
+        "arn:aws:ec2:ap-northeast-1:*:volume/*"
+      ],
+      "Condition": { "StringEquals": { "aws:ResourceTag/Project": "ion-g2" } }
+    }
+  ]
+}

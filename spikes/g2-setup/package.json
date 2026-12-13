@@ -1,0 +1,18 @@
+{
+  "name": "ion-g2-setup",
+  "private": true,
+  "type": "module",
+  "description": "G2 setup probes: Pyth pull update on Solana devnet, Hyperliquid testnet usdSend",
+  "dependencies": {
+    "@coral-xyz/anchor": "0.29.0",
+    "@pythnetwork/hermes-client": "3.1.0",
+    "@pythnetwork/pyth-solana-receiver": "0.17.0",
+    "@solana/web3.js": "1.99.0",
+    "ethers": "6.17.0"
+  },
+  "overrides": {
+    "jito-ts": {
+      "@solana/web3.js": "$@solana/web3.js"
+    }
+  }
+}
