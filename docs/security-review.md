@@ -35,6 +35,7 @@ Method: threat model and trust boundaries first, then every handler and account 
 
 ### C1. Shield `close_credit` lets the pool authority take any unattributed return
 
+- Status: fixed in a2470af (#18).
 - Severity: Critical on the production (CCTP) route. Worse than accepted item A9 as stated: the docs say the authority "cannot choose who gets a return" (`docs/shield.md:68`, `:117`, `shield/programs/ion_shield/src/lib.rs:222`). It can.
 - Location: `shield/programs/ion_shield/src/lib.rs:224-252` (`close_credit`), `:247-248` (the only amount bound), `:723-743` (`check_return_signature`).
 - Exploit path:
@@ -49,6 +50,7 @@ Method: threat model and trust boundaries first, then every handler and account 
 
 ### C2. The phone never checks who owns the Shield slot it opens
 
+- Status: fixed in a2470af (#18).
 - Severity: Critical. Worse than PR #16's L3 and L10 (pin the pool, detect an open slot): neither says the bridge can own the slot.
 - Location: `ios/Ion/Model/ShieldModel.swift:182-193` (the `open_slot` expectation pins data bytes but no accounts; the submit answer is not checked; `slotOpen` is set anyway), `ios/Ion/Solana/SolanaMessage.swift:85-87` (the phone's key only has to be some non-fee-payer signer of the message), `shield/programs/ion_shield/src/lib.rs:114` (`slot.owner` is whatever key sits at account position 1). No code reads `Slot.owner` from chain.
 - Exploit path:
@@ -63,6 +65,7 @@ Method: threat model and trust boundaries first, then every handler and account 
 
 ### I1. The relayer can freeze any approved Shield funding forever
 
+- Status: fixed in a2470af (#18).
 - Severity: Important. The relayer is untrusted for funds; the docs say release is open to anyone on the CCTP route (`docs/shield.md:56`). The code says otherwise.
 - Location: `shield/programs/ion_shield/src/lib.rs:1439-1444` (`ReleaseCctp`: `shield_pool.authority == payer`), `:564-566` (`release_standin`, authority), `:881-891` (`take_funding`), `:465-473` (approval recorded after the MPC debit).
 - Exploit path:
@@ -89,6 +92,7 @@ Method: threat model and trust boundaries first, then every handler and account 
 
 ### I3. The phone closes a position because the stop PDA says FIRED, and the operator controls what that PDA says
 
+- Status: fixed in a2470af (#18).
 - Severity: Important. Needs only the operator role, so it survives the A1 split, and the A2 MAC does not stop it (the operator can re-add the same id with its own valid stop, as `docs/g2-design.md` notes).
 - Location: `ios/Ion/Model/StopsModel.swift:165-166` (`chainFired` skips the price check), `:131-132` and `:142-146` (`backstop_fired` and reconnect reconcile), `:353-363` (reads only the status byte at the PDA); `program/programs/ion/src/lib.rs:589-597` (`retire_stop` closes a live stop), `:188-200` (`add_stop` takes any id), `:500-501`.
 - Exploit path: the user has live stop X on a position, app in the foreground with trading unlocked. The operator sends `retire_stop(X)`, then `add_stop(X)` with a stop it encrypts itself (`above`, trigger 1), `post_window` with fresh Pyth updates, `check([X])`: X is FIRED. It sends SSE `backstop_fired {ids: [X]}`. The phone reads status FIRED, skips `crossed()`, and signs a reduce-only IOC at mid plus or minus 5% with its fast key (or the private position key).
@@ -113,6 +117,7 @@ Method: threat model and trust boundaries first, then every handler and account 
 
 ### I6. The mark used by stop checks is frozen for every coin not on screen
 
+- Status: fixed in a2470af (#18).
 - Severity: Important. No attacker needed.
 - Location: `ios/Ion/Hyperliquid/HLClient.swift:127-133` (`activeAssetCtx` is subscribed for the coin on screen only), `ios/Ion/Model/AppModel.swift:118-120` (entries are never cleared), `ios/Ion/Model/StopsModel.swift:166`, `:215-221`, `ios/Ion/Views/HiddenStopViews.swift:140`.
 - Exploit path: the user holds ETH and BTC and last viewed ETH at 3,000. (a) ETH falls through the hidden stop at 2,900; the watcher's IOC is refused in the fast move and the relayer reports `fired {ok: false}`; the phone compares the stop with the frozen 3,000, says the price has not reached it, and does not close. The public disaster stop was cancelled at seal, so the position runs unprotected. (b) ETH is at 3,300; the user adds a take-profit, the prefill sits 2% above the frozen mark (3,060), the wrong-side guard passes, and the watcher closes the long at once.
@@ -121,6 +126,7 @@ Method: threat model and trust boundaries first, then every handler and account 
 
 ### I7. Every Shield refresh hands the bridge the slot id and the deposit key together
 
+- Status: fixed in a2470af (#18).
 - Severity: Important. Same family as the documented "relayer sees request timing", but it survives the planned fixes (separate connections, Tor) because one function makes both requests back to back.
 - Location: `ios/Ion/Model/ShieldModel.swift:204-218` (`refreshNow`: `GET /slot/<slot_id>`, then `GET /wallet/<deposit key>`), called after every deposit, setup, withdraw, private open and close, and on every pull to refresh.
 - Exploit path: the bridge (or anyone reading its request log) pairs deposit key Y with slot S; S then names each fresh Hyperliquid address in `fund_request` on chain. Also: the bridge returns the slot's `balance_ct` and nonce (L9), Rescue is additive, and `refreshNow` throws before the wallet request when the decrypted value is 2^64 or more, so a shifted ciphertext leaks one bit of the hidden balance per refresh.
