@@ -44,10 +44,10 @@ createServer((sock) => {
         const now = Date.now();
         const gap = lastHb ? `${now - lastHb} ms` : "first";
         lastHb = now;
-        console.log(`${stamp()} hb seq=${m.seq} gap=${gap} stops=${m.stops} secret=${m.secret_state} mark_age_ms=${JSON.stringify(m.mark_age_ms)}`);
+        console.log(`${stamp()} hb seq=${m.seq} gap=${gap} stops=${m.stops} ids=${JSON.stringify(m.ids ?? null)} secret=${m.secret_state} mark_age_ms=${JSON.stringify(m.mark_age_ms)}`);
       } else if (m.type === "hello") {
         hello = m;
-        console.log(`${stamp()} hello x25519=${m.x25519} secret_state=${m.secret_state} store_secret=${m.store_secret ? "offered" : "none"}`);
+        console.log(`${stamp()} hello x25519=${m.x25519} secret_state=${m.secret_state} store_secret=${m.store_secret ? `offered nonce=${m.store_secret.nonce}` : "none"}`);
         if (attestOut) {
           nonce = randomBytes(32).toString("hex");
           send({ type: "attest", rid: "attest-1", nonce });
