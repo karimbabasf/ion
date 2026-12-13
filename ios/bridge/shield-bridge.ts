@@ -91,7 +91,26 @@ async function sendAndWait(tx: VersionedTransaction, op?: PublicKey, offset?: an
   recordComputation({ offset: offset.toString(), op: op.toBase58(), circuit: circuit!, sentAt });
   const r = await client.waitOp(op);
   const o = await client.fetchOp(op);
-  return { sig, op: op.toBase58(), state: r.state, valid: o?.valid ?? null, confirmed_ms: Date.now() - sentAt };
+  const approved = r.state === "done" && o ? await approval(circuit!, o) : null;
+  return { sig, op: op.toBase58(), state: r.state, valid: approved ?? o?.valid ?? null, confirmed_ms: Date.now() - sentAt };
+}
+
+/** `Op.valid` is the count of inbox entries the circuit read, not its verdict. A fund_request was
+ * approved when its callback added the funding to the batch; a withdrawal when the fresh
+ * recipient account (`Op.refund_to`) received the amount. 1 approved, 0 refused. */
+async function approval(circuit: string, o: any): Promise<number | null> {
+  if (circuit === "fund_request") {
+    const b = await client.fetchBatch(o.batch);
+    const dest = Buffer.from(o.destination);
+    const hit = (b?.entries ?? []).slice(0, b?.count ?? 0)
+      .some((e: any) => Buffer.from(e.destination).equals(dest) && e.size.toString() === o.amount.toString());
+    return hit ? 1 : 0;
+  }
+  if (circuit === "withdraw") {
+    const bal = await connection.getTokenAccountBalance(o.refundTo, "confirmed").catch(() => null);
+    return bal && BigInt(bal.value.amount) >= BigInt(o.amount.toString()) ? 1 : 0;
+  }
+  return null;
 }
 
 function arcium(name: string) {

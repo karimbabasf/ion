@@ -3,13 +3,17 @@
 # BTC position, hidden stops sealed to the enclave, close and withdraw, all through the real
 # screens. Screenshots land in ios/screenshots/g4-*.png.
 #
-#   ios/scripts/e2e.sh <simulator-udid> <output-dir>
+#   ios/scripts/e2e.sh <simulator-udid> <output-dir> [recover]
+#
+# recover: keeps the install and its keychain and sends every private position's funds back to
+# the pool (for a run that crashed before its own cleanup).
 #
 # Needs the relayer tunnel on 127.0.0.1:8787 and the Shield bridge (ios/bridge/run.sh) on 8788.
 set -euo pipefail
 
 udid=${1:?simulator udid}
 out=${2:?output dir}
+mode=${3:-run}
 here=${0:A:h}
 rm -rf "$out/shots"
 mkdir -p "$out/shots"
@@ -21,14 +25,18 @@ cd "$here/.."
 xcodegen generate >/dev/null
 xcrun simctl boot "$udid" 2>/dev/null || true
 xcrun simctl bootstatus "$udid" -b >/dev/null
-# A fresh wallet each run: the simulator keychain survives app reinstalls.
-xcrun simctl uninstall "$udid" com.karimbabasf.ion 2>/dev/null || true
-xcrun simctl keychain "$udid" reset
+test=IonUITests/G4Recover
+if [[ $mode != recover ]]; then
+  test=IonUITests/G4EndToEnd
+  # A fresh wallet each run: the simulator keychain survives app reinstalls.
+  xcrun simctl uninstall "$udid" com.karimbabasf.ion 2>/dev/null || true
+  xcrun simctl keychain "$udid" reset
+fi
 
 start=$(date +%s)
 code=0
 TEST_RUNNER_SHOTS_DIR="$out/shots" xcodebuild test \
-  -project Ion.xcodeproj -scheme IonE2E \
+  -project Ion.xcodeproj -scheme IonE2E -only-testing:"$test" \
   -destination "id=$udid" -derivedDataPath "$out/dd" >"$out/e2e.log" 2>&1 || code=$?
 
 grep -E "^E2E " "$out/e2e.log" | cut -c1-300 || true

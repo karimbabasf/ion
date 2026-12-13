@@ -16,13 +16,13 @@ struct PositionsView: View {
 
                 accountCard
 
-                if model.positions.isEmpty && shield.positions.isEmpty {
+                if model.positions.isEmpty && privatePositions.isEmpty {
                     empty
                 } else {
                     ForEach(model.positions) { PositionCard(position: $0) }
-                    if !shield.positions.isEmpty {
+                    if !privatePositions.isEmpty {
                         ShieldStatusLine().padding(.horizontal, 4)
-                        ForEach(shield.positions) { PrivatePositionCard(item: $0) }
+                        ForEach(privatePositions) { PrivatePositionCard(item: $0) }
                     }
                 }
 
@@ -56,12 +56,15 @@ struct PositionsView: View {
         .background(Theme.ground)
     }
 
+    /// A funding the pool refused ends as `.done` with nothing on its address.
+    private var privatePositions: [PrivatePosition] { shield.positions.filter { $0.stage != .done } }
+
     /// Stops whose position is gone (a fired stop closed it, or it was closed by hand): still
     /// listed so they can be cleared.
     private var orphanStops: [HiddenStop] {
         stops.stops.filter { stop in
             if stop.account == TradingAccount.main.tag { return model.position(stop.coin) == nil }
-            guard let item = shield.positions.first(where: { $0.id == stop.account }) else { return true }
+            guard let item = privatePositions.first(where: { $0.id == stop.account }) else { return true }
             return item.coin != stop.coin
         }
     }

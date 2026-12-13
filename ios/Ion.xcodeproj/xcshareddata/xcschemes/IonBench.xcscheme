@@ -68,6 +68,9 @@
                <Test
                   Identifier = "G4EndToEnd">
                </Test>
+               <Test
+                  Identifier = "G4Recover">
+               </Test>
             </SkippedTests>
          </TestableReference>
       </Testables>

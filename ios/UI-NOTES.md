@@ -19,7 +19,15 @@ Decisions, dead ends and results for the G4 views and the end-to-end UI test. Fo
 
 ## End-to-end test
 
-(results appended as runs finish)
+`ios/scripts/e2e.sh <udid> <out>` on a dedicated simulator, "Ion G4 E2E" (FBCE29A1, a clone of the iPhone 17 Pro Max one), derived data under /private/tmp/claude-501/ion-g4-e2e/.
+
+- run1 (2026-12-13 10:25): set up 22 s, test USDC 31 s, deposit 100 at 50 s. Then "The pool did not approve this funding." Root cause in the bridge (below). The pool had in fact approved it and the stand-in paid 100 USDC to the fresh address 18 s later; the test's teardown (`G4Recovery`) tapped Return funds until the close_credit went through (10:27:20). Treasury 105.93 to 104.93 (the 1 USDC new-address fee); the fresh address is back to 0.
+
+## Bridge and model fixes the run exposed
+
+| File | Change | Why |
+|---|---|---|
+| ios/bridge/shield-bridge.ts `sendAndWait` | `valid` for fund_request and withdraw is now the circuit's verdict: 1 if the funding is in the batch (fund_request) or the fresh recipient account holds the amount (withdraw), else 0 | `Op.valid` is the number of inbox entries the circuit read (0 after an absorb), not the approval. The phone checks `valid == 1`, so every approved funding read as refused, and the phone dropped a position the pool then paid. Withdrawals had the same bug. |
 
 ## Dead ends
 

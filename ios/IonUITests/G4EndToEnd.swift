@@ -70,6 +70,9 @@ final class G4EndToEnd: XCTestCase {
         dismissKeyboard()
         shot("trade-private")
         let opening = Date()
+        // From here the pool's testnet USDC sits on a fresh address whose key only this install
+        // holds: whatever fails, send it back before the run ends.
+        addTeardownBlock { @MainActor in G4Recovery.returnEveryPrivatePosition(self.app) }
         app.buttons["long"].tap()
         shot("trade-private-funding", after: 3)
 
@@ -274,5 +277,42 @@ final class G4EndToEnd: XCTestCase {
         if let dir = shotsDir {
             try? png.write(to: URL(fileURLWithPath: dir).appending(path: "\(file).png"))
         }
+    }
+}
+
+/// Sends every private position's funds back to the pool from the app on screen. Runs after a
+/// failed end-to-end run, and on its own (`e2e.sh <udid> <out> recover`) for an install a crashed
+/// run left behind: a later run resets the keychain, and with it the only copy of those keys.
+@MainActor
+enum G4Recovery {
+    static func returnEveryPrivatePosition(_ app: XCUIApplication) {
+        guard app.state == .runningForeground else { return }
+        app.tabBars.buttons["Positions"].tap()
+        let close = app.buttons["closePrivate"].firstMatch
+        let busy = app.descendants(matching: .any)["shieldProgress"]
+        let end = Date().addingTimeInterval(600)
+        while Date() < end {
+            if !close.exists && !busy.exists { break }
+            if close.exists, close.isEnabled, !busy.exists {
+                print("E2E recovery: returning \(close.label)")
+                close.tap()
+            }
+            Thread.sleep(forTimeInterval: 3)
+        }
+        let error = app.descendants(matching: .any)["shieldError"]
+        print("E2E recovery: \(close.exists ? "still open" : "nothing left open")\(error.exists ? ", last error: \(error.label)" : "")")
+    }
+}
+
+@MainActor
+final class G4Recover: XCTestCase {
+    func testReturnEveryPrivatePosition() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ionRelayer", "http://127.0.0.1:8787", "-ionShieldBridge", "http://127.0.0.1:8788"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Positions"].waitForExistence(timeout: 15))
+        Thread.sleep(forTimeInterval: 5)
+        G4Recovery.returnEveryPrivatePosition(app)
+        XCTAssertFalse(app.buttons["closePrivate"].exists, "a private position is still open")
     }
 }
