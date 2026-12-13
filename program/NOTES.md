@@ -92,3 +92,14 @@ Exact next steps:
 
 - Told g2-relayer "roles free": it may run set_roles (admin and operator to host key 7RVSC9qt...). After that the program gate cannot sign admin/operator ixs with ion-g2.json. Conditions sent: keep the fixture until the watcher's decrypt test is done; production order = retire fixture stop, set_watcher(real key), reset_secret, enclave store_secret, seal_secret.
 - Told g2-watcher: decrypt semantics confirmed (sealed_nonce as stored, sealed_index = output element position); no separate fixture deployment (no SOL for a second 1.86 SOL program); reset_secret clears the test seed. The watcher asked for a different fixture shape (nested stop/secret with data_b64); deploy.json keeps the lead's brief shape, with live accounts readable by address.
+
+## Lead decision: 8qeUMZ = FIXTURE deployment, fresh program for production (2026-12-13 ~07:45Z)
+
+Blocked on SOL when received: ion-g2.json 0.774, ion-g0.json 0.497 (not about 5). A fresh deploy needs about 1.93 SOL (program rent 1.861 for 722,600 bytes, MXE init about 0.05, comp defs about 0.01, Config/Secret/Window about 0.003, fees). Note for the record: the deployed Secret is not write-once; `reset_secret` (admin) zeroes it. That instruction has not been run on chain yet.
+
+Steps for whoever deploys the production program (same code, new id):
+1. `solana-keygen new -o program/target/deploy/ion-keypair.json` (move the fixture keypair aside first; never commit either), then put the new pubkey in `declare_id!` (programs/ion/src/lib.rs) and both `[programs.*]` entries in Anchor.toml.
+2. Do NOT rebuild circuits (their hashes are compiled into the program and match the g2 release). Rebuild only the program: Agave 4.4.2 `cargo-build-sbf --manifest-path programs/ion/Cargo.toml --sbf-out-dir target/deploy`, then `anchor idl build -p ion -o target/idl/ion.json`.
+3. Buffer deploy with the 4.4.2 CLI (`write-buffer`, hash-check the dump, `program deploy --buffer ... --max-len <size>`), then `arcium deploy --skip-deploy --cluster-offset 456 --recovery-set-size 4 --program-keypair ... --program-name ion -u <helius>`.
+4. relayer: keep the fixture IDL as a separate file, point `src/idl/ion.json` at the new IDL, run `node scripts/setup.ts` (initialize + comp defs + MXE key). Never run smoke.ts steps 4 (secret) on production; Secret stays empty for the enclave's first boot.
+5. deploy.json: top level = production; move the current values under `fixture` with its own program_id and mxe_x25519 (`8qeUMZUU...`, `a58bb6de...`). Send the new program id and MXE key to g2-watcher.
