@@ -5,7 +5,7 @@
 //   node client/scripts/done-line.ts restart          item 3: >= 3 live stops through an enclave restart
 //   node client/scripts/done-line.ts grep             item 4: plaintext grep over relayer storage, logs, journal
 //   node client/scripts/done-line.ts cleanup          close every test position and order, retire live stops
-// Raw rows go to relayer/results/*.jsonl; relayer/scripts/summary.ts recomputes every number.
+// Raw rows go to client/results/*.jsonl; client/scripts/summary.ts recomputes every number.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -17,7 +17,7 @@ import { call, events, waitFor, type RelayerEvent } from "../src/relayer-api.ts"
 import { COIN_INDEX, encryptStop, newCancelKey, newStopId } from "../src/stop.ts";
 import { requestTradeKey, verifyWatcherDoc } from "../src/watcher-verify.ts";
 
-const RESULTS = new URL("../../relayer/results/", import.meta.url);
+const RESULTS = new URL("../results/", import.meta.url);
 mkdirSync(RESULTS, { recursive: true });
 const out = (file: string, row: object) =>
   appendFileSync(new URL(file, RESULTS), JSON.stringify({ ts: Date.now(), ...row }, (_k, v) => (typeof v === "bigint" ? v.toString() : v)) + "\n");
@@ -123,7 +123,7 @@ async function oneRun(run: number, isLong: boolean, bps: number): Promise<{ vali
     out("runs.jsonl", row);
   }
   if (!row.enclave) return { valid: false, reason: row.error ?? "no fire" };
-  // Same rule as relayer/scripts/summary.ts.
+  // Same rule as client/scripts/summary.ts.
   const recvHost = row.enclave.recv_ms + (row.enclave_clock_offset_ms ?? 0);
   const safe = row.mac_ticks.some(([t, px]: [number, string]) => t >= row.t.sealed_ms && t < recvHost && !crossed(placed!, parseE8(px)));
   return safe ? { valid: row.enclave.ok } : { valid: false, reason: "crossed when armed" };

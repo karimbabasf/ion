@@ -181,12 +181,13 @@ export class Chain {
    * `post_window`, then `check` over every live stop in batches of 8, then closes the Pyth
    * accounts. Returns the fired ids.
    */
-  async backstopCheck(windows: Windows, reason: string): Promise<string[]> {
+  async backstopCheck(windows: Windows, reason: string, skip: ReadonlySet<string> = new Set()): Promise<string[]> {
     const t0 = Date.now();
     // The program rejects a batch (WindowBeforeStop) unless every posted update is at or after
     // each stop's created_at: a stop is checked only against prices from its own lifetime.
     const oldest = Math.min(...windows.flatMap((w) => [w.high.publishTime, w.low.publishTime]));
-    const all = (await this.stops()).filter((s) => s.status === "live");
+    // Stops the watcher already fired (retire pending) are not checked again.
+    const all = (await this.stops()).filter((s) => s.status === "live" && !skip.has(s.id));
     const live = all.filter((s) => s.createdAt <= oldest).map((s) => s.id);
     if (!live.length) { record("check_skipped", { reason, live: all.length, eligible: 0 }); return []; }
     const posted = new Map<string, Promise<{ account: PublicKey; sigs: string[] }>>();

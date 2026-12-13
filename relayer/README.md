@@ -9,7 +9,7 @@ TypeScript service on the AWS parent host. It is the program's operator, admin a
 | `src/watcher.ts`, `src/control.ts`, `src/attest.ts` | Enclave control channel, attestation check, `set_watcher`, seed, `reseal`, fire reports |
 | `src/backstop/` | Heartbeat monitor (12 s), Hermes stream per feed, high and low windows, 0.1% or 60 s trigger |
 | `src/hl/` | Hyperliquid testnet client (signing, orders, triggers, fills, marks), shared with the test client |
-| `scripts/summary.ts` | Recomputes the done line from `results/*.jsonl` |
+| `../client/scripts/summary.ts` | Recomputes the done line from `client/results/*.jsonl` |
 
 ## Run
 
@@ -28,5 +28,5 @@ One-time host setup: `node scripts/keygen.ts` on the host (key in `~/ion-relayer
 ```
 cd relayer && npm test && npm run typecheck     # signing vectors, wire rules, backstop windows
 node client/scripts/done-line.ts setup | runs | backstop | restart | grep | cleanup
-node relayer/scripts/summary.ts                 # the four done-line items from the raw rows
+node client/scripts/summary.ts                 # the four done-line items from the raw rows
 ```

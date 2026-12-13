@@ -1,6 +1,7 @@
-// Recomputes every done-line number from the raw rows in relayer/results/*.jsonl. Nothing here is
-// taken from a stored summary: validity, latencies and percentiles come from the per-run fields.
-//   node relayer/scripts/summary.ts [results-dir]
+// Recomputes every done-line number from the raw rows in client/results/*.jsonl (the test
+// client's own records: they hold its stops' triggers and sizes, so they live with the client, not
+// with relayer data). Nothing is taken from a stored summary.
+//   node client/scripts/summary.ts [results-dir]
 import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -87,7 +87,9 @@ test("new enclave: attest, register, store and seal the seed, reseal every live 
   const e2 = await enclave(port, (m, send) => { if (m.type === "attest") send({ type: "resp", rid: m.rid, doc: Buffer.from(K2).toString("base64") }); });
   e2.send({ type: "hello", x25519: K2, secret_state: "stored" });
   await until(() => w.attestedKey === K2);
-  assert.deepEqual(chain.calls.slice(-3), ["set_watcher", "seal_secret", "reseal:6"]);
+  // "aa" was fired by the old watcher: the new one never gets it.
+  assert.deepEqual(chain.calls.slice(-3), ["set_watcher", "seal_secret", "reseal:5"]);
+  assert.ok(w.firedIds.has("aa") && !w.firedIds.has("bb"), "only accepted fires are skipped");
   e2.sock.destroy();
   } finally { w.control.close(); }
 });

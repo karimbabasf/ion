@@ -21,7 +21,7 @@ const cfg = await chain.ion.config();
 const feeds = cfg.coins.slice(0, cfg.nCoins).map((c: any, index: number) => ({ index, feed: hex(c.pythFeed) }));
 
 const backstop = new Backstop(feeds, pythKey, async (windows, reason) => {
-  const fired = await chain.backstopCheck(windows, reason);
+  const fired = await chain.backstopCheck(windows, reason, watcher.firedIds);
   if (fired.length) emit("backstop_fired", { ids: fired, reason });
 });
 const watcher = new Watcher(chain, backstop);
@@ -89,7 +89,7 @@ route("POST", "/stops/:id/cancel", async (b, p) => {
 
 route("POST", "/stops/:id/retire", async (_b, p) => {
   need(HEX(16).test(p.id), "id");
-  const r = await chain.retireStop(p.id);
+  const r = await watcher.retire(p.id);
   return { id: p.id, sig: r.sig };
 });
 

@@ -24,6 +24,8 @@ export class Watcher {
   #offsets: number[] = [];
   #onboarding: Promise<void> | undefined;
   #fired = new Set<string>();
+  /** Stops whose retire_stop is in flight: never resealed to a new watcher meanwhile. */
+  readonly pendingRetire = new Set<string>();
   #hello = new Map<string, Hello>();
   #latest: string | undefined;
 
@@ -36,6 +38,17 @@ export class Watcher {
   }
 
   /** Median of (relayer receive time - enclave hb.ts) over recent heartbeats: enclave to host clock. */
+  /** Ids the watcher fired with an accepted order: the backstop and reseal skip them. */
+  get firedIds(): ReadonlySet<string> { return this.#fired; }
+
+  /** Ids a new watcher must not get: fired by the watcher, or being retired. */
+  #skip(id: string): boolean { return this.#fired.has(id) || this.pendingRetire.has(id); }
+
+  async retire(id: string): Promise<{ sig: string }> {
+    this.pendingRetire.add(id);
+    try { return await this.#chain.retireStop(id); } finally { this.pendingRetire.delete(id); }
+  }
+
   get clockOffsetMs(): number | null {
     if (!this.#offsets.length) return null;
     const s = [...this.#offsets].sort((a, b) => a - b);
@@ -73,7 +86,7 @@ export class Watcher {
     emit("fired", { ...m, clock_offset_ms: this.clockOffsetMs });
     if (!m.ok || this.#fired.has(m.id)) return;
     this.#fired.add(m.id);
-    this.#chain.retireStop(m.id)
+    this.retire(m.id)
       .then((r) => emit("retired", { id: m.id, sig: r.sig }))
       .catch((e) => record("retire_error", { id: m.id, err: errText(e) }));
   }
@@ -140,7 +153,7 @@ export class Watcher {
     // sealed to this epoch. Adopt it and reseal only stops not sealed at this epoch.
     if (before.x25519 === x25519 && before.secret === "stored" && before.secretSealedEpoch === before.epoch) {
       this.epoch = before.epoch;
-      const stale = (await this.#chain.stops()).filter((s) => s.status === "live" && s.sealedEpoch !== before.epoch).map((s) => s.id);
+      const stale = (await this.#chain.stops()).filter((s) => s.status === "live" && s.sealedEpoch !== before.epoch && !this.#skip(s.id)).map((s) => s.id);
       if (stale.length) await this.#chain.reseal(stale);
       this.attestedKey = x25519;
       record("watcher_adopted", { x25519, epoch: this.epoch, pcr0: v.pcr0, attestation_sha256: sha, resealed: stale.length, total_ms: Date.now() - t0 });
@@ -161,7 +174,7 @@ export class Watcher {
     }
     const ss = await this.#chain.sealSecret();
     const tSecret = Date.now();
-    const live = await this.#chain.liveStopIds();
+    const live = (await this.#chain.liveStopIds()).filter((id) => !this.#skip(id));
     const rs = await this.#chain.reseal(live);
     this.attestedKey = x25519;
     const row = {
