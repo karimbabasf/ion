@@ -283,18 +283,24 @@ struct TradeView: View {
             .accessibilityIdentifier("privateSwitch")
 
             if isPrivate {
-                HStack(spacing: 8) {
-                    ForEach(IonConfig.Shield.sizes, id: \.self) { size in
-                        let selected = funding == size
-                        Button { funding = size } label: {
-                            Text(Self.fundingLabel(size)).font(Typeface.mono(15, .medium))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Funding for the fresh address")
+                        .font(Typeface.sans(12))
+                        .foregroundStyle(Theme.tertiary)
+                        .padding(.horizontal, 6)
+                    HStack(spacing: 8) {
+                        ForEach(IonConfig.Shield.sizes, id: \.self) { size in
+                            let selected = funding == size
+                            Button { funding = size } label: {
+                                Text(Self.fundingLabel(size)).font(Typeface.mono(15, .medium))
+                            }
+                            .buttonStyle(FillButtonStyle(fill: selected ? Theme.raised : Theme.well,
+                                                         label: selected ? Theme.text : Theme.secondary, height: 44, radius: 12))
+                            .disabled(size > (shield.balance ?? 0))
+                            .accessibilityLabel("Fund with \(Self.fundingLabel(size))")
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .accessibilityIdentifier("funding\(HLWire.string(size))")
                         }
-                        .buttonStyle(FillButtonStyle(fill: selected ? Theme.raised : Theme.well,
-                                                     label: selected ? Theme.text : Theme.secondary, height: 44, radius: 12))
-                        .disabled(size > (shield.balance ?? 0))
-                        .accessibilityLabel("Fund with \(Self.fundingLabel(size))")
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .accessibilityIdentifier("funding\(HLWire.string(size))")
                     }
                 }
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))

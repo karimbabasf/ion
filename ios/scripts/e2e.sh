@@ -42,7 +42,7 @@ TEST_RUNNER_SHOTS_DIR="$out/shots" xcodebuild test \
 grep -E "^E2E " "$out/e2e.log" | cut -c1-300 || true
 grep -E " error:|failed:|\*\* TEST" "$out/e2e.log" | cut -c1-300 | tail -20 || true
 if ls "$out"/shots/g4-*.png >/dev/null 2>&1; then
-  rm -f screenshots/g4-*.png
+  rm -f screenshots/g4-*.png(N)
   cp "$out"/shots/g4-*.png screenshots/
 fi
 echo "e2e $([[ $code == 0 ]] && echo passed || echo failed) in $(( $(date +%s) - start )) s, log $out/e2e.log"

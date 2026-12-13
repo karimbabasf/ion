@@ -49,7 +49,8 @@ struct HiddenStopRow: View {
                     BusyLabel(text: finished ? "Clear" : "Cancel", busy: stops.inFlight.contains("cancel:\(stop.id)"))
                 }
                 .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: 12))
-                .frame(width: 92)
+                .frame(minWidth: 92)
+                .fixedSize(horizontal: true, vertical: false)
                 .accessibilityLabel("\(finished ? "Clear" : "Cancel") \(stop.kind == .stopLoss ? "stop" : "take-profit") at \(Fmt.price(stop.trigger, szDecimals: szDecimals))")
                 .accessibilityIdentifier("cancelStop")
             }
@@ -59,6 +60,10 @@ struct HiddenStopRow: View {
                     .foregroundStyle(Theme.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        // The seal lands, or fails, long after the sheet closed: say so to VoiceOver.
+        .onChange(of: display) { _, now in
+            AccessibilityNotification.Announcement("\(stop.coin) \(stop.kind == .stopLoss ? "stop" : "take-profit"): \(StopStateLabel(display: now).text)").post()
         }
     }
 }
@@ -84,7 +89,7 @@ struct StopStateLabel: View {
         .accessibilityLabel(text)
     }
 
-    private var text: String {
+    var text: String {
         switch display {
         case .sealing: "Sealing"
         case .watched: "Watched by enclave"
@@ -106,7 +111,7 @@ struct StopStateLabel: View {
     private var color: Color {
         switch display {
         case .sealing: Theme.secondary
-        case .watched: Theme.accent
+        case .watched: Theme.text
         case .backstopOnly: Theme.warning
         case .fired: Theme.text
         case .failed: Theme.error

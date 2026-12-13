@@ -23,12 +23,27 @@ Decisions, dead ends and results for the G4 views and the end-to-end UI test. Fo
 
 - run1 (2026-12-13 10:25): set up 22 s, test USDC 31 s, deposit 100 at 50 s. Then "The pool did not approve this funding." Root cause in the bridge (below). The pool had in fact approved it and the stand-in paid 100 USDC to the fresh address 18 s later; the test's teardown (`G4Recovery`) tapped Return funds until the close_credit went through (10:27:20). Treasury 105.93 to 104.93 (the 1 USDC new-address fee); the fresh address is back to 0.
 
+- run2 (2026-12-13 10:30, after the bridge fix): passed, 363 s of test. Set up 19 s, deposit at 48 s, private position open 32 s after the Long tap (fund_request, batch, stand-in payment, order), stop-loss 2% away watched by the enclave 19 s after Seal, cancel 9 s. Near stop at 48,245 with the mark at 48,265 (4 bps): **fired**, 65 s after Seal. Return of the funds: balance 98.94 (round trip cost 1.06 USDC), withdraw 10: 88.94. Treasury 104.93 to 103.87. e2e.sh then tripped on a zsh glob with no old shots (fixed with `(N)`); screenshots copied by hand for that run.
+
 ## Bridge and model fixes the run exposed
 
 | File | Change | Why |
 |---|---|---|
 | ios/bridge/shield-bridge.ts `sendAndWait` | `valid` for fund_request and withdraw is now the circuit's verdict: 1 if the funding is in the batch (fund_request) or the fresh recipient account holds the amount (withdraw), else 0 | `Op.valid` is the number of inbox entries the circuit read (0 after an absorb), not the approval. The phone checks `valid == 1`, so every approved funding read as refused, and the phone dropped a position the pool then paid. Withdrawals had the same bug. |
 
+## Interface review (fresh read-only reviewer, better-interface, 2026-12-13)
+
+4 HIGH, 5 MEDIUM, 2 LOW, 9 dropped below the bar. Taken: Reduce Motion gate on both new numeric transitions; a "Funding for the fresh address" label over the size chips (the $100 chip sat under the $100 order preset); VoiceOver announcement when a stop changes state (the seal lands after the sheet closed); Cancel and Clear widths grow at large Dynamic Type; the accent left the Private tag and the Watched label (Theme.swift reserves it for actions).
+Not taken, and why:
+- Two-tap confirm on Cancel stop: the app's order Cancel and Close at market are one tap, and a cancelled stop is undone by adding one.
+- Disabled buttons look like plain text: that is FillButtonStyle's shared disabled look, and the brief asks for above-balance sizes to be disabled.
+- "Backstop only" reworded: the brief names the label.
+- Error copy in the models ("The deposit did not go through.", "Not sent"), and the withdrawal line that shows only 6 characters of the address with no screen for withdrawn funds: model text and a missing feature, outside this gate (see Left).
+
 ## Dead ends
 
 ## Left
+
+- Model error copy that names no next step (ShieldModel deposit, withdraw, fund and close errors; StopsModel "Not sent" and "Backstop fire failed: <raw error>").
+- Withdrawn USDC sits on fresh Solana keys the phone keeps (`Secrets.withdrawKeys`), but no screen shows or spends them; `lastWithdrawal` shows the first 6 characters only.
+- A private position stuck in `.funding` after an app kill mid-request has no way out in the UI (Return funds is hidden for `.funding` because nothing has been paid yet).

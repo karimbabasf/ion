@@ -3,6 +3,7 @@ import SwiftUI
 /// The private balance on the Wallet tab: set it up once, then deposit, withdraw and read it.
 struct PrivateBalanceCard: View {
     @Environment(ShieldModel.self) private var shield
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var transfer: ShieldTransferSheet.Mode?
 
     var body: some View {
@@ -44,7 +45,7 @@ struct PrivateBalanceCard: View {
                 .font(Typeface.mono(34, .medium, relativeTo: .largeTitle))
                 .tracking(-1)
                 .foregroundStyle(Theme.text)
-                .contentTransition(.numericText())
+                .contentTransition(reduceMotion ? .identity : .numericText())
                 .animation(.snappy(duration: 0.25), value: shield.balance)
                 .accessibilityLabel(Fmt.usd(shield.balance))
                 .accessibilityIdentifier("privateBalance")
@@ -112,6 +113,7 @@ struct ShieldTransferSheet: View {
 
     @Environment(ShieldModel.self) private var shield
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let mode: Mode
     @State private var amountText = ""
     @State private var formError: String?
@@ -198,7 +200,7 @@ struct ShieldTransferSheet: View {
             Text(Fmt.usd(shield.walletBalance))
                 .font(Typeface.mono(22, .medium))
                 .foregroundStyle(Theme.text)
-                .contentTransition(.numericText())
+                .contentTransition(reduceMotion ? .identity : .numericText())
                 .animation(.snappy(duration: 0.25), value: shield.walletBalance)
                 .accessibilityLabel(Fmt.usd(shield.walletBalance))
                 .accessibilityIdentifier("walletUSDC")
@@ -269,7 +271,7 @@ struct PrivateTag: View {
             Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold))
             Text("Private").font(Typeface.sans(13, .medium))
         }
-        .foregroundStyle(Theme.accent)
+        .foregroundStyle(Theme.text)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Private")
         .accessibilityIdentifier("privateTag")
