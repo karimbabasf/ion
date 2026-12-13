@@ -1,0 +1,9 @@
+{
+  "name": "ion-watcher-vectors",
+  "private": true,
+  "type": "module",
+  "description": "Test vectors from Arcium's TypeScript client for the watcher's Rescue port. Dev only; nothing here ships in the enclave.",
+  "dependencies": {
+    "@arcium-hq/client": "0.16.0"
+  }
+}
