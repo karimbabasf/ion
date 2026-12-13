@@ -1,8 +1,9 @@
 # Ion
 
-iPhone hot wallet for fast perps trades on Hyperliquid, run by an agent, with Arcium MPC keeping the trader's plan secret.
+iPhone hot wallet for fast perps trades on Hyperliquid. Your positions are public; your plan and your identity are not.
 
-Your positions are public. Your plan is not: stop, take-profit and entry levels, the liquidation guard, the full size of big orders and the agent chat stay encrypted. Ion Shield adds a pool with encrypted balances that funds a fresh Hyperliquid address for every position.
+- Hidden stops: stop, take-profit and entry levels stay encrypted in Arcium MPC and fire from an attested enclave next to Hyperliquid at exchange speed.
+- Ion Shield: a pool with encrypted balances funds a fresh Hyperliquid address for every position, so nobody can trace a position to you.
 
 Status: G0 (devnet spike). Testnet and devnet only.
 
@@ -17,6 +18,7 @@ Status: G0 (devnet spike). Testnet and devnet only.
 | `ios/` | SwiftUI app (G1) |
 | `program/` | Solana program and Arcis circuits (G2, G3) |
 | `relayer/` | TypeScript relayer (G2) |
+| `watcher/` | Nitro enclave that watches prices and fires stops (G2) |
 
 ## How to run
 
