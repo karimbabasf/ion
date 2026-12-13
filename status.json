@@ -1,10 +1,10 @@
 {
   "gates": [
     { "id": "G0", "name": "Devnet spike", "state": "done" },
-    { "id": "G1", "name": "App core: hot wallet + fast trading", "state": "running" },
+    { "id": "G1", "name": "App core: hot wallet + fast trading", "state": "done" },
     { "id": "G2", "name": "Hidden triggers on Arcium", "state": "done" },
     { "id": "G3", "name": "Shield + agent", "state": "done" },
-    { "id": "G4", "name": "App wiring: hidden stops + Shield in the iPhone app", "state": "running" },
+    { "id": "G4", "name": "App wiring: hidden stops + Shield in the iPhone app", "state": "done" },
     { "id": "R", "name": "Security review", "state": "next" }
   ]
 }
