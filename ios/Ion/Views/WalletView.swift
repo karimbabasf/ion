@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WalletView: View {
     @Environment(AppModel.self) private var model
+    @Environment(ShieldModel.self) private var shield
     @State private var approveError: String?
     @State private var copied: String?
 
@@ -17,6 +18,7 @@ struct WalletView: View {
 
                     vaultCard
                     tradingKeyCard
+                    PrivateBalanceCard()
                     if (model.account?.accountValue ?? 0) == 0 { fundCard }
 
                     VStack(spacing: 0) {
@@ -25,6 +27,7 @@ struct WalletView: View {
                     }
                     .background(Theme.surface, in: .rect(cornerRadius: Theme.cardRadius, style: .continuous))
 
+                    SafetyStopCard()
                     speedCard
 
                     Text("Hyperliquid testnet. No real money.")
@@ -35,6 +38,7 @@ struct WalletView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
             }
+            .refreshable { await shield.refresh() }
             .background(Theme.ground)
             .toolbar(.hidden, for: .navigationBar)
         }

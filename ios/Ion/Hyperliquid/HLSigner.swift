@@ -65,4 +65,13 @@ enum HLSigner {
     static func signApproveAgent(agentAddress: String, agentName: String, nonce: Int64, vaultKey: SecpKey) throws -> EVMSignature {
         try vaultKey.sign(digest: approveAgentDigest(agentAddress: agentAddress, agentName: agentName, nonce: nonce))
     }
+
+    static func usdSendDigest(destination: String, amount: String, time: Int64, chain: String = HLNetwork.hyperliquidChain) -> Data {
+        EIP712.digest(domain: userSignedDomain, primaryType: "HyperliquidTransaction:UsdSend", fields: [
+            .init("hyperliquidChain", "string", .string(chain)),
+            .init("destination", "string", .string(destination.lowercased())),
+            .init("amount", "string", .string(amount)),
+            .init("time", "uint64", .uint(UInt64(time))),
+        ])
+    }
 }
