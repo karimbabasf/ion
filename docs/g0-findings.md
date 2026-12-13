@@ -10,7 +10,7 @@ Every USD figure uses SOL = 57.69 USD (CoinGecko simple price, 2026-12-13T04:15:
 
 **Kill line: passes, but only if the relayer reclaims computation rent.** Every queued computation leaves 1,588,775 lamports (check) or 1,696,925 (seal) in its computation account. Arcium's `claim_computation_rent` gives it back (30 accounts reclaimed in 4 transactions). With batched claims a check_32 costs 16,406 lamports: one check every 2 s is 40.89 USD per day, under the 50 USD line. Without claims the same check costs 1,604,556 lamports and even the move model costs 85 to 120 USD per day.
 
-**Sealing works on devnet.** `seal_1` and `seal_8` re-encrypted stored triggers to a fresh watcher X25519 key, and the local watcher decrypted them to the original values in 5 of 5 runs. 3.47 s median per seal, 16,039 lamports net. One computation returns at most about 10 sealed triggers (callback transaction limit), so `reseal_all` needs ceil(stops / 10) computations.
+**Sealing works on devnet.** `seal_1` and `seal_8` re-encrypted stored triggers to a fresh watcher X25519 key, and the local watcher decrypted them to the original values in 5 of 5 runs. 3.47 s median per seal, 16,039 lamports net. One computation returns at most 9 sealed triggers (callback transaction limit), so `reseal_all` needs ceil(stops / 9) computations.
 
 ## Cost models (kill line 50 USD per day)
 
@@ -22,7 +22,7 @@ Net per check: 16,406 lamports (check_32: 5,000 Solana fee + 10,781 Arcium fee +
 | (b) 0.1% move, BTC, ETH, SOL, HYPE in one computation | 921 to 1,298 | 0.015 to 0.021 | 0.87 to 1.23 | 85 to 120 | Passes with claims |
 | (c) Backstop: 0.1% move or 60 s, whichever comes first | 1,440 to 1,817 | 0.024 to 0.030 | 1.36 to 1.72 | 133 to 168 | Passes with claims |
 
-Move counts: Hyperliquid mainnet 1-minute candles (high and low), window 2026-12-09T16:20Z to 2026-12-13T04:14Z. That is 3.49 days, not 7: Hyperliquid serves only the latest 5,000 one-minute candles, so rates are per day of real data. Per coin, moves per day (anchor to steps): BTC 517 to 700, ETH 464 to 619, SOL 514 to 676, HYPE 720 to 965. "Anchor" counts at most one move per minute (lower bound); "steps" counts floor(excursion / 0.1%) per minute (upper side). Model (c) gives a quiet minute one timer check and a busy minute its move checks. Evidence: `node spikes/g0/moves/count-moves.mjs 7 0.001`, output in `spikes/g0/moves/moves-output-2026-12-13.txt`. Priority fees are not included: devnet needed none. At 10,000 micro-lamports per CU on the measured 109k to 125k CU queue transaction, mainnet adds about 1,100 lamports per check (7%).
+Move counts: Hyperliquid mainnet 1-minute candles (high and low), window 2026-12-09T16:20Z to 2026-12-13T04:14Z. That is 3.49 days, not 7: Hyperliquid serves only the latest 5,000 one-minute candles, so rates are per day of real data. Per coin, moves per day (anchor to steps): BTC 517 to 700, ETH 464 to 619, SOL 514 to 676, HYPE 720 to 965. "Anchor" counts at most one move per minute (lower bound); "steps" counts floor(excursion / 0.1%) per minute (upper side). Model (c) gives a quiet minute one timer check and a busy minute its move checks. Evidence: `node spikes/g0/moves/count-moves.mjs 7 0.001`, output in `spikes/g0/moves/moves-output-2026-12-13.txt`. Priority fees are not included: devnet needed none. Solana charges them on the requested CU limit, so with a limit set near the measured 109k to 125k CU of the queue transaction, 10,000 micro-lamports per CU adds about 1,100 to 1,300 lamports per check (7 to 8%).
 
 ## Q1: Arcium fee per computation (devnet)
 
@@ -51,7 +51,7 @@ Move counts: Hyperliquid mainnet 1-minute candles (high and low), window 2026-12
 |---|---|---|---|
 | Largest N that runs | 128 runs (4 of 5 ok; run 5's callback landed but the client missed the event). N=512 cannot start: its comp def init fails inside the Arcium program with `memory allocation failed, out of memory` at 36,122 CU, and `requestHeapFrame` of 64 KB or 256 KB gives the same error. The limit lies between 128 and 512 | `results/init.json`; `scripts/heap-probe.mjs` (simulation only) | Fixed batches of 32 to 128 per computation |
 | Circuit growth | About 36 KB and 15.4M weight per trigger (check_1: 112 KB, 311M; check_512: 18.2 MB, 8.14G) | `build/*.weight`, `spikes/g0/NOTES.md` | Production `check` runs fixed-size batches over several computations |
-| Output limit | The callback transaction carries about 508 bytes of overhead (check_1 515 B, seal_1 620 B, seal_8 1,068 B of 1,232), leaving about 724 bytes for output. probe_out_96 (768 B) and probe_out_128 (1,024 B) fail: the nodes retry the callback for about 22 s (`Custom 6000`, the program's `AbortedComputation`) and then stop; no result arrives | `results/probe_out_*.jsonl` (`comp_account_sigs`) | A fired-trigger bitmask fits; full orders do not |
+| Output limit | The callback is one transaction with one signature: message plus 65 bytes, so check_1 580 B (8 B output), seal_1 685 B (112 B), seal_8 1,133 B (560 B) of the 1,232-byte limit. Overhead is about 573 bytes, leaving about 659 bytes for output. probe_out_96 (768 B) and probe_out_128 (1,024 B) fail: the nodes retry the callback for about 22 s (`Custom 6000`, the program's `AbortedComputation`) and then stop; no result arrives | `callback_tx.bytes` (message only) and `callback_tx.signatures` in `results/*.jsonl`; `results/probe_out_*.jsonl` (`comp_account_sigs`) | A fired-trigger bitmask fits; full orders do not |
 
 ## Sealing proof (`seal_to_watcher`, plan v2)
 
@@ -60,7 +60,7 @@ Move counts: Hyperliquid mainnet 1-minute candles (high and low), window 2026-12
 | Does sealing to a watcher key work? | Yes, on devnet cluster 456. `seal_K(book: Enc<Shared, [Trigger; K]>, watcher: Shared) -> Enc<Shared, [Trigger; K]>` is `watcher.from_arcis(book.to_arcis())`. The local script plays the watcher: fresh X25519 keypair, public key and nonce in, output decrypted with its private key. seal_1 3 of 3 and seal_8 2 of 2 decrypted to the original triggers (100500, 0), (99500, 0), ... | `results/seal_*.jsonl` (`seal.decrypted` vs `seal.expected`); circuits in `spikes/g0/arcium/ion_spike/encrypted-ixs/src/lib.rs` | Works |
 | Latency per seal | seal_1 median 3,468 ms (3,315 to 4,052); seal_8 3,847 and 3,965 ms | `phases_ms.event_confirmed` | Fine: one computation per placed stop, off the firing path |
 | SOL per seal | 1,712,339 lamports gross; 16,039 net after the rent claim (5,000 fee + 10,414 Arcium + 625 claim share) | `queue_tx.flows`, `results/claims.jsonl` | About 0.00093 USD per stop |
-| Output size per sealed trigger | 64 bytes (two ciphertexts) plus 48 bytes per computation (32-byte key, 16-byte nonce). seal_8's callback transaction is 1,068 of 1,232 bytes; seal_16 fails like the probes | `callback_tx.bytes`; `results/seal_16.jsonl` | About 10 triggers per reseal computation (724-byte budget; 9 and 10 not tested) |
+| Output size per sealed trigger | 64 bytes (two ciphertexts) plus 48 bytes per computation (32-byte key, 16-byte nonce). seal_8's callback transaction is 1,133 of 1,232 bytes (1,068-byte message plus the signature); seal_16 fails like the probes | `callback_tx.bytes`, `callback_tx.signatures`; `results/seal_16.jsonl` | At most 9 triggers per reseal computation ((659 - 48) / 64; seal_9 not tested) |
 | Input format | The spike seals from Enc<Shared> (its book format). Production stores Enc<Mxe> per slot, which drops one X25519 derivation (check_mxe_32 weighs 615M vs check_32 781M), so these costs are upper bounds | `spikes/g0/NOTES.md` | Conservative |
 
 ## Q4: Are mainnet MXE deploys open to anyone?
@@ -109,7 +109,7 @@ Move counts: Hyperliquid mainnet 1-minute candles (high and low), window 2026-12
 - check_512 timing (its comp def cannot be created) and a bisect of the largest N between 128 and 512.
 - The fresh-price run (`node scripts/measure.mjs pyth check_32 3`, written, untested).
 - Mainnet chain reads beyond the CU price (comp def CU amounts on mainnet, priority fee levels).
-- seal_9 and seal_10 to confirm the 10-per-computation estimate; parallel reseal throughput.
+- seal_9 to confirm the 9-per-computation limit; parallel reseal throughput.
 - A mainnet MXE deploy and a real CCTP transfer (blocked as above).
 
 ## Notes for G2
