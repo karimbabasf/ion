@@ -63,7 +63,7 @@ Decisions (why):
 
 ## Wallet event (report to the lead)
 
-- 2026-12-13T07:21:22Z: 0.3 SOL left ion-g2.json to `7RVSC9qtV6JY1WjcJMdcaHV7M2vyp8cg6xWt6ARYzMME`, tx `4yLjA1TCGd3Tk9bAG6B6UMhRukdJKAgXof4qixY7m187bC7NCFEP3oTgkCSbKfaUiqzptfsTVMgddrtv8YzT2n5Z`, a plain System transfer. Not sent by the program gate (it fell inside the smoke run, whose `run_spent_lamports` 297,571,325 includes it). Balance after: 0.7739 SOL.
+- 2026-12-13T07:21:22Z: 0.3 SOL left ion-g2.json to `7RVSC9qtV6JY1WjcJMdcaHV7M2vyp8cg6xWt6ARYzMME`, tx `4yLjA1TCGd3Tk9bAG6B6UMhRukdJKAgXof4qixY7m187bC7NCFEP3oTgkCSbKfaUiqzptfsTVMgddrtv8YzT2n5Z`, a plain System transfer. Not sent by the program gate (it fell inside the smoke run, whose `run_spent_lamports` 297,571,325 includes it). Balance after: 0.7739 SOL. Resolved: the g2-relayer agent sent it to its host relayer key per its brief, and may take more later.
 
 ## Deviations from docs/g2-design.md (to write into the doc in the PR)
 
@@ -87,3 +87,8 @@ Exact next steps:
    Known items for the review (G2 admin-gap class, document, not fix): relayer can replay a phone ciphertext into a second stop id (duplicate stop); a stale reseal callback could seal an old stop into a closed-then-recreated PDA with the same id; no Pyth max-age.
 4. Fix Critical/Important. Constraint: an in-place upgrade needs about 3.7 SOL (ProgramData + full buffer) and the wallets hold about 0.77 + 0.50; a program fix means `solana program close` and a new program id (MXE init 0.049 SOL + comp defs 0.01) unless Karim adds devnet SOL. Doc-only and relayer-only fixes need no redeploy.
 5. `gh pr merge --squash --delete-branch`.
+
+## Coordination after the handoff (2026-12-13)
+
+- Told g2-relayer "roles free": it may run set_roles (admin and operator to host key 7RVSC9qt...). After that the program gate cannot sign admin/operator ixs with ion-g2.json. Conditions sent: keep the fixture until the watcher's decrypt test is done; production order = retire fixture stop, set_watcher(real key), reset_secret, enclave store_secret, seal_secret.
+- Told g2-watcher: decrypt semantics confirmed (sealed_nonce as stored, sealed_index = output element position); no separate fixture deployment (no SOL for a second 1.86 SOL program); reset_secret clears the test seed. The watcher asked for a different fixture shape (nested stop/secret with data_b64); deploy.json keeps the lead's brief shape, with live accounts readable by address.
