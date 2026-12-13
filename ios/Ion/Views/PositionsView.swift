@@ -2,6 +2,8 @@ import SwiftUI
 
 struct PositionsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(ShieldModel.self) private var shield
+    @Environment(StopsModel.self) private var stops
 
     var body: some View {
         ScrollView {
@@ -14,10 +16,26 @@ struct PositionsView: View {
 
                 accountCard
 
-                if model.positions.isEmpty {
+                if model.positions.isEmpty && privatePositions.isEmpty {
                     empty
                 } else {
                     ForEach(model.positions) { PositionCard(position: $0) }
+                    if !privatePositions.isEmpty {
+                        ShieldStatusLine().padding(.horizontal, 4)
+                        ForEach(privatePositions) { PrivatePositionCard(item: $0) }
+                    }
+                }
+
+                if !orphanStops.isEmpty {
+                    Text("Hidden stops without a position")
+                        .font(Typeface.sans(15, .medium))
+                        .foregroundStyle(Theme.secondary)
+                        .padding(.top, 12)
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(orphanStops) { HiddenStopRow(stop: $0, showsCoin: true) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .card()
                 }
 
                 if !model.openOrders.isEmpty {
@@ -32,8 +50,23 @@ struct PositionsView: View {
             .padding(.bottom, 24)
             .animation(.smooth(duration: 0.3), value: model.positions)
             .animation(.smooth(duration: 0.3), value: model.openOrders)
+            .animation(.smooth(duration: 0.3), value: shield.positions)
+            .animation(.smooth(duration: 0.3), value: stops.stops)
         }
         .background(Theme.ground)
+    }
+
+    /// A funding the pool refused ends as `.done` with nothing on its address.
+    private var privatePositions: [PrivatePosition] { shield.positions.filter { $0.stage != .done } }
+
+    /// Stops whose position is gone (a fired stop closed it, or it was closed by hand): still
+    /// listed so they can be cleared.
+    private var orphanStops: [HiddenStop] {
+        stops.stops.filter { stop in
+            if stop.account == TradingAccount.main.tag { return model.position(stop.coin) == nil }
+            guard let item = privatePositions.first(where: { $0.id == stop.account }) else { return true }
+            return item.coin != stop.coin
+        }
     }
 
     private var accountCard: some View {
@@ -75,8 +108,14 @@ struct PositionsView: View {
 
 struct PositionCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(ShieldModel.self) private var shield
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let position: Position
+    var account: TradingAccount = .main
+    @State private var addingStop = false
+    @State private var returning = false
+
+    private var isPrivate: Bool { account != .main }
 
     var body: some View {
         let market = model.market(position.coin)
@@ -87,6 +126,7 @@ struct PositionCard: View {
                 Text("\(position.isLong ? "Long" : "Short") \(position.leverage)x")
                     .font(Typeface.sans(14, .medium))
                     .foregroundStyle(Theme.direction(position.isLong))
+                if isPrivate { PrivateTag() }
                 Spacer()
                 Text(Fmt.usd(position.unrealizedPnl, signed: true))
                     .font(Typeface.mono(17, .medium))
@@ -102,14 +142,13 @@ struct PositionCard: View {
                 Spacer(minLength: 6)
                 fact("Liq.", position.liquidationPx.map { Fmt.price($0, szDecimals: szDecimals) } ?? "None")
             }
-            Button {
-                let tappedAt = ContinuousClock.now
-                Task { await model.close(position, tappedAt: tappedAt) }
-            } label: {
-                BusyLabel(text: "Close at market", busy: model.inFlight.contains("close:\(position.coin)"))
+            HStack(spacing: 8) {
+                Button { addingStop = true } label: { Text("Add hidden stop") }
+                    .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 44, radius: Theme.controlRadius))
+                    .accessibilityIdentifier("addStop")
+                closeButton
             }
-            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: Theme.controlRadius))
-            .accessibilityIdentifier("close-\(position.coin)")
+            HiddenStopList(account: account, coin: position.coin)
             if let receipt = model.receipts.first(where: { $0.coin == position.coin && $0.kind == .close }),
                receipt.at.timeIntervalSinceNow > -10 {
                 ReceiptRow(receipt: receipt)
@@ -117,6 +156,33 @@ struct PositionCard: View {
         }
         .padding(Theme.inset + 6)
         .background(Theme.surface, in: .rect(cornerRadius: Theme.cardRadius, style: .continuous))
+        .sheet(isPresented: $addingStop) { AddStopSheet(position: position, account: account) }
+    }
+
+    /// A vault position closes at market; a private one closes and sends its funds back to the
+    /// private balance.
+    @ViewBuilder
+    private var closeButton: some View {
+        if case .shielded(let address) = account {
+            Button {
+                returning = true
+                Task { await shield.closePrivate(address); returning = false }
+            } label: {
+                BusyLabel(text: "Close and return", busy: returning)
+            }
+            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: Theme.controlRadius))
+            .disabled(shield.progress != nil)
+            .accessibilityIdentifier("closePrivate")
+        } else {
+            Button {
+                let tappedAt = ContinuousClock.now
+                Task { await model.close(position, tappedAt: tappedAt) }
+            } label: {
+                BusyLabel(text: "Close at market", busy: model.inFlight.contains(AppModel.closeKey(position.coin, .main)))
+            }
+            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: Theme.controlRadius))
+            .accessibilityIdentifier("close-\(position.coin)")
+        }
     }
 
     private func fact(_ label: String, _ value: String) -> some View {

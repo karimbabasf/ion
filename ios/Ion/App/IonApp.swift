@@ -2,16 +2,32 @@ import SwiftUI
 
 @main
 struct IonApp: App {
-    @State private var model = AppModel()
+    @State private var model: AppModel
+    @State private var shield: ShieldModel
+    @State private var stops: StopsModel
+
+    init() {
+        let model = AppModel()
+        let shield = ShieldModel(app: model)
+        _model = State(initialValue: model)
+        _shield = State(initialValue: shield)
+        _stops = State(initialValue: StopsModel(app: model, shield: shield))
+    }
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
+                .environment(shield)
+                .environment(stops)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
-                .task { await model.launch() }
+                .task {
+                    await model.launch()
+                    shield.load()
+                    stops.load()
+                }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active: model.sceneActive()

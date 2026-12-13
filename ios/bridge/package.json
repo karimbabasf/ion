@@ -1,0 +1,6 @@
+{
+  "name": "ion-shield-bridge",
+  "private": true,
+  "type": "module",
+  "description": "Test-only HTTP bridge to the Shield relayer for the iPhone app on the simulator. Dependencies come from shield/relayer (run.sh links them)."
+}

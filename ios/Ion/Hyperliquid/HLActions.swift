@@ -18,6 +18,15 @@ enum HLActions {
         let reduceOnly: Bool
         let tif: TimeInForce
         var cloid: String? = nil
+        /// A native trigger order (the public disaster stop). Replaces the limit tif on the wire.
+        var trigger: Trigger? = nil
+    }
+
+    struct Trigger: Sendable {
+        let triggerPx: Decimal
+        let isMarket: Bool
+        /// "sl" or "tp".
+        let tpsl: String
     }
 
     static func order(_ orders: [Order]) -> MsgValue {
@@ -28,7 +37,10 @@ enum HLActions {
                 .init(key: "p", value: .string(HLWire.string(o.price))),
                 .init(key: "s", value: .string(HLWire.string(o.size))),
                 .init(key: "r", value: .bool(o.reduceOnly)),
-                .init(key: "t", value: .object(["limit": .object(["tif": .string(o.tif.rawValue)])])),
+                .init(key: "t", value: o.trigger.map { t in
+                    // SDK key order: isMarket, triggerPx, tpsl.
+                    .object(["trigger": .object(["isMarket": .bool(t.isMarket), "triggerPx": .string(HLWire.string(t.triggerPx)), "tpsl": .string(t.tpsl)])])
+                } ?? .object(["limit": .object(["tif": .string(o.tif.rawValue)])])),
             ]
             // Present only when set: an unexpected key changes the hash.
             if let cloid = o.cloid { entries.append(.init(key: "c", value: .string(cloid))) }
@@ -63,6 +75,18 @@ enum HLActions {
             "agentAddress": .string(agentAddress.lowercased()),
             "agentName": .string(agentName),
             "nonce": .int(nonce),
+        ])
+    }
+
+    /// The posted half of usdSend; HLSigner.usdSendDigest is its EIP-712 twin.
+    static func usdSend(destination: String, amount: String, time: Int64) -> MsgValue {
+        .object([
+            "type": .string("usdSend"),
+            "hyperliquidChain": .string(HLNetwork.hyperliquidChain),
+            "signatureChainId": .string(HLNetwork.signatureChainIdHex),
+            "destination": .string(destination.lowercased()),
+            "amount": .string(amount),
+            "time": .int(time),
         ])
     }
 
