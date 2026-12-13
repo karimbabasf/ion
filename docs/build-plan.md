@@ -6,28 +6,26 @@ Testnet and devnet only until the security review is done.
 
 | Gate | Scope | Done when |
 |---|---|---|
-| G0 Spike | Toolchain, Arcium devnet probes, CCTP and Hyperliquid facts | `docs/g0-findings.md` answers every open question with evidence |
+| G0 Spike | Toolchain, Arcium devnet measurements, CCTP and Hyperliquid facts | `docs/g0-findings.md` answers every open question with evidence, including Arcium latency and fee per check |
 | G1 App core | Hot wallet, Hyperliquid testnet prices, one-tap orders, margin setting, close | 20 testnet trades, tap to fill p50 under 400 ms, p95 under 800 ms |
-| G2 Hidden triggers | Program, four circuits, relayer | 10 of 10 triggers fire within 5 s (p95) of the Pyth cross; 0 plaintext triggers in relayer storage and logs |
-| G3 Shield and agent | Pool, encrypted balances, CCTP funding of fresh addresses, Blackthorn agent | A trade on a fresh address with no traceable link but the pool; 50 agent commands at 95% or better, never auto-trades |
+| G2 Hidden stops | Program, `add_stop`, `seal_to_watcher`, `reseal_all`, `check`, `cancel`, Nitro watcher, relayer | Stop fires within 1 s (p95) of the mark price crossing in 10 of 10 runs; the backstop fires a stop with the watcher off; a watcher restart re-seals every stop; 0 plaintext stops outside the phone, the enclave and the MXE |
+| G3 Shield | Pool, encrypted balances, CCTP funding of a fresh address per position | A trade on a fresh address with no traceable link but the pool |
 | Review | Security audit of the whole repo | Critical and important findings fixed |
 
-G0 and G1 run in parallel. G2 and G3 start after G0's numbers are in.
+G0 and G1 run in parallel. G2 starts after G0's numbers are in. G3 follows G2.
 
-## Kill line
+If G0 shows Arcium alone fires a stop within about 2 s end to end with a fresh price, the watcher moves from G2 to after the MVP and G2 ships with the Arcium check only.
 
-If a `check` computation costs more than 50 USD per day at one check every 2 s, triggers are checked only when the price moves more than 0.1%.
+## Cost limits
 
-## Open questions for G0
+| Item | Limit |
+|---|---|
+| Backstop checks | under 50 USD per day, measured against the real number of 0.1% moves |
+| Watcher | one Nitro-capable instance in Tokyo, about 100 to 200 USD per month |
 
-1. Arcium fee per computation on devnet.
-2. Arcium latency from queue to callback.
-3. How many encrypted triggers one `check` can compare.
-4. Whether mainnet MXE deploys are open to anyone.
-5. Circle CCTP: Solana devnet to HyperCore testnet, and the return path.
-6. Hyperliquid: agent key permissions, nonce rules, Bridge2 permit deposits, testnet faucet rules, API latency.
-7. Pyth feeds on Solana devnet for BTC, ETH, SOL, HYPE.
-8. Blackthorn access and pricing.
+## After the MVP
+
+Agent (Claude for testing, Blackthorn later), App Store release, UI polish.
 
 ## Workflow
 

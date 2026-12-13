@@ -1,14 +1,17 @@
 # Ion architecture
 
+Ion is an iPhone hot wallet for fast perps trades on Hyperliquid. The MVP closes three pains:
+
+1. Anyone can see that a Hyperliquid account is yours, then track or copy it. Ion Shield fixes this.
+2. Anyone can see your stops and hunt them. Hidden stops fix this.
+3. Trading has to be fast. The hot wallet with one-tap orders handles this.
+
 ## What is public and what is hidden
 
 | Public | Hidden |
 |---|---|
-| Positions and fills on Hyperliquid | Stop, take-profit and entry levels |
-| Deposits into and withdrawals out of the Ion pool | Liquidation guard level |
-| | Full size of a sliced order (until it is done) |
-| | Agent chat |
-| | Which user owns which Hyperliquid address (Ion Shield) |
+| Positions and fills on Hyperliquid | Stop, take-profit and entry levels, until they fire |
+| Deposits into and withdrawals out of the Ion pool | Which user owns which Hyperliquid address (Shield) |
 
 The Hyperliquid order book is public and matched in plaintext, so an order is public the moment it reaches Hyperliquid. Ion hides everything before that moment.
 
@@ -16,13 +19,13 @@ The Hyperliquid order book is public and matched in plaintext, so an order is pu
 
 | Component | Job |
 |---|---|
-| Phone app (SwiftUI) | Hot wallet, live Hyperliquid prices over WebSocket, signs trades, encrypts triggers |
+| Phone app (SwiftUI) | Hot wallet, live Hyperliquid prices over WebSocket, signs trades, encrypts stops, verifies the watcher's attestation |
 | Hyperliquid | Order book and settlement |
-| Blackthorn | Sealed LLM inference. Turns chat into order proposals. Holds no keys |
-| Relayer | Ion's server. Submits Solana transactions, runs the check crank, fires triggers |
-| Ion Solana program | Stores encrypted triggers and pool balances, reads Pyth, queues Arcium computations |
-| Arcium MXE | Runs the Arcis circuits on encrypted data across Arx nodes |
-| Pyth | Price feed read on chain by the program, so nobody can feed it fake prices |
+| Watcher | AWS Nitro Enclave in Tokyo, next to Hyperliquid. Holds decrypted stops in memory only, watches the Hyperliquid mark price, fires stops at exchange speed |
+| Relayer | Ion's server. Submits Solana transactions, pays fees, proxies network traffic for the watcher. Holds no trading key and sees no stop |
+| Ion Solana program | Stores encrypted stops and pool balances, queues Arcium computations |
+| Arcium MXE | Master copy of every stop, encrypted. Seals stops to the watcher, runs the backstop check and the Shield balance sheet |
+| Pyth | Price for the backstop check, posted as a pull update in the same flow (devnet push feeds update only every 30 s) |
 | Circle CCTP | Moves USDC between the Solana pool and Hyperliquid accounts |
 
 ## Keys
@@ -31,64 +34,68 @@ The Hyperliquid order book is public and matched in plaintext, so an order is pu
 |---|---|---|---|
 | Vault key (secp256k1) | Phone, wrapped by a Secure Enclave P-256 key | Withdraw, approve agent keys | Face ID on every use |
 | Fast key | Phone Keychain | Trade only (Hyperliquid agent key) | Once per session |
-| Relayer HL key | Relayer, one per user or position | Trade only | Always on |
+| Watcher trade key | Inside the enclave, one per user or position | Trade only (Hyperliquid agent key) | Never leaves the enclave |
+| Watcher X25519 key | Inside the enclave | Decrypts stops sealed to it | Never leaves the enclave |
 | Relayer Solana key | Relayer | Pays Solana fees | Always on |
 | Relayer Arbitrum gas key | Relayer | Pays gas for permit deposits | Always on |
 | MXE key | Secret-shared across Arx nodes | Decrypts only as a group | n/a |
-| One-time X25519 key | Phone, per encryption | Encrypts to the MXE | n/a |
 
 Backup: the vault key is encrypted with a passkey and stored in iCloud, and the backup is required before the first deposit. Seed export is optional.
 
-## Who sends each transaction
+## Hidden stop lifecycle
 
-| Action | Chain | Signed by | Sent by | Fee |
-|---|---|---|---|---|
-| Approve agent keys | Hyperliquid | Vault key | Phone | Free |
-| Deposit USDC | Arbitrum | Vault key (permit) | Relayer gas key | Relayer, ETH |
-| Fast trade | Hyperliquid | Fast key | Phone | User, trading fee |
-| Set or cancel trigger | Solana | Relayer Solana key | Relayer | Relayer, SOL |
-| Check triggers | Solana | Relayer Solana key | Relayer | Relayer, SOL + Arcium |
-| Callback with fired triggers | Solana | Arx node | Arx node | Covered by the check |
-| Fire a trigger | Hyperliquid | Relayer HL key | Relayer | User, trading fee |
-| Withdraw | Hyperliquid, then Arbitrum | Vault key | Phone, then the Hyperliquid bridge | User, 1 USDC |
+1. The phone encrypts `{coin, side, price, size}` to the MXE public key and sends only the ciphertext to the relayer.
+2. The relayer submits it and pays the SOL. Users never need a Solana wallet.
+3. The program stores it in its own encrypted slot (one slot per stop: one array of stops breaks Solana's 1,232-byte callback limit past about 15 stops).
+4. `seal_to_watcher` re-encrypts the stop once to the watcher's attested X25519 key.
+5. The watcher decrypts it in enclave memory and compares it against every Hyperliquid mark price update.
+6. When the price crosses, the watcher signs the order with its trade key and sends it to Hyperliquid. Target: under 1 s from the cross to the order.
+7. Backstop: the Arcium `check` runs on every 0.1% move per coin (or every 60 s, whichever comes first), with the high and low since the last check, and fires anything the watcher missed.
 
-Hyperliquid books every trade under the account address, whichever key signs it.
+Watcher restarts lose all memory by design. The new enclave proves itself with a fresh attestation, and `reseal_all` re-seals every live stop to its new key from the Arcium master copy.
 
-Rules that keep users unlinkable:
-- One relayer HL key per user (or per position), never one shared key. Agent approvals are public on Hyperliquid.
-- Trigger accounts on Solana are keyed by a random id, never by a Hyperliquid address.
-- The relayer submits every Solana transaction, so users never need a Solana wallet.
-
-## Hidden trigger lifecycle
-
-1. The phone encrypts `{coin, side, price, size}` to the MXE public key (X25519 + Rescue) and sends only the ciphertext to the relayer.
-2. The relayer submits it and pays the SOL.
-3. The program stores the ciphertext in a Solana account. MXE state is transient, so persistent state lives in Solana accounts.
-4. Every N seconds the relayer calls `check`. The program reads Pyth, so the relayer cannot fake a price to probe for triggers. The MXE compares all triggers and reveals only the fired ones.
-5. The callback emits the fired orders. The relayer signs each with the trade-only key and sends it to Hyperliquid.
+Attestation: the enclave image is built reproducibly from this repo. The phone checks the AWS-signed attestation document and the image measurement (PCRs) against the published build before it lets any stop be sealed to that key.
 
 ## Circuits (Arcis)
 
 | Circuit | Input | Output |
 |---|---|---|
-| `add_trigger` | Encrypted stop, take-profit, entry or guard | Stored ciphertext |
-| `check` | Coin, Pyth price | Fired triggers in plaintext, in chunks |
-| `cancel` | Trigger id | Removed |
-| `slice_next` | Order id, price | Next slice size; the rest stays hidden |
+| `add_stop` | Encrypted stop, take-profit or entry | Stored in its own slot |
+| `seal_to_watcher` | Stop slot, watcher key | The stop encrypted to the watcher |
+| `reseal_all` | New watcher key | Every live stop sealed to it |
+| `check` | Coin, high and low since the last check | Fired stops in plaintext, fixed-size batches |
+| `cancel` | Stop id | Removed, watcher told to drop it |
 
-Callback output shares Solana's 1,232-byte transaction limit, so `check` returns fired triggers across several callback transactions when many fire at once.
+Circuit size grows about 36 KB per stop checked, so `check` runs fixed-size batches over several computations. Compiled circuits are hosted off-chain at github.com/karimbabasf/ion-circuits (Arx nodes fetch them and verify the SHA-256).
+
+## Who sends each transaction
+
+| Action | Chain | Signed by | Sent by | Fee |
+|---|---|---|---|---|
+| Approve fast and watcher keys | Hyperliquid | Vault key | Phone | Free |
+| Deposit USDC | Arbitrum | Vault key (permit) | Relayer gas key | Relayer, ETH |
+| Fast trade | Hyperliquid | Fast key | Phone | User, trading fee |
+| Add, seal or cancel a stop | Solana | Relayer Solana key | Relayer | Relayer, SOL + Arcium |
+| Backstop check | Solana | Relayer Solana key | Relayer | Relayer, SOL + Arcium |
+| Fire a stop | Hyperliquid | Watcher trade key | Watcher, via the relayer's proxy | User, trading fee |
+| Withdraw | Hyperliquid, then Arbitrum | Vault key | Phone, then the Hyperliquid bridge | User, 1 USDC |
+
+Hyperliquid books every trade under the account address, whichever key signs it.
+
+Rules that keep users unlinkable:
+- One watcher trade key per user (or per position), never one shared key. Agent approvals are public on Hyperliquid.
+- Stop slots on Solana are keyed by a random id, never by a Hyperliquid address.
+- The relayer submits every Solana transaction, so users never need a Solana wallet.
 
 ## Ion Shield
 
 1. The user deposits USDC into the Ion pool (a Solana program). The deposit is public.
 2. Arcium keeps the pool's balance sheet encrypted: who owns how much.
 3. For each position the phone creates a fresh Hyperliquid key.
-4. The pool funds that address through Circle CCTP, Solana to HyperCore (about 8 s).
+4. The pool funds that address through Circle CCTP (about 0.24 USDC plus 0.01% in, 0.07 USDC out, plus 1 USDC one time per new HyperCore address).
 5. The phone trades with the fresh key. Hyperliquid charges no gas, so the address needs nothing but its margin.
 6. On close, the USDC goes back to the pool and the owner is credited in encrypted form.
 7. Withdrawals go to any new address.
-
-Leaks and their fixes:
 
 | Leak | Fix |
 |---|---|
@@ -104,8 +111,14 @@ Compliance: deposit screening against sanctioned addresses, and viewing keys so 
 
 | Weak point | Answer |
 |---|---|
-| Hidden triggers fire up to 5 s late | Pair each with a public, further-out disaster stop |
-| Relayer down, triggers do not fire | The disaster stop covers it. The relayer is trusted to stay up, never with secrets or funds |
-| Stolen relayer key trades into a thin book | Liquid coins only, slippage cap on every relayer order |
-| Slicing only delays the reveal | Slices come from one address and can be added up afterward |
-| Pyth price differs from Hyperliquid mark price | Accept a small gap; document it in the app |
+| The watcher's privacy rests on AWS Nitro hardware (TDX attestation was broken with physical access in 2025) | Reproducible builds, attestation checked on the phone, Arcium stays the master copy |
+| Watcher down, stops not watched | The Arcium backstop fires them within one check; a public, further-out disaster stop covers the rest |
+| Pyth push feeds are 30 s stale on devnet | The backstop posts a Pyth pull update in the same flow |
+| Arcium 0.16 toolchain builds programs that devnet rejects since SIMD-0500 (SBPF v3 only) | Patched build (see spikes/g0/NOTES.md); mainnet will need the same until Arcium ships a fix |
+| Pyth price differs from the Hyperliquid mark price | The watcher uses the mark price; only the backstop uses Pyth |
+
+## After the MVP
+
+- Agent that turns chat into order proposals. Testing uses Claude; Arcium Blackthorn (private alpha) replaces it once access lands.
+- App Store release (needs an organization developer account).
+- UI polish beyond clean and fast.
