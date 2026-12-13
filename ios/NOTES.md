@@ -71,3 +71,19 @@ better-interface review by a fresh reviewer (read-only) returned 7 HIGH and 8 ME
 
 - Funded trades. The faucet only drips to an address that deposited on mainnet, and the vault key is fresh. To unblock: claim testnet USDC with a mainnet-deposited address at app.hyperliquid-testnet.xyz/drip, then send it (usdSend on the testnet UI) to the Ion vault address shown on the Wallet tab. Then Approve trading on the Wallet tab.
 - Passkey-encrypted iCloud backup: out of scope for G1, stub screen only.
+
+# G4: hidden stops and Shield in the app
+
+## Decisions
+
+| Decision | Why |
+|---|---|
+| Shield bridge `ios/bridge/shield-bridge.ts` (test only, 127.0.0.1:8788) | The Shield relayer has no HTTP API and this gate may touch only `ios/`, `docs/` and `status.json`. The bridge reuses `shield/relayer/src` and holds only relayer keys (fee payer, pool authority, stand-in treasury). It is the shape the production Shield relayer API should take. |
+| The phone holds every user secret and does every encryption | Slot key, view key, slot id, deposit key, withdraw keys, each position's Hyperliquid key. The bridge never sees which slot a deposit or return credits: the phone encrypts the slot id to the pinned Shield MXE key. |
+| The phone checks every Solana message before signing | The bridge returns a v0 message; the phone parses it and signs only if every instruction is ComputeBudget or the Shield program, there is exactly one Shield instruction, its discriminator matches the request, and the arguments the phone chose (amount, size, destination, encrypted slot id, withdraw recipient ATA) are byte-identical. No blind signing. |
+| MXE keys pinned in the app (G2 `d22d58...587e`, Shield `b6a406...6f06`) | A relayer-supplied key would let the relayer decrypt every stop. |
+| Watcher key read from chain, not from the relayer | The phone reads `Config.watcher_x25519` and `watcher_epoch` from the Config PDA over public devnet RPC, verifies the attestation for that key, and after the seal reads the Stop account and requires `sealed_epoch` to equal the attested epoch. |
+| One watcher trade key per account | Each account (the vault account and every private position) has its own `key_id`, so the agent approvals on Hyperliquid (public) never link a private position to the vault. |
+| Public disaster stop only for stop-loss hidden stops, default 3% beyond the trigger side of the mark, removed once sealed | Brief. A missed take-profit loses nothing, so it gets no public order. |
+| One Shield slot per user | Simple first cut. Known leak (docs/shield.md "Slot reuse"): fundings from one slot are linkable to each other. Fresh slot per position is next. |
+| Withdrawals go to a fresh Solana key the phone generates and keeps | Withdrawing to the deposit wallet would link the slot (and its fundings) back to the depositor. |

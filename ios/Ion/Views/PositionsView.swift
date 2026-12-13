@@ -106,7 +106,7 @@ struct PositionCard: View {
                 let tappedAt = ContinuousClock.now
                 Task { await model.close(position, tappedAt: tappedAt) }
             } label: {
-                BusyLabel(text: "Close at market", busy: model.inFlight.contains("close:\(position.coin)"))
+                BusyLabel(text: "Close at market", busy: model.inFlight.contains(AppModel.closeKey(position.coin, .main)))
             }
             .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: Theme.controlRadius))
             .accessibilityIdentifier("close-\(position.coin)")

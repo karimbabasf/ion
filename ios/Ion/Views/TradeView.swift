@@ -154,7 +154,7 @@ struct TradeView: View {
                 taps += 1
                 Task { await model.close(position, tappedAt: tappedAt) }
             } label: {
-                BusyLabel(text: "Close", busy: model.inFlight.contains("close:\(position.coin)"))
+                BusyLabel(text: "Close", busy: model.inFlight.contains(AppModel.closeKey(position.coin, .main)))
             }
             .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: 12))
             .frame(width: 88)

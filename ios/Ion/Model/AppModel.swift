@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Observation
 import OSLog
 
@@ -40,6 +41,11 @@ final class AppModel {
     private var marketIndex: [String: Market] = [:]
     private let socket = HLSocket()
     private var fastKey: SecpKey?
+    /// The evaluated Face ID or passcode of this trading session. Keychain items gated by user
+    /// presence (the fast key, Shield secrets, private position keys) are read with it, once.
+    private(set) var sessionContext: LAContext?
+    /// Supplies private position keys; set by ShieldModel.
+    weak var shield: ShieldModel?
     private var lastNonce: Int64 = 0
     private var backgroundedAt: ContinuousClock.Instant?
     let latencyLog = LatencyLog()
@@ -66,6 +72,8 @@ final class AppModel {
         Task { await socket.ensureConnected() }
         if let backgroundedAt, backgroundedAt.duration(to: .now) > Self.sessionTimeout {
             fastKey = nil
+            sessionContext?.invalidate()
+            sessionContext = nil
             tradingUnlocked = false
         }
         backgroundedAt = nil
@@ -132,7 +140,9 @@ final class AppModel {
     func unlockTrading() async -> Bool {
         if fastKey != nil { return true }
         do {
-            fastKey = try await FastKeyStore.unlock(reason: "Unlock trading")
+            let context = try await DeviceAuth.owner(reason: "Unlock trading")
+            fastKey = try FastKeyStore.read(context: context)
+            sessionContext = context
             tradingUnlocked = true
             return true
         } catch {
@@ -191,8 +201,9 @@ final class AppModel {
     // MARK: trading
 
     /// Opens or adds to a position. `limitPrice` nil means market (IOC at mid plus or minus 1%).
-    func placeOrder(isBuy: Bool, notional: Decimal, limitPrice: Decimal?, tappedAt: ContinuousClock.Instant) async {
-        let coin = selectedCoin
+    func placeOrder(isBuy: Bool, notional: Decimal, limitPrice: Decimal?, tappedAt: ContinuousClock.Instant,
+                    coin requestedCoin: String? = nil, account: TradingAccount = .main) async {
+        let coin = requestedCoin ?? selectedCoin
         let kind: OrderReceipt.Kind = limitPrice == nil ? .market : .limit
         do {
             guard let market = marketIndex[coin], let mid = mids[coin] else {
@@ -208,14 +219,14 @@ final class AppModel {
             let size = try HLWire.floorSize(notional / price, szDecimals: market.szDecimals)
             let order = HLActions.Order(asset: market.index, isBuy: isBuy, price: price, size: size,
                                         reduceOnly: false, tif: limitPrice == nil ? .ioc : .gtc)
-            await submit(HLActions.order([order]), kind: kind, coin: coin, isBuy: isBuy, tappedAt: tappedAt)
+            await submit(HLActions.order([order]), kind: kind, coin: coin, isBuy: isBuy, tappedAt: tappedAt, account: account)
         } catch {
             record(kind: kind, coin: coin, isBuy: isBuy, outcome: .failure(receiptError(error)), tappedAt: tappedAt)
         }
     }
 
     /// Closes the whole position with a reduce-only IOC at mid plus or minus 1%.
-    func close(_ position: Position, tappedAt: ContinuousClock.Instant) async {
+    func close(_ position: Position, tappedAt: ContinuousClock.Instant, account: TradingAccount = .main) async {
         let isBuy = !position.isLong
         do {
             guard let market = marketIndex[position.coin], let mid = mids[position.coin] else {
@@ -224,7 +235,8 @@ final class AppModel {
             let price = HLWire.marketLimit(mid: mid, isBuy: isBuy, slippage: Self.slippage, szDecimals: market.szDecimals)
             let order = HLActions.Order(asset: market.index, isBuy: isBuy, price: price, size: abs(position.size),
                                         reduceOnly: true, tif: .ioc)
-            await submit(HLActions.order([order]), kind: .close, coin: position.coin, isBuy: isBuy, tappedAt: tappedAt, key: "close:\(position.coin)")
+            await submit(HLActions.order([order]), kind: .close, coin: position.coin, isBuy: isBuy, tappedAt: tappedAt,
+                         key: Self.closeKey(position.coin, account), account: account)
         } catch {
             record(kind: .close, coin: position.coin, isBuy: isBuy, outcome: .failure(receiptError(error)), tappedAt: tappedAt)
         }
@@ -250,6 +262,8 @@ final class AppModel {
         }
     }
 
+    static func closeKey(_ coin: String, _ account: TradingAccount) -> String { "close:\(account.tag):\(coin)" }
+
     /// The open position in a coin, if any.
     func position(_ coin: String) -> Position? { positions.first { $0.coin == coin } }
 
@@ -262,21 +276,48 @@ final class AppModel {
     /// venue's answer.
     @discardableResult
     private func submit(_ action: MsgValue, kind: OrderReceipt.Kind, coin: String, isBuy: Bool,
-                        tappedAt: ContinuousClock.Instant, key: String = "order", log: Bool = true) async -> OrderReceipt? {
+                        tappedAt: ContinuousClock.Instant, key: String = "order", log: Bool = true,
+                        account: TradingAccount = .main) async -> OrderReceipt? {
         guard !inFlight.contains(key) else { return nil }
         inFlight.insert(key)
         defer { inFlight.remove(key) }
         do {
-            guard await unlockTrading(), let fastKey else {
-                throw ReceiptError(message: "Trading is locked. Unlock with Face ID.", ambiguous: false)
-            }
+            let signer = try await signingKey(for: account)
             let nonce = nextNonce()
-            let signature = try HLSigner.signL1(action, nonce: nonce, key: fastKey)
+            let signature = try HLSigner.signL1(action, nonce: nonce, key: signer)
             let outcome = try await send(HLActions.exchangePayload(action: action, nonce: nonce, signature: signature))
             return record(kind: kind, coin: coin, isBuy: isBuy, outcome: .success(outcome), tappedAt: tappedAt, log: log)
         } catch {
             return record(kind: kind, coin: coin, isBuy: isBuy, outcome: .failure(receiptError(error)), tappedAt: tappedAt, log: log)
         }
+    }
+
+    /// The key that signs L1 actions for an account: the fast key (an agent) for the vault account,
+    /// the position's own key for a private position.
+    func signingKey(for account: TradingAccount) async throws -> SecpKey {
+        switch account {
+        case .main:
+            guard await unlockTrading(), let fastKey else {
+                throw ReceiptError(message: "Trading is locked. Unlock with Face ID.", ambiguous: false)
+            }
+            return fastKey
+        case .shielded(let address):
+            guard await unlockTrading(), let key = try shield?.positionKey(address) else {
+                throw ReceiptError(message: "This private position's key is missing.", ambiguous: false)
+            }
+            return key
+        }
+    }
+
+    /// Signs an L1 action with `key` and posts it, outside the receipts (stops and Shield use this).
+    func postL1(_ action: MsgValue, key: SecpKey) async throws -> ExchangeOutcome {
+        let nonce = nextNonce()
+        return try await send(HLActions.exchangePayload(action: action, nonce: nonce, signature: try HLSigner.signL1(action, nonce: nonce, key: key)))
+    }
+
+    /// Posts a user-signed action (approveAgent, usdSend) whose signature the caller made.
+    func postSigned(_ action: MsgValue, nonce: Int64, signature: EVMSignature) async throws -> ExchangeOutcome {
+        try await send(HLActions.exchangePayload(action: action, nonce: nonce, signature: signature))
     }
 
     /// WebSocket first; HTTPS only when the socket is down or the frame failed to go out, both of
@@ -320,7 +361,7 @@ final class AppModel {
 
     /// Unix milliseconds, strictly increasing: the venue keeps the 100 highest nonces per signer
     /// and refuses repeats.
-    private func nextNonce() -> Int64 {
+    func nextNonce() -> Int64 {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         lastNonce = max(now, lastNonce + 1)
         return lastNonce
@@ -351,6 +392,20 @@ struct LatencyLog {
             try? handle.close()
         } else {
             try? Data(("time,kind,coin,side,ms,signer,outcome\n" + line).utf8).write(to: url)
+        }
+    }
+}
+
+/// A Hyperliquid account this phone trades: the vault account, or a private position's fresh
+/// address (Ion Shield), named by that address.
+enum TradingAccount: Hashable, Sendable {
+    case main
+    case shielded(String)
+
+    var tag: String {
+        switch self {
+        case .main: "main"
+        case .shielded(let address): address
         }
     }
 }

@@ -33,6 +33,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
+        # http to 127.0.0.1 only: the relayer tunnel and the Shield bridge on the Mac (test setup).
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         NSFaceIDUsageDescription: Face ID unlocks your vault key, which approves trading keys and withdrawals.
         UIAppFonts: [Geist-Variable.ttf, GeistMono-Variable.ttf]
         UILaunchScreen:
