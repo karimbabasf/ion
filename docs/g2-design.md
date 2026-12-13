@@ -2,6 +2,10 @@
 
 Status: decided 2026-12-13 (gate owner). This file is the contract between `program/`, `watcher/`, `relayer/` and the test client. Change it in the same PR as any code that departs from it.
 
+Deployments (Solana devnet, Arcium cluster 456, addresses in `program/deploy.json`):
+- Production: program `BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU`, MXE x25519 `d22d581b2b17fa2108f0a24b158610e79b0e29e2a13db9bda3c4e060d9d3587e`. Secret empty until the production enclave's first boot.
+- Fixture only: program `8qeUMZUUuYKNR3jEZRBf8EzgjzMiCxkupx2Ps6UNAHTU`, MXE x25519 `a58bb6de5f19e3bc3d2394db6ec09360269eb528be5840c228a721033ba6631f`. Its Secret and one stop are sealed to a published TEST key; never point a production watcher at it.
+
 ## Trust model (G2)
 
 | Party | Trusted for | Not trusted for |
@@ -75,8 +79,8 @@ Batch sizes come from the callback limit (G0: about 659 bytes for output plus ex
 
 | Instruction | Signer | Effect |
 |---|---|---|
-| `initialize(admin, operator, coins)` | payer | Config, Secret, Window |
-| `init_<circuit>_comp_def(url)` x7 | payer | off-chain circuit source, `circuit_hash!` |
+| `initialize(admin, operator, coins)` | program upgrade authority | Config, Secret, Window |
+| `init_<circuit>_comp_def(url)` x7 | admin | off-chain circuit source, `circuit_hash!` |
 | `set_watcher(x25519, attestation_sha256, pcr0)` | admin | epoch += 1 |
 | `add_stop(offset, id, pubkey, nonce, cts[8])` | operator | creates Stop (pending), queues `add_stop` |
 | `seal_stop(offset)` + Stop | operator | stop live, watcher set; queues `seal_to_watcher` |
@@ -84,13 +88,28 @@ Batch sizes come from the callback limit (G0: about 659 bytes for output plus ex
 | `post_window()` + per coin (high, low) PriceUpdateV2 pairs | operator | verifies owner `rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ`, discriminator, verification Full, feed id, publish_time > coin.last_publish_time; writes Window, round += 1 |
 | `check(offset)` + 1..8 live Stops | operator | queues `check` with the Window |
 | `cancel_stop(offset, pubkey, nonce, ct)` + Stop | operator | queues `cancel_stop` |
-| `retire_stop()` + Stop | operator | closes a live or fired stop (after a watcher fire or a phone backstop fire) |
+| `retire_stop()` + Stop | operator | closes a stop: fired (watcher or backstop), live (dropped), or pending (its add_stop aborted) |
 | `store_secret(offset, pubkey, nonce, cts[2])` | admin | Secret empty only |
 | `seal_secret(offset)` | operator | queues `seal_secret` |
+| `set_roles(admin, operator)` | admin | hands both roles to new keys |
+| `reset_secret()` | admin | Secret back to empty (rotation, recovery from an aborted store_secret) |
 
 Why the relayer cannot learn stops through `check`: a check only takes prices the program verified from Pyth (real, Wormhole-signed, newer than the last check), only reads accounts the program created, and only the operator may queue it.
 
 Events: `StopStored{id}`, `StopSealed{id, epoch}`, `StopsFired{ids, round}`, `StopCancelled{id}`, `CancelRejected{id}`, `StopRetired{id}`, `WatcherSet{epoch, x25519}`, `SecretStored`, `SecretSealed{epoch}`.
+
+### Settled in the build (2026-12-13)
+
+- Callback outcomes: a computation the cluster reports as aborted, or an output that does not belong to the target, changes nothing and the callback still succeeds, so the computation finalizes and its rent stays claimable. Only a bad BLS signature fails the callback (`verify_output`).
+- Output binding: `add_stop` and `store_secret` write the expected output nonce (program nonce + 1) into `master_nonce` at queue time; the callback accepts only that output. Seal callbacks (`seal_to_watcher`, `reseal_all`, `seal_secret`) require the output key to equal the current `Config.watcher_x25519` and the output nonce to be above the stored `sealed_nonce`, so a late callback for an older computation never overwrites a newer seal.
+- Client nonces: anything a client encrypts itself (phone inputs, the watcher's `store_secret` input, cancel keys) uses a nonce below 2^64; program nonces start at 2^64. This matters for any key that also receives program outputs, such as the watcher's.
+- Seed packing: seed = e0.to_le_bytes() (16) || e1.to_le_bytes() (16). The sealed copy decrypts at output position 0 with `Secret.sealed_nonce`.
+- Decrypting a sealed stop: `sealed_nonce` is the output nonce (already + 1); the two ciphertexts sit at positions `sealed_index` and `sealed_index + 1` of that computation's output (CTR, so earlier positions can be filled with zero ciphertexts and dropped).
+- `StopsFired` is emitted after every check, with an empty `ids` when nothing fired; `round` is the Window round when the callback lands. `reseal_all` emits one `StopSealed` per stop it wrote.
+- `post_window` also requires high >= low after scaling, each coin at most once per window, and a positive price; prices scale to 1e8 units from any Pyth exponent.
+- `live_stops` is kept by the add_stop, check and cancel callbacks and by `retire_stop`.
+- Stops in batches (reseal, check) and in the cancel callback are remaining accounts checked by owner, size and discriminator; duplicates in a batch are rejected; a stop closed while its computation was in flight is skipped.
+- Known G2 gaps, all inside the admin-trust gap above: the relayer can replay a phone ciphertext into a second stop id, and a reseal still in flight could write an old stop's seal into a PDA that was closed and re-created with the same id. `post_window` has no maximum age against the chain clock (only newer than the last window). Fix with the admin/relayer split (a MAC or an id commitment inside the encrypted stop).
 
 ## Watcher (Rust, AWS Nitro Enclave on c7g.large, 1 vCPU, 2 GiB)
 
