@@ -34,9 +34,9 @@ The Hyperliquid order book is public and matched in plaintext, so an order is pu
 |---|---|---|---|
 | Vault key (secp256k1) | Phone, wrapped by a Secure Enclave P-256 key | Withdraw, approve agent keys | Face ID on every use |
 | Fast key | Phone Keychain | Trade only (Hyperliquid agent key) | Once per session |
-| Watcher trade key | Inside the enclave, one per user or position | Trade only (Hyperliquid agent key) | Never leaves the enclave |
+| Watcher trade key | Inside the enclave, derived per user from one seed (HKDF of the seed and the user's secret key id) | Trade only (Hyperliquid agent key) | Never leaves the enclave; the seed is kept in the MXE (`store_secret`) and sealed to each new attested watcher (`seal_secret`), so approved trade keys survive a restart |
 | Watcher X25519 key | Inside the enclave | Decrypts stops sealed to it | Never leaves the enclave |
-| Relayer Solana key | Relayer | Pays Solana fees | Always on |
+| Relayer Solana key | Relayer host, file mode 600, generated on the host | Pays Solana fees; program operator and admin in G2 | Always on |
 | Relayer Arbitrum gas key | Relayer | Pays gas for permit deposits | Always on |
 | MXE key | Secret-shared across Arx nodes | Decrypts only as a group | n/a |
 
@@ -50,9 +50,9 @@ Backup: the vault key is encrypted with a passkey and stored in iCloud, and the 
 4. `seal_to_watcher` re-encrypts the stop once to the watcher's attested X25519 key.
 5. The watcher decrypts it in enclave memory and compares it against every Hyperliquid mark price update.
 6. When the price crosses, the watcher signs the order with its trade key and sends it to Hyperliquid. Target: under 1 s from the cross to the order.
-7. Backstop: the watcher sends a heartbeat every 5 s. Only when heartbeats stop does the relayer start the Arcium `check`, on every 0.1% move per coin or every 60 s (whichever comes first), with the high and low since the last check. Normal days run zero checks and cost nothing. Every check is followed by `claim_computation_rent`: each computation locks 1,588,775 lamports of rent that only comes back through that claim.
+7. Backstop: the watcher sends a heartbeat every 5 s. Only when heartbeats stop for 12 s does the relayer start the Arcium `check`, on every 0.1% move per coin or every 60 s (whichever comes first), with the Pyth high and low since the last check, posted as verified pull updates that must be newer than the last window. `check` runs over every live stop in batches of 8 and returns the fired ids in plaintext. The phone then fires each one with its own fast key: the watcher's trade keys are down with the watcher, and the relayer holds no trading key. Phone offline and watcher down: the public disaster stop. Normal days run zero checks and cost nothing. Every computation is followed by `claim_computation_rent` (batched, 8 per transaction): each computation locks about 1.6M to 2.4M lamports of rent that only comes back through that claim.
 
-Watcher restarts lose all memory by design. The new enclave proves itself with a fresh attestation, and `reseal_all` re-seals every live stop to its new key from the Arcium master copy.
+Watcher restarts lose all memory by design. The new enclave proves itself with a fresh attestation, the relayer registers its key (`set_watcher`, which starts a new epoch), `seal_secret` hands it the trade-key seed, and `reseal_all` re-seals every live stop to its new key from the Arcium master copy, 5 stops per computation.
 
 Attestation: the enclave image is built reproducibly from this repo. The phone checks the AWS-signed attestation document and the image measurement (PCRs) against the published build before it lets any stop be sealed to that key.
 
@@ -62,9 +62,10 @@ Attestation: the enclave image is built reproducibly from this repo. The phone c
 |---|---|---|
 | `add_stop` | Encrypted stop, take-profit or entry | Stored in its own slot |
 | `seal_to_watcher` | Stop slot, watcher key | The stop encrypted to the watcher |
-| `reseal_all` | New watcher key | Every live stop sealed to it |
-| `check` | Coin, high and low since the last check | Fired stops in plaintext, fixed-size batches |
-| `cancel` | Stop id | Removed, watcher told to drop it |
+| `reseal_all` | Up to 5 stop slots, new watcher key | Each stop sealed to it (5 per computation: the callback output limit) |
+| `check` | Up to 8 stop slots, Pyth-verified high and low per coin | Fired-stop bitmask (8 per computation) |
+| `cancel_stop` | Stop slot, the phone's encrypted cancel key | Closed if the key matches; the watcher drops a closed stop |
+| `store_secret`, `seal_secret` | The watcher's trade-key seed | Kept under the MXE key; sealed to each new watcher |
 
 Circuit size grows about 36 KB per stop checked, so `check` runs fixed-size batches over several computations. Compiled circuits are hosted off-chain at github.com/karimbabasf/ion-circuits (Arx nodes fetch them and verify the SHA-256).
 
@@ -78,6 +79,7 @@ Circuit size grows about 36 KB per stop checked, so `check` runs fixed-size batc
 | Add, seal or cancel a stop | Solana | Relayer Solana key | Relayer | Relayer, SOL + Arcium |
 | Backstop check | Solana | Relayer Solana key | Relayer | Relayer, SOL + Arcium |
 | Fire a stop | Hyperliquid | Watcher trade key | Watcher, via the relayer's proxy | User, trading fee |
+| Fire a backstop stop (watcher down) | Hyperliquid | Phone fast key | Phone, after the relayer's fired event | User, trading fee |
 | Withdraw | Hyperliquid, then Arbitrum | Vault key | Phone, then the Hyperliquid bridge | User, 1 USDC |
 
 Hyperliquid books every trade under the account address, whichever key signs it.
@@ -112,6 +114,10 @@ Compliance: deposit screening against sanctioned addresses, and viewing keys so 
 | Weak point | Answer |
 |---|---|
 | The watcher's privacy rests on AWS Nitro hardware (TDX attestation was broken with physical access in 2025) | Reproducible builds, attestation checked on the phone, Arcium stays the master copy |
+| Admin trust (G2 gap): the relayer holds the program's admin key so a watcher restart re-seals without a human. A malicious admin could register a key it controls and call `reseal_all` and `seal_secret`, which exposes every live stop and the trade-key seed | Fix before mainnet: verify the Nitro attestation on chain (zk proof) or make admin a multisig of independent verifiers. Phone inputs carry no MAC in G2 for the same reason; add one once admin and relayer split |
+| Relayer down | No lease: the watcher fires without any grant from the relayer, so a relayer outage never stops a stop from firing (the watcher reaches Hyperliquid and Solana through the host's vsock proxies, not through the relayer process) |
+| Double fire: a fire report lost across a watcher restart or a control-only partition leaves the stop live, and the next watcher (or the backstop) can fire it again | Accepted for G2 because hidden orders are reduce-only only: a second fire cannot open or grow a position. Entry orders stay off until fire dedup exists. Two relayer guards narrow it: backstop checks skip every id the watcher reported fired, and `reseal` skips every id whose `retire_stop` is pending |
+| Rescue is CTR mode with additive masking: a repeated (key, nonce) pair leaks the difference of two plaintexts, and ciphertexts are public | The program, never the caller, supplies every nonce for an output owned by the MXE or the watcher (a counter from 2^64, +2 per computation); client nonces stay below 2^64 |
 | Watcher down, stops not watched | Missed heartbeats switch on the Arcium backstop (3.4 to 3.8 s per check, measured in G0); a public, further-out disaster stop covers the rest |
 | Pyth push feeds are 30 s stale on devnet | The backstop posts a Pyth pull update in the same flow |
 | Arcium 0.16 toolchain builds programs that devnet rejects since SIMD-0500 (SBPF v3 only) | Patched build (see spikes/g0/NOTES.md); mainnet will need the same until Arcium ships a fix |
