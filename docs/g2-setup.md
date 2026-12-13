@@ -13,9 +13,9 @@ security find-generic-password -s <service> -a ion -w
 | Solana devnet RPC (Helius, free plan: 1M credits a month) | Keychain `ion-solana-devnet-rpc` (full URL with key) | `getHealth` returned `ok`; `getGenesisHash` returned `EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG` (devnet) |
 | G2 devnet wallet | `~/.config/solana/ion-g2.json`, pubkey `5mx3rhWx6hm5dgCFcKiykAt3ErtvkpKkJkDUCGNPJWNL` | `solana balance` = 3 SOL (before the Pyth run) |
 | Pyth API key (Pyth Terminal, Elite plan trial) | Keychain `ion-pyth-api-key` | Hermes returned a signed BTC/USD update; posted and verified on devnet (below) |
-| AWS account | Account `<aws-account-id>`, created 2026-12-13, Free plan with 100 USD credits until 2027-06-13 | `aws freetier get-account-plan-state` |
-| AWS CLI profile `ion` (IAM user `ion-g2-cli`, policy `IonG2WatcherEC2` from `spikes/g2-setup/aws/iam-policy.json`) | `~/.aws/config` `[profile ion]`, region ap-northeast-1; the access key sits in Keychain `ion-aws-g2-cli` and is read by `credential_process`; there is no `~/.aws/credentials` file | `sts get-caller-identity` = `user/ion-g2-cli`. Dry runs: tagged `c7g.large` with enclaves = allowed; untagged = denied; `c7g.4xlarge` = denied; `iam list-users` = denied |
-| Billing alert | AWS Budget `ion-monthly-50`: 50 USD a month, email at 80% and 100% actual and 100% forecast | Created by `setup-iam.sh` |
+| AWS account | Account `<aws-account-id>`, created 2026-12-13, upgraded to the Paid plan on 2026-12-13 (the Free plan runs only free-tier types, and none of those support Nitro Enclaves); 120 USD credits left | `aws freetier get-account-plan-state` = PAID, ACTIVE |
+| AWS CLI profile `ion` (IAM user `ion-g2-cli`, policy `IonG2WatcherEC2` from `spikes/g2-setup/aws/iam-policy.json`) | `~/.aws/config` `[profile ion]`, region ap-northeast-1; the access key sits in Keychain `ion-aws-g2-cli` and is read by `credential_process`; there is no `~/.aws/credentials` file | `sts get-caller-identity` = `user/ion-g2-cli`. Dry runs (they check IAM only, not plan limits): tagged `c7g.large` with enclaves = allowed; untagged = denied; `c7g.4xlarge` = denied; `iam list-users` = denied |
+| Billing alerts | AWS Budgets, both net of credits so they fire only on real money: `ion-any-real-charge` (email once real charges pass 1 USD in a month) and `ion-monthly-50` (email at 80% and 100% actual and 100% forecast of 50 USD) | `describe-budgets` lists both |
 | Hyperliquid testnet wallet 1 (funded) | Keychain `ion-hl-testnet-wallet-1` (private key), address `0xc77CF6566E70e0697bFAd8Eb86E1bD2e5f28cA55` | 500 USDC from Karim's faucet claim, then 490 after the usdSend test (`clearinghouseState.withdrawable`) |
 | Hyperliquid testnet wallet 2 | Keychain `ion-hl-testnet-wallet-2`, address `0x125AbBe9B626c1515c7392f1b2B27f9f40192C6D` | Received 9 USDC from wallet 1 by script |
 | Programmatic usdSend | `spikes/g2-setup/hyperliquid/usd-send.mjs` | `{"status":"ok"}` in 1,172 ms; wallet 1 -10, wallet 2 +9 |
@@ -47,9 +47,20 @@ The policy lets profile `ion` run only instances tagged `Project=ion-g2` in ap-n
 | vCPU quota, Running On-Demand Standard instances (L-1216C47A) | 5 vCPUs: one 2 or 4 vCPU watcher fits |
 | Default type | `c7g.large`: 2 vCPU Graviton3, 4 GiB. Enclave gets 1 vCPU and 2 GiB (AWS allows 1 vCPU on 2-vCPU Graviton) |
 | Price (AWS Pricing API, on demand, Linux, Tokyo) | c6g.large 0.0856, c7g.large 0.0910, c8g.large 0.1001, c7g.xlarge 0.1819, c6i.xlarge 0.2140 USD/hour. c7g.large is about 66 USD/month plus 1.54 USD for the 16 GB gp3 disk |
-| Free plan | Credits (100 USD) pay for the instance until they run out or 2027-06-13; then the account must be upgraded to the paid plan |
+| Credits | 120 USD pay for the running host for about 55 days (0.091 USD/hour); after that it bills the card on file, and `ion-any-real-charge` emails Karim |
 
-Commands (nothing has been launched):
+### Running host (launched 2026-12-13 with Karim's yes on 0.091 USD/hour)
+
+| Item | Value |
+|---|---|
+| Instance | `i-047aff760308b6dbd`, c7g.large, ap-northeast-1d, AMI `ami-0afb3c599d5ec2b9b` (AL2023 arm64), launched 2026-12-13 06:14 UTC |
+| Public IP | `35.74.239.95` (changes if the instance is stopped and started) |
+| SSH | `ssh -i ~/.ssh/ion-g2-watcher ec2-user@35.74.239.95` (security group allows only the launching IP) |
+| Verified on the host | Nitro CLI 1.5.4; `nitro-enclaves-allocator` and `docker` active; allocator holds 1 vCPU and 2048 MiB; `/dev/nitro_enclaves` present; no enclave running yet |
+| Cost | 0.091 USD/hour plus about 1.54 USD/month of disk, from credits |
+| Stop it | `spikes/g2-setup/aws/teardown-watcher.sh` (terminates it and deletes its security group, key pair and disk) |
+
+Commands:
 
 ```
 spikes/g2-setup/aws/launch-watcher.sh             # plan and price only, creates nothing
