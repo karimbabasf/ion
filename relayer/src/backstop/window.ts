@@ -16,6 +16,8 @@ export interface CoinWindow {
 
 export const MOVE_PPM = 1_000n;   // 0.1% = 1000 parts per million
 export const TIMER_MS = 60_000;
+/** The program refuses prices older than 300 s (MAX_PRICE_AGE_S); 60 s of margin to land the post. */
+export const PRICE_MAX_AGE_S = 240;
 
 export class PriceWindows {
   readonly coins: CoinWindow[];
@@ -60,9 +62,17 @@ export class PriceWindows {
    */
   take(now: number): TakenWindow[] {
     const out = [];
+    const limit = Math.floor(now / 1000) - PRICE_MAX_AGE_S;
     for (const c of this.coins) {
       if (!c.high || !c.low || !c.last) continue;
-      out.push({ index: c.index, feed: c.feed, high: c.high, low: c.low });
+      // An extreme older than the program's age rule cannot be posted (a window held through
+      // failed checks): the latest update stands in for it. `last` was folded into this window, so
+      // the other side still brackets it.
+      const fresh = c.last.publishTime >= limit && c.last.publishTime > c.postedPublish;
+      const high = c.high.publishTime >= limit ? c.high : fresh ? c.last : undefined;
+      const low = c.low.publishTime >= limit ? c.low : fresh ? c.last : undefined;
+      if (!high || !low) continue;
+      out.push({ index: c.index, feed: c.feed, high, low });
       c.lastCheckPx = c.last.priceE8;
       c.lastCheckAt = now;
       c.high = undefined;

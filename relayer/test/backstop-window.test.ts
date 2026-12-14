@@ -76,3 +76,16 @@ test("restore skips windows the program already holds; commit drops same-second 
   assert.equal(c.low.publishTime, 3, "publish time 2 is in the program's window: not reused");
   assert.equal(c.high.publishTime, 3, "one remaining update serves as both high and low");
 });
+
+test("extremes older than the program's price-age rule give way to the latest update", () => {
+  const w = new PriceWindows([{ index: 1, feed: F }]);
+  // A window held through failed checks: the high is 400 s old, the low and the latest are fresh.
+  w.update(u(101_000n, 1_000)); w.update(u(99_000n, 1_350)); w.update(u(100_000n, 1_390));
+  const [c] = w.take(1_400_000);
+  assert.equal(c.high.payload, "p1390", "stale high replaced by the latest update");
+  assert.equal(c.low.payload, "p1350", "fresh low kept");
+  assert.ok(c.high.priceE8 >= c.low.priceE8);
+  // Everything stale: the coin is left out (the program would refuse it).
+  w.update(u(100_500n, 1_500));
+  assert.deepEqual(w.take(1_800_000), [], "nothing fresh enough to post");
+});
