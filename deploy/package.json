@@ -1,0 +1,34 @@
+{
+  "name": "ion-deploy",
+  "private": true,
+  "type": "module",
+  "description": "Ion deploy tooling: SOL budget, profile deploy, read-only mainnet checks, mainnet simulations, mainnet-fork rehearsal (Node 26 type stripping, no build step)",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "budget": "node src/budget.ts",
+    "deploy": "node src/deploy.ts",
+    "check": "node src/check.ts",
+    "simulate": "node src/simulate.ts",
+    "fork": "node src/fork.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@anchor-lang/core": "1.0.2",
+    "@arcium-hq/client": "0.16.0",
+    "@pythnetwork/hermes-client": "3.1.0",
+    "@pythnetwork/pyth-solana-receiver": "0.17.0",
+    "@solana/web3.js": "1.99.0"
+  },
+  "overrides": {
+    "jito-ts": {
+      "@solana/web3.js": "$@solana/web3.js"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.0.2"
+  }
+}
