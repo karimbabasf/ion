@@ -1,0 +1,642 @@
+{
+  "at": "2026-12-14T01:33:33.274Z",
+  "rpc": "https://mainnet.helius-rpc.com",
+  "cluster_version": "4.5.0",
+  "slot": 481227154,
+  "epoch": 1113,
+  "rent": {
+    "exempt_0_bytes": 329600,
+    "lamports_per_byte": 2575
+  },
+  "loader_features": {
+    "SIMD-0166 enable SBPF v1": {
+      "id": "JE86WkYvTrzW8HgNmrHY7dFYpCmSptUpKupbo2AdQ9cG",
+      "status": "active",
+      "since_slot": 349488000
+    },
+    "SIMD-0173/0174 enable SBPF v2": {
+      "id": "F6UVKh1ujTEFK3en2SyAL3cdVnqko1FVEXWhmdLRu6WP",
+      "status": "active",
+      "since_slot": 356400000
+    },
+    "SIMD-0178/0189/0377 enable SBPF v3": {
+      "id": "5cC3foj77CWun58pC51ebHFUWavHWKarWyR5UUik7dnC",
+      "status": "active",
+      "since_slot": 428976000
+    },
+    "SIMD-0500 disable SBPF v0/v1/v2 deployment": {
+      "id": "B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g",
+      "status": "active",
+      "since_slot": 479952000
+    },
+    "SIMD-0433 loader-v3 ProgramData follows ELF length": {
+      "id": "EhisBfVtGvEA8bVCVN5VMaYEaX6iTfoUrmcDi8LY7Kxy",
+      "status": "active",
+      "since_slot": 480384000
+    },
+    "SIMD-0431 minimum ExtendProgram 10 KiB": {
+      "id": "YbbRLkvenrocjGPGyoQE4wjnvYzTgfsk38NFmcYK7a5",
+      "status": "active",
+      "since_slot": 432864000
+    },
+    "minimum loaded data size for ProgramData": {
+      "id": "8whkDenELnfwYLirBc4Wb4H2Z1z5K7tiykpdxJS7cWg1",
+      "status": "active",
+      "since_slot": 466128000
+    }
+  },
+  "ion_accounts": {
+    "program": {
+      "address": "ASBMKAvf1TUFLTGYreLryBrcr2irVg582y2hqNy2xGtn",
+      "exists": false,
+      "lamports": 0,
+      "executable": false
+    },
+    "shield_program": {
+      "address": "8e3gX4foSEe8nz3N3TCPU5h6dU2RqDZUyr9yhoPWpooc",
+      "exists": false,
+      "lamports": 0,
+      "executable": false
+    },
+    "deployer": {
+      "address": "2Z88uPx9AgoPMY1Rnbr3YnSsDUBou3ECKPcBZGQw2V2X",
+      "exists": false,
+      "lamports": 0,
+      "executable": false
+    },
+    "admin": {
+      "address": "6yk2vSpdTo3RBkZzD1aLzABMr97MdDqvmPY1xEZuUasZ",
+      "exists": false,
+      "lamports": 0,
+      "executable": false
+    }
+  },
+  "arcium": {
+    "program": {
+      "program": "Arcj82pX7HxYKLR92qvgZUAd7vGS1k4hQvAFcPATFdEQ",
+      "programdata": "6kZkJ4BgFbuYcEAED3AtzVouHDMNMLYLJb5zZSoEBftc",
+      "exists": true,
+      "programdata_len": 1680077,
+      "deploy_slot": 462822557,
+      "upgrade_authority": "DH2CyMFYHuE3amDoGezoeZNAK4oXd8ngYGw7hLAzXCju",
+      "elf_len_trimmed": 1675217,
+      "elf_sha256_trimmed": "55ae7aede2e181d3f4eee949469624f9f27ea2f9e7f1e21a52b1cfee1274cee5"
+    },
+    "staking_program": {
+      "program": "ArcStnN9zZZVB5WjgPhLHjYpY7Gb29mzb96ySsb1kxgq",
+      "programdata": "2Nws4AxLooysrGiQfrSwywWcZJdyMsL2XetkQ2KtUQG5",
+      "exists": true,
+      "programdata_len": 806537,
+      "deploy_slot": 435960522,
+      "upgrade_authority": "DH2CyMFYHuE3amDoGezoeZNAK4oXd8ngYGw7hLAzXCju",
+      "elf_len_trimmed": 806249,
+      "elf_sha256_trimmed": "b1ad32a9f1df7fad9c2a261f73d76d08d59780be1b032e63b9d4e8190eeef6cd"
+    },
+    "clock": {
+      "current_epoch": "657",
+      "start_epoch": "0"
+    },
+    "profile_cluster_offset": 2026,
+    "clusters": [
+      {
+        "offset": 2026,
+        "address": "6CR3Mop3B9iSWGwBFdyaJXt3egFueX6DzhtyvVMqEd1D",
+        "authority": "8botAR4kBEDV5mbgXAgekkHNNtWSiaiMvsUzCCg6MqFE",
+        "cluster_size": 3,
+        "activation_epoch": "0",
+        "deactivation_epoch": "18446744073709551615",
+        "last_updated_epoch": "584",
+        "max_capacity": "0",
+        "cu_price_micro_lamports": "1",
+        "bls_key_set": true,
+        "td_info_set": true,
+        "pending_nodes": [],
+        "nodes": [
+          {
+            "offset": 13371337,
+            "address": "89CTz3jDa5D6tRryXadchzjwi1qLqj5nfFeALmCaP3rB",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 2026,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "7V7rz9Mcpoivi6BDFgvrBXyryMpb3HCXfZ97FKDWN6fy",
+            "callbacks": {
+              "sampled": 50,
+              "latest_age_s": 2978998,
+              "in_last_hour": 0,
+              "in_last_day": 0,
+              "failed_in_sample": 49
+            }
+          },
+          {
+            "offset": 1337,
+            "address": "J3pdCmA84o2TinL74Zw5R1AHhWWJ4X1QFjiwLuY8uvt8",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 2026,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "4P1fFtK5iaQrtbSmpamGSeQpBfTb9REpuedR9g1RrFrG",
+            "callbacks": {
+              "sampled": 50,
+              "latest_age_s": 2978998,
+              "in_last_hour": 0,
+              "in_last_day": 0,
+              "failed_in_sample": 46
+            }
+          },
+          {
+            "offset": 783,
+            "address": "JDcpeqPBePAMsStd1KuUf73ZeQbo1JgXHw7Ewdq3mwSi",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 2026,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "3cZGcse7ah1xzznLrFBioM7Qnr5JQWQBpxKRQUGAeKkH",
+            "callbacks": {
+              "sampled": 50,
+              "latest_age_s": 2978999,
+              "in_last_hour": 0,
+              "in_last_day": 0,
+              "failed_in_sample": 47
+            }
+          }
+        ],
+        "mempool": {
+          "address": "HrhbDYxRARdeP5GenAyvsv52C9rZ6sG3rBctUmV7fq12",
+          "bytes": 87896,
+          "tier": "MediumMempool",
+          "queue": {
+            "sampled": 100,
+            "latest_age_s": 1921529,
+            "in_last_hour": 0,
+            "in_last_day": 0,
+            "failed_in_sample": 15
+          }
+        },
+        "mxe_count": 53
+      },
+      {
+        "offset": 10000,
+        "address": "ppeQT8GyeKdMBxq9PtJWg14YB9cE2EoLqgu4xvRE3Wb",
+        "authority": "8botAR4kBEDV5mbgXAgekkHNNtWSiaiMvsUzCCg6MqFE",
+        "cluster_size": 3,
+        "activation_epoch": "0",
+        "deactivation_epoch": "18446744073709551615",
+        "last_updated_epoch": "657",
+        "max_capacity": "0",
+        "cu_price_micro_lamports": "1",
+        "bls_key_set": true,
+        "td_info_set": true,
+        "pending_nodes": [],
+        "nodes": [
+          {
+            "offset": 10000,
+            "address": "HCiygHavBSrZ9PUe9F6mpBdop9dNs7prKa9tPrWah3uz",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 10000,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "2pDZ5iLeEGuMKVGoZ4xCTUcrMVAgWcaU3jwbm8YHGgnF",
+            "callbacks": {
+              "sampled": 50,
+              "latest_age_s": 402,
+              "in_last_hour": 6,
+              "in_last_day": 50,
+              "failed_in_sample": 30
+            }
+          },
+          {
+            "offset": 10001,
+            "address": "49ShyoZqtFnhJyK26eeHFGMUnTz9eEnudxGqZmpmjJWx",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 10000,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "99yv8AjAqMHh8nLeuGgxipoiSntj5MxeX2u2AzD2GNQs",
+            "callbacks": {
+              "sampled": 50,
+              "latest_age_s": 402,
+              "in_last_hour": 6,
+              "in_last_day": 50,
+              "failed_in_sample": 32
+            }
+          },
+          {
+            "offset": 10002,
+            "address": "2kPX3Ei2FfFwokBQztz39eqd3jahzp5qq3jLGhXnHVD3",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 10000,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "4kurqZLA6RxHYHhpzkcWuy8SUQhSnqrZ4DXUidY8bZ1z",
+            "callbacks": {
+              "sampled": 50,
+              "latest_age_s": 402,
+              "in_last_hour": 6,
+              "in_last_day": 50,
+              "failed_in_sample": 36
+            }
+          }
+        ],
+        "mempool": {
+          "address": "HwuKdwjQ8bfJRhhXakdxpSdcAPD2iivZK6FJcz7rCfud",
+          "bytes": 865496,
+          "tier": "LargeMempool",
+          "queue": {
+            "sampled": 100,
+            "latest_age_s": 402,
+            "in_last_hour": 24,
+            "in_last_day": 100,
+            "failed_in_sample": 50
+          }
+        },
+        "mxe_count": 40
+      },
+      {
+        "offset": 20000,
+        "address": "FAmgYYt25PQNTLSSfU8xh2iS4WUhQoA4u5jy2up4HVix",
+        "authority": "icDFA2hy4LLnVUw8uA7r1TtQvvDDxZPXXBuMDcK8eas",
+        "cluster_size": 3,
+        "activation_epoch": "486",
+        "deactivation_epoch": "18446744073709551615",
+        "last_updated_epoch": "486",
+        "max_capacity": "0",
+        "cu_price_micro_lamports": "1",
+        "bls_key_set": true,
+        "td_info_set": false,
+        "pending_nodes": [],
+        "nodes": [
+          {
+            "offset": 20001,
+            "address": "9Cgx1FZ98HnLFBGe3KeGiFt2MXPs77Fe2iJkaH3MKms4",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 20000,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "FocCLVpzoinzeFRXybL3cCcoonBboVS8J2wYDM3aHqBb",
+            "callbacks": {
+              "sampled": 1,
+              "latest_age_s": 7365993,
+              "in_last_hour": 0,
+              "in_last_day": 0,
+              "failed_in_sample": 0
+            }
+          },
+          {
+            "offset": 20002,
+            "address": "8BphACb28hm7AK1FfRs9vreDAxPoLgphihufrfdt5P6q",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 20000,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "AhSCwfiTU5WowkArkMuttq7UtEJ75RHs4Suu7EbGt7fp",
+            "callbacks": {
+              "sampled": 1,
+              "latest_age_s": 7365990,
+              "in_last_hour": 0,
+              "in_last_day": 0,
+              "failed_in_sample": 0
+            }
+          },
+          {
+            "offset": 20003,
+            "address": "Hj7UJ9NoNueqRqvxBC83x8X5ZE6tkR8ZGcZsrQB5kvrS",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 20000,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "6Daro3gsBbmD44uW45kvdQx2mQao1XRZVKTqqv24Bfox",
+            "callbacks": {
+              "sampled": 1,
+              "latest_age_s": 7365987,
+              "in_last_hour": 0,
+              "in_last_day": 0,
+              "failed_in_sample": 0
+            }
+          }
+        ],
+        "mempool": {
+          "address": "H3bQr6kKrkUtcRXGs8pcoxVm3nU4tfWTxr15jDdPTEc5",
+          "bytes": 865496,
+          "tier": "LargeMempool",
+          "queue": {
+            "sampled": 88,
+            "latest_age_s": 7365910,
+            "in_last_hour": 0,
+            "in_last_day": 0,
+            "failed_in_sample": 0
+          }
+        },
+        "mxe_count": 0
+      },
+      {
+        "offset": 202601,
+        "address": "sE7JEy1wRBbhRAFS6naEPqCxC7C59AAvjmZv6sDaRRD",
+        "authority": "8botAR4kBEDV5mbgXAgekkHNNtWSiaiMvsUzCCg6MqFE",
+        "cluster_size": 2,
+        "activation_epoch": "0",
+        "deactivation_epoch": "18446744073709551615",
+        "last_updated_epoch": "0",
+        "max_capacity": "0",
+        "cu_price_micro_lamports": "1",
+        "bls_key_set": true,
+        "td_info_set": true,
+        "pending_nodes": [],
+        "nodes": [
+          {
+            "offset": 987432134,
+            "address": "CS5Spjphoj1jVUYzeEV6SbvsS29S2iHBGStxqg3DsrtR",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 202601,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "8p2CPxTT2iRWU7s5UivUWZxbxkLj5jwBosgopLKbBheT",
+            "callbacks": {
+              "sampled": 5,
+              "latest_age_s": 27679279,
+              "in_last_hour": 0,
+              "in_last_day": 0,
+              "failed_in_sample": 1
+            }
+          },
+          {
+            "offset": 315,
+            "address": "DR2xVvEWGd9cp78JZLUQnLgP7VHSuqhNp49JVnWgjuDh",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 202601,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "3tg4CGHY2w7d9rJhd65Cpoj1Rh2eFyeTGpaaiaAnt8XK",
+            "callbacks": {
+              "sampled": 2,
+              "latest_age_s": 32118021,
+              "in_last_hour": 0,
+              "in_last_day": 0,
+              "failed_in_sample": 1
+            }
+          }
+        ],
+        "mempool": {
+          "address": "J8Cp47cymQ8MEVGAt15NzUVeBx7nc6f5jHa6CAtnU8tJ",
+          "bytes": 73496,
+          "tier": "MediumMempool",
+          "queue": {
+            "sampled": 8,
+            "latest_age_s": 27437080,
+            "in_last_hour": 0,
+            "in_last_day": 0,
+            "failed_in_sample": 0
+          }
+        },
+        "mxe_count": 0
+      },
+      {
+        "offset": 999,
+        "address": "7f2h9jHbAb8Cikff3cDSrZ1XBXymVoChUEAThG9remX9",
+        "authority": "5oKVhj3HHv8g9Vi6hey44dnCKR4Ki4rrXtD2sSha8yKJ",
+        "cluster_size": 2,
+        "activation_epoch": "0",
+        "deactivation_epoch": "18446744073709551615",
+        "last_updated_epoch": "0",
+        "max_capacity": "0",
+        "cu_price_micro_lamports": "1",
+        "bls_key_set": true,
+        "td_info_set": true,
+        "pending_nodes": [],
+        "nodes": [
+          {
+            "offset": 1367776441,
+            "address": "HaKPZy238HuLmhwG6fNGqvBchq9zusK99BFMPcPEaTAh",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 999,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "6uq4U33dxwUe9wvXJD5oB8xxP5Su9Dgwbi9cxrMsgsXd",
+            "callbacks": {
+              "sampled": 6,
+              "latest_age_s": 7727121,
+              "in_last_hour": 0,
+              "in_last_day": 0,
+              "failed_in_sample": 2
+            }
+          },
+          {
+            "offset": 3074892628,
+            "address": "B3vFq8jyVhi4QJGs7Zcu7nKpm3tWDJAf5oqBWHaXVHeu",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 999,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "9rfvZJsxruQjreYH9ZZLyydj9zTXyYhRgepLVrqMEkvo",
+            "callbacks": {
+              "sampled": 5,
+              "latest_age_s": 22956446,
+              "in_last_hour": 0,
+              "in_last_day": 0,
+              "failed_in_sample": 2
+            }
+          }
+        ],
+        "mempool": {
+          "address": "BUVbHuxPMCobZQSGpAckzW85vqZH5MNAoz51XMsHRf6x",
+          "bytes": 10136,
+          "tier": "TinyMempool",
+          "queue": {
+            "sampled": 14,
+            "latest_age_s": 22956446,
+            "in_last_hour": 0,
+            "in_last_day": 0,
+            "failed_in_sample": 4
+          }
+        },
+        "mxe_count": 0
+      },
+      {
+        "offset": 2027000,
+        "address": "DvurehDL72WYpK8TTgRQUF2z8GQ7uF4YrZFq4iwPELri",
+        "authority": "8iSEHTz3YL66C2uGZy6rDYRP3peRXSvtVgGdBbdyMrLK",
+        "cluster_size": 2,
+        "activation_epoch": "0",
+        "deactivation_epoch": "18446744073709551615",
+        "last_updated_epoch": "0",
+        "max_capacity": "0",
+        "cu_price_micro_lamports": "1",
+        "bls_key_set": true,
+        "td_info_set": true,
+        "pending_nodes": [],
+        "nodes": [
+          {
+            "offset": 2027001,
+            "address": "BVePMR9GzFw5XTvWGtLppUq6utxFJiJoXXwqXZ4PxYc2",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 2027000,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "5nLBCTM2S6kxjiZwFNBnihRnWbxYBCedgfZXkoo4byHh",
+            "callbacks": {
+              "sampled": 1,
+              "latest_age_s": 16405417,
+              "in_last_hour": 0,
+              "in_last_day": 0,
+              "failed_in_sample": 0
+            }
+          },
+          {
+            "offset": 2027002,
+            "address": "3MymLTuLTS3JAdzhNVi3LaYSMjPQfXd13kRsixHtbNXH",
+            "is_active": true,
+            "membership": "active",
+            "membership_cluster": 2027000,
+            "cu_capacity_claim": "100000",
+            "callback_authority": "2KyXUXqr8rk1WrxbX7UwAwjuF49o86YW4kbuZwyL5jbH",
+            "callbacks": {
+              "sampled": 1,
+              "latest_age_s": 16408287,
+              "in_last_hour": 0,
+              "in_last_day": 0,
+              "failed_in_sample": 0
+            }
+          }
+        ],
+        "mempool": {
+          "address": "84ZcoDnGaVUprQ6zvcjF8LDz3QJzVsggzFLdHcKnp78w",
+          "bytes": 10136,
+          "tier": "TinyMempool",
+          "queue": {
+            "sampled": 1,
+            "latest_age_s": 16405347,
+            "in_last_hour": 0,
+            "in_last_day": 0,
+            "failed_in_sample": 0
+          }
+        },
+        "mxe_count": 0
+      }
+    ]
+  },
+  "priority_fees_micro_lamports_per_cu": {
+    "global": {
+      "slots": 150,
+      "p50": 0,
+      "p75": 0,
+      "p90": 0,
+      "max": 0
+    },
+    "arcium_mempool": {
+      "slots": 150,
+      "p50": 0,
+      "p75": 0,
+      "p90": 0,
+      "max": 0
+    },
+    "cctp_message_transmitter": {
+      "slots": 150,
+      "p50": 0,
+      "p75": 0,
+      "p90": 0,
+      "max": 0
+    },
+    "pyth_receiver": {
+      "slots": 150,
+      "p50": 0,
+      "p75": 0,
+      "p90": 0,
+      "max": 0
+    }
+  },
+  "pyth": {
+    "push_shard0": [
+      {
+        "coin": "BTC",
+        "account": "4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo",
+        "verification": "full",
+        "publish_time": 1797198008,
+        "age_s": 14008
+      },
+      {
+        "coin": "ETH",
+        "account": "42amVS4KgzR9rA28tkVYqVXjq9Qa8dcZQMbH5EYFX6XC",
+        "verification": "full",
+        "publish_time": 1797198008,
+        "age_s": 14008
+      },
+      {
+        "coin": "SOL",
+        "account": "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE",
+        "verification": "full",
+        "publish_time": 1797211969,
+        "age_s": 47
+      },
+      {
+        "coin": "HYPE",
+        "account": "6usXZCEM4kf1KHGDTzgQLAWtDMNdzLjfAUYSwGKJm19Y",
+        "verification": "full",
+        "publish_time": 1794920435,
+        "age_s": 2291581
+      }
+    ],
+    "hermes": {
+      "status": 200,
+      "latency_ms": 267,
+      "feeds": [
+        {
+          "coin": "BTC",
+          "publish_time": 1797212016,
+          "age_s": 0
+        },
+        {
+          "coin": "ETH",
+          "publish_time": 1797212016,
+          "age_s": 0
+        },
+        {
+          "coin": "SOL",
+          "publish_time": 1797212016,
+          "age_s": 0
+        },
+        {
+          "coin": "HYPE",
+          "publish_time": 1797212016,
+          "age_s": 0
+        }
+      ]
+    }
+  },
+  "cctp": {
+    "addresses": {
+      "token_messenger": "AawthJCGRmggpfv9MMWV6Jmo9cue4gL9wUZgRBShg58W",
+      "remote_token_messenger": "3WG7G3vPxz4a6bdBb9Xic2YL4QM84ru1YcVYskcweVHY",
+      "token_minter": "E1bQJ8eMMn3zmeSewW3HQ8zmJr7KR75JonbwAtWx2bux",
+      "local_token": "CRBBbuLCyrkQy4dCTHxqstSmDQv4ajBeUVb9qUdMVaP1",
+      "message_transmitter": "W1k5ijkaSTo5iA5zChNpfzcy796fLhkBxfmJuR8W8HU"
+    },
+    "token_messenger": {
+      "owner": "4GiscJFQXMibpSXDRK8YFpX5SGXLVjWGJBCB9Ls7FZEs",
+      "message_body_version": 1,
+      "min_fee_raw": 0,
+      "min_fee_fraction": 0,
+      "min_fee_bps": 0
+    },
+    "remote_token_messenger": {
+      "domain": 19,
+      "token_messenger": "0x28b5a0e9c621a5badaa536219b3a228c8168cf5d"
+    },
+    "token_minter": {
+      "paused": false
+    },
+    "local_token_usdc": {
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "custody": "6xTBTqJMBr5m7BKqVxmW2x11DfqUwtD3TJsqpxELx72L",
+      "burn_limit_per_message_usdc": 10000000,
+      "messages_sent": 660000
+    },
+    "message_transmitter": {
+      "paused": false,
+      "local_domain": 5,
+      "version": 1,
+      "signature_threshold": 2,
+      "enabled_attesters": 2,
+      "max_message_body_size": 8192
+    }
+  }
+}
