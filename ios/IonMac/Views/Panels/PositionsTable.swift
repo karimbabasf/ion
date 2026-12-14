@@ -7,14 +7,14 @@ struct PositionsTable: View {
     @Environment(ShieldModel.self) private var shield
 
     static let columns = [
-        DenseColumn(title: "Coin", width: 150),
-        DenseColumn(title: "Size", width: 70, alignment: .trailing),
-        DenseColumn(title: "Value", width: 80, alignment: .trailing),
-        DenseColumn(title: "Entry", width: 70, alignment: .trailing),
-        DenseColumn(title: "Mark", width: 70, alignment: .trailing),
-        DenseColumn(title: "PnL (ROE)", width: 120, alignment: .trailing),
-        DenseColumn(title: "Liq. price", width: 70, alignment: .trailing),
-        DenseColumn(title: "Hidden stop", width: 150),
+        DenseColumn(title: "Coin", width: 140),
+        DenseColumn(title: "Size", width: 64, alignment: .trailing),
+        DenseColumn(title: "Value", width: 72, alignment: .trailing),
+        DenseColumn(title: "Entry", width: 64, alignment: .trailing),
+        DenseColumn(title: "Mark", width: 64, alignment: .trailing),
+        DenseColumn(title: "PnL (ROE)", width: 116, alignment: .trailing),
+        DenseColumn(title: "Liq. price", width: 64, alignment: .trailing),
+        DenseColumn(title: "Hidden stop", width: 140),
         DenseColumn(title: "", width: 168, alignment: .trailing, fixed: true),
     ]
 
@@ -29,22 +29,16 @@ struct PositionsTable: View {
                        ? "Send \(model.network.isMainnet ? "" : "testnet ")USDC to your deposit address in Wallet, then approve your trading key."
                        : "Fills show up here the moment they happen.")
         } else {
-            VStack(spacing: 0) {
-                DenseHeader(columns: Self.columns)
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(positions) { PositionTableRow(position: $0, account: .main) }
-                        ForEach(privatePositions) { item in
-                            if item.stage == .open, let live = shield.live[item.id] {
-                                PositionTableRow(position: live, account: .shielded(item.id))
-                            } else {
-                                PrivateStageRow(item: item)
-                            }
-                        }
+            DenseTable(columns: Self.columns) {
+                ForEach(positions) { PositionTableRow(position: $0, account: .main) }
+                ForEach(privatePositions) { item in
+                    if item.stage == .open, let live = shield.live[item.id] {
+                        PositionTableRow(position: live, account: .shielded(item.id))
+                    } else {
+                        PrivateStageRow(item: item)
                     }
                 }
             }
-            .padding(.horizontal, 4)
         }
     }
 }

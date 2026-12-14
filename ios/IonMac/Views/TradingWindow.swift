@@ -7,27 +7,47 @@ struct TradingWindow: View {
     @Environment(AppModel.self) private var model
     @Environment(OrderTicket.self) private var ticket
     @Environment(WindowState.self) private var window
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var window = window
         VStack(spacing: 0) {
             TopBar()
-            HStack(alignment: .top, spacing: Panel.gap) {
-                VStack(spacing: Panel.gap) {
+            VStack(spacing: Panel.gap) {
+                HStack(alignment: .top, spacing: Panel.gap) {
                     PriceChart(coin: model.selectedCoin, szDecimals: ticket.szDecimals, mid: ticket.mid,
                                lines: ticket.chartLines, height: nil)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
                         .panel()
-                    BottomPanel()
-                        .frame(height: 272)
+                    OrderPanel()
+                        .frame(width: 304)
                 }
-                OrderPanel()
-                    .frame(width: 304)
+                // Full width under the chart and the ticket: the tables need the room.
+                BottomPanel()
+                    .frame(height: 252)
             }
             .padding([.horizontal, .bottom], Panel.gap)
         }
+        // The top bar shares the title bar's strip with the window buttons.
+        .ignoresSafeArea(.container, edges: .top)
         .background(Theme.ground)
+        .overlay(alignment: .topLeading) {
+            if window.showPicker {
+                ZStack(alignment: .topLeading) {
+                    // A click anywhere else closes it.
+                    Color.black.opacity(0.001)
+                        .onTapGesture { window.showPicker = false }
+                        .accessibilityHidden(true)
+                    MarketPickerPopover()
+                        .padding(.leading, 64)
+                        .padding(.top, 46)
+                        .transition(.opacity.combined(with: .offset(y: -4)))
+                }
+                .ignoresSafeArea(.container, edges: .top)
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: window.showPicker)
         .inspector(isPresented: $window.showWallet) {
             WalletPanel()
                 .inspectorColumnWidth(min: 300, ideal: 340, max: 440)

@@ -25,13 +25,9 @@ struct StopsTable: View {
             TableEmpty(title: "No hidden stops",
                        detail: "Turn on Hidden stop in the order panel, or add one to an open position. Nobody sees it until it fires.")
         } else {
-            VStack(spacing: 0) {
-                DenseHeader(columns: Self.columns)
-                ScrollView {
-                    VStack(spacing: 0) { ForEach(list) { StopTableRow(stop: $0) } }
-                }
+            DenseTable(columns: Self.columns) {
+                ForEach(list) { StopTableRow(stop: $0) }
             }
-            .padding(.horizontal, 4)
         }
     }
 }

@@ -19,13 +19,9 @@ struct OrdersTable: View {
         if orders.isEmpty {
             TableEmpty(title: "No open orders", detail: "A limit order that has not filled rests here until you cancel it.")
         } else {
-            VStack(spacing: 0) {
-                DenseHeader(columns: Self.columns)
-                ScrollView {
-                    VStack(spacing: 0) { ForEach(orders) { OrderTableRow(order: $0) } }
-                }
+            DenseTable(columns: Self.columns) {
+                ForEach(orders) { OrderTableRow(order: $0) }
             }
-            .padding(.horizontal, 4)
         }
     }
 }

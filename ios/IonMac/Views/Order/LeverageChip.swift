@@ -26,10 +26,10 @@ struct LeverageChip: View {
         .accessibilityLabel(ticket.lev.map { "Leverage \($0.value)x \($0.isCross ? "cross" : "isolated")" } ?? "Leverage")
         .accessibilityHint("Change leverage for \(model.selectedCoin)")
         .accessibilityIdentifier("leverageChip")
-        .popover(isPresented: Bindable(window).showLeverage, arrowEdge: .leading) {
+        .popover(isPresented: Bindable(window).showLeverage, arrowEdge: .bottom) {
             if let market = ticket.market {
                 LeverageEditor(market: market)
-                    .frame(width: 340, height: 440)
+                    .frame(width: 340, height: 380)
                     .presentationBackground(Theme.ground)
             }
         }

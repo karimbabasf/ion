@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Every perp, searchable: type to filter, arrows to move, Return to pick, Esc to close.
+/// Every perp, searchable: type to filter, arrows to move, Return to pick, Esc or a click outside to
+/// close. It drops down from the pair button inside the window, as on Hyperliquid's web app.
 struct MarketPickerPopover: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
+    @Environment(WindowState.self) private var window
     @State private var query = ""
     @State private var highlighted: String?
     @FocusState private var searching: Bool
@@ -60,8 +61,10 @@ struct MarketPickerPopover: View {
         }
         .padding(10)
         .frame(width: 400, height: 480)
-        .background(Theme.surface)
-        .presentationBackground(Theme.surface)
+        .background(Theme.surface, in: .rect(cornerRadius: Theme.cardRadius, style: .continuous))
+        // A neutral depth shadow lifts it off the chart; no outline.
+        .shadow(color: .black.opacity(0.45), radius: 28, y: 14)
+        .onExitCommand { window.showPicker = false }
         .onAppear {
             highlighted = model.selectedCoin
             searching = true
@@ -120,6 +123,6 @@ struct MarketPickerPopover: View {
         guard let name else { return }
         model.selectedCoin = name
         Task { await model.refreshLeverage(coin: name) }
-        dismiss()
+        window.showPicker = false
     }
 }

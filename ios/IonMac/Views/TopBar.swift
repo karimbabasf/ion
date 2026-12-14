@@ -35,7 +35,6 @@ struct TopBar: View {
             .accessibilityLabel("\(coin)-USD")
             .accessibilityHint("Change market")
             .accessibilityIdentifier("marketPicker")
-            .popover(isPresented: $window.showPicker, arrowEdge: .bottom) { MarketPickerPopover() }
 
             Text(Fmt.price(mid, szDecimals: szDecimals))
                 .font(Typeface.mono(28, .medium))
@@ -47,16 +46,15 @@ struct TopBar: View {
                 .accessibilityLabel("\(coin) price")
                 .accessibilityValue(Fmt.price(mid, szDecimals: szDecimals))
 
-            stat("24h change") { change }
-            stat("Mark") { value(ctx.map { Fmt.price($0.markPx, szDecimals: szDecimals) }) }
-            stat("24h volume") { value(ctx?.dayNotionalVolume.map { Fmt.compactUSD($0) }) }
-            stat("Open interest") { value(ctx.flatMap { c in c.openInterest.map { Fmt.compactUSD($0 * c.markPx) } }) }
-            stat("Funding 1h") { value(ctx?.funding.map { Fmt.percent($0, fraction: 4) }) }
-
-            Spacer(minLength: 12)
+            // Every vital when the window has room, the ones a trader checks first when it has less.
+            ViewThatFits(in: .horizontal) {
+                vitals(ctx, all: true)
+                vitals(ctx, all: false)
+                stat("24h change") { change }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             status
-            stat("Equity") { value(Fmt.usd(model.shownAccount?.accountValue ?? (model.connected ? 0 : nil)), color: Theme.text) }
             Button { window.showWallet.toggle() } label: {
                 Label("Wallet", systemImage: "sidebar.trailing")
                     .font(Typeface.sans(16, .medium))
@@ -73,7 +71,19 @@ struct TopBar: View {
         // Clear of the window's close, minimize and zoom buttons.
         .padding(.leading, 84)
         .padding(.trailing, 12)
-        .frame(height: 56)
+        .frame(height: 52)
+    }
+
+    private func vitals(_ ctx: AssetContext?, all: Bool) -> some View {
+        HStack(spacing: 24) {
+            stat("24h change") { change }
+            stat("Mark") { value(ctx.map { Fmt.price($0.markPx, szDecimals: szDecimals) }) }
+            if all {
+                stat("24h volume") { value(ctx?.dayNotionalVolume.map { Fmt.compactUSD($0) }) }
+                stat("Open interest") { value(ctx.flatMap { c in c.openInterest.map { Fmt.compactUSD($0 * c.markPx) } }) }
+            }
+            stat("Funding 1h") { value(ctx?.funding.map { Fmt.percent($0, fraction: 4) }) }
+        }
     }
 
     @ViewBuilder

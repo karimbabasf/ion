@@ -123,7 +123,7 @@ struct DepositCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             Text(VaultKeyStore.needsBiometry
                  ? "Your vault key holds it: sealed by this Mac's Secure Enclave, Touch ID on every use."
-                 : "Your vault key holds it: sealed by this Mac's Secure Enclave, your login password on every use (this Mac has no Touch ID).")
+                 : "Your vault key holds it: sealed by this Mac's Secure Enclave, your login password on every use (Touch ID was off when it was made).")
                 .font(Typeface.sans(13))
                 .foregroundStyle(Theme.tertiary)
                 .fixedSize(horizontal: false, vertical: true)

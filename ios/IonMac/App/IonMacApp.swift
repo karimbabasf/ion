@@ -41,7 +41,7 @@ struct IonMacApp: App {
                 #endif
                 .modifier(TradingSession(model: model))
         }
-        .defaultSize(width: 1440, height: 900)
+        .defaultSize(width: 1600, height: 940)
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)

@@ -21,7 +21,7 @@ struct ApprovalNotice: View {
             .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 48, radius: 16))
             .accessibilityIdentifier("approve")
         }
-        .padding(10)
-        .background(Theme.raised.opacity(0.5), in: .rect(cornerRadius: Theme.controlRadius, style: .continuous))
+        .padding(.horizontal, 4)
+        .padding(.bottom, 4)
     }
 }

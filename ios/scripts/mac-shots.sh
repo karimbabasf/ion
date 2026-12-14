@@ -30,7 +30,7 @@ fi
 shot() {
   local name=$1; shift
   open -n $app --args -ionNoUnlock "$@"
-  sleep 10
+  sleep 15
   local rect=$($bounds)
   [[ -n $rect ]] && screencapture -x -R$rect $out/$name.png || print "no window for $name"
   pkill -f "$app/Contents/MacOS/Ion" || true

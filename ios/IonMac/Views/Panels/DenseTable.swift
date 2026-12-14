@@ -22,6 +22,33 @@ extension View {
     }
 }
 
+/// A header and its rows at the panel's width, or scrolled sideways when the panel is narrower
+/// than the columns need: a narrow window never clips a column.
+struct DenseTable<Rows: View>: View {
+    let columns: [DenseColumn]
+    @ViewBuilder let rows: Rows
+
+    private var minWidth: CGFloat {
+        columns.reduce(0) { $0 + $1.width } + DenseRow<EmptyView>.spacing * CGFloat(columns.count - 1) + 28
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView(.horizontal) {
+                VStack(spacing: 0) {
+                    DenseHeader(columns: columns)
+                    ScrollView {
+                        VStack(spacing: 0) { rows }
+                    }
+                }
+                .padding(.horizontal, 4)
+                .frame(width: max(proxy.size.width, minWidth), height: proxy.size.height, alignment: .top)
+            }
+            .scrollIndicators(.automatic)
+        }
+    }
+}
+
 struct DenseHeader: View {
     let columns: [DenseColumn]
 

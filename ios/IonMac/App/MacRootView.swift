@@ -23,6 +23,8 @@ struct MacRootView: View {
             }
         }
         .frame(minWidth: 1120, minHeight: 700)
+        // Fields draw their own well; the Mac's default bezel would draw a box inside it.
+        .textFieldStyle(.plain)
         .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: model.phase)
     }
 }

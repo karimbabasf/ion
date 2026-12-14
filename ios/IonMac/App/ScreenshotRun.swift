@@ -17,10 +17,14 @@ enum ScreenshotRun {
     @MainActor
     static func apply(model: AppModel, window: WindowState, ticket: OrderTicket) async {
         guard let state else { return }
+        // Markets, mids and the account arrive over the socket first (up to 10 s).
+        for _ in 0..<40 where model.markets.isEmpty || model.mids.isEmpty {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        try? await Task.sleep(for: .seconds(1))
         // One window size for every shot, so runs compare.
-        NSApp.windows.first { $0.isVisible && $0.canBecomeMain }?.setContentSize(NSSize(width: 1440, height: 900))
-        // Markets, mids and the account arrive over the socket first.
-        try? await Task.sleep(for: .seconds(4))
+        NSApp.windows.first { $0.isVisible && $0.canBecomeMain }?.setContentSize(NSSize(width: 1600, height: 940))
+        window.showWallet = true
         for step in state.split(separator: ",") { await run(String(step), model: model, window: window, ticket: ticket) }
     }
 
@@ -35,6 +39,20 @@ enum ScreenshotRun {
             } catch {
                 log.error("shots: create failed: \(error.localizedDescription, privacy: .public)")
             }
+        case "createpw":
+            // The onboarding's "Use my login password instead", for a Mac whose Touch ID is off.
+            guard model.phase == .onboarding else { log.notice("shots: a vault key already exists"); return }
+            do {
+                try await model.createWallet(passwordFallback: true)
+                log.notice("shots: vault key created under the login password (needs biometry: \(VaultKeyStore.needsBiometry))")
+            } catch {
+                log.error("shots: create failed: \(error.localizedDescription, privacy: .public)")
+            }
+        case "reset":
+            // Removes the keys a screenshot run made, so the first real launch makes its own.
+            VaultKeyStore.deleteAll()
+            FastKeyStore.deleteAll()
+            log.notice("shots: test keys deleted")
         case "approve":
             log.notice("shots: approving the trading key, which reads the vault key")
             let result = await model.approveTrading()

@@ -27,6 +27,8 @@ struct OrderStopRow: View {
                         .foregroundStyle(Theme.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                // The Mac's switch hugs its label; full width puts it on the trailing edge, as on iOS.
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .tint(Theme.accent)
             .disabled(unavailable != nil)
