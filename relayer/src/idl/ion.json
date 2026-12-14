@@ -2872,6 +2872,11 @@
       "code": 6024,
       "name": "WindowBeforeStop",
       "msg": "Window prices are older than a stop in the batch"
+    },
+    {
+      "code": 6025,
+      "name": "PriceTooOld",
+      "msg": "A window price is older than MAX_PRICE_AGE_S against the chain clock"
     }
   ],
   "types": [

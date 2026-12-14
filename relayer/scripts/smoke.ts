@@ -32,6 +32,7 @@ import {
   writeDeployJson,
   type CallbackResult,
   type StopData,
+  rpcUrl,
 } from "../src/ion.ts";
 
 const WALLET = `${os.homedir()}/.config/solana/ion-g2.json`;
@@ -42,7 +43,7 @@ if (process.env.ION_ALLOW_SMOKE !== PROGRAM_ID.toBase58()) {
   process.exit(2);
 }
 const payer = loadKeypair(WALLET);
-const ion = new Ion(keychain("ion-solana-devnet-rpc"), payer);
+const ion = new Ion(rpcUrl(), payer);
 const pythKey = keychain("ion-pyth-api-key");
 const run = new Date().toISOString();
 const me = payer.publicKey;

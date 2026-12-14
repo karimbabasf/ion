@@ -30,11 +30,13 @@ const fakeVerify = (verified: string[] = []) => async (doc: string, nonce: strin
 /** An enclave's attest answer: the document, plus the offer it binds while one stands. */
 const attestAnswer = (m: any, pk: string, offer?: StoreSecret) => ({ type: "resp", rid: m.rid, doc: fakeDoc(pk, offer), ...(offer ? { store_secret: offer } : {}) });
 
-function fakeChain() {
+function fakeChain(isAdmin = true) {
   const calls: string[] = [];
   const st = { x25519: "00".repeat(32), epoch: 0, liveStops: 6, secret: "empty", secretSealedEpoch: 0 };
   const chain: any = {
     calls,
+    st,
+    isAdmin: async () => isAdmin,
     watcherState: async () => ({ ...st }),
     setWatcher: async (x: string) => { calls.push("set_watcher"); st.x25519 = x; st.epoch++; return { sig: "s1" }; },
     stored: [] as StoreSecret[],
@@ -123,6 +125,34 @@ test("new enclave: attest, register, store and seal the seed, reseal every live 
   assert.deepEqual(chain.calls.slice(-3), ["set_watcher", "seal_secret", "reseal:5"]);
   assert.ok(w.firedIds.has("aa") && !w.firedIds.has("bb"), "only accepted fires are skipped");
   e2.sock.destroy();
+  } finally { w.control.close(); }
+});
+
+test("operator-only relayer: never registers or stores; seals and reseals once the admin did", async () => {
+  const chain = fakeChain(false), backstop = fakeBackstop();
+  const verified: string[] = [];
+  const w = new Watcher(chain, backstop, fakeVerify(verified));
+  const port = 17000 + Math.floor(Math.random() * 1000);
+  w.control = new Control({ hello: (m) => w.hello(m), heartbeat: (m) => w.heartbeat(m), fired: (m) => w.fired(m), disconnected: () => w.disconnected() });
+  await w.control.listen(port);
+  try {
+    const offer: StoreSecret = { pubkey: "33".repeat(32), nonce: "05".padEnd(32, "0"), cts: ["44".repeat(32), "55".repeat(32)] };
+    const e = await enclave(port, (m, send) => { if (m.type === "attest") send(attestAnswer(m, K1, offer)); });
+    e.send({ type: "hello", x25519: K1, secret_state: "empty", store_secret: offer });
+    e.send({ type: "hb", seq: 0, ts: Date.now(), x25519: K1, stops: 0, ids: [], secret_state: "offered" });
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(chain.calls, [], "no set_watcher and no store_secret from the operator key");
+    assert.equal(verified.length, 0, "no attestation round while the chain does not name the key");
+    assert.equal(w.attestedKey, undefined);
+    // The admin (scripts/admin.ts onboard) registers the key and stores the attested seed.
+    chain.st.x25519 = K1; chain.st.epoch = 1; chain.st.secret = "stored";
+    chain.stops = async () => ["aa", "bb"].map((id) => ({ id, status: "live", sealedEpoch: 0 }));
+    e.send({ type: "hb", seq: 1, ts: Date.now(), x25519: K1, stops: 0, ids: [], secret_state: "awaiting_seal" });
+    await until(() => w.attestedKey === K1);
+    assert.equal(verified.length, 1, "the relayer attests the key itself before sealing to it");
+    assert.deepEqual(chain.calls, ["seal_secret", "reseal:2"]);
+    assert.equal(chain.stored.length, 0);
+    e.sock.destroy();
   } finally { w.control.close(); }
 });
 

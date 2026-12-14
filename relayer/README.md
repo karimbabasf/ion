@@ -1,6 +1,17 @@
 # Relayer (G2)
 
-TypeScript service on the AWS parent host. It is the program's operator, admin and fee payer on Solana devnet, the watcher's network proxy and liveness monitor, and the backstop when the watcher is down. It never sees a plaintext stop. Contract: `docs/g2-design.md`. Decisions: `NOTES.md`.
+TypeScript service on the AWS parent host. It is the program's operator and fee payer, the watcher's network proxy and liveness monitor, and the backstop when the watcher is down. It never sees a plaintext stop. Contract: `docs/g2-design.md`. Decisions: `NOTES.md`.
+
+`ION_NETWORK` (devnet, staging, mainnet) picks the deployment from `config/networks.json`: program id, Arcium cluster, coins, ports, PCR file (`watcher/pcrs.json` on devnet, `watcher/pcrs-<network>.json` elsewhere).
+
+## Roles
+
+| Role | devnet | staging, mainnet |
+|---|---|---|
+| Operator (queue, seal, reseal, check, retire) and fee payer | relayer host key | relayer host key |
+| Admin (`set_watcher`, `store_secret`, `reset_secret`, `set_roles`, comp defs) and Arcium MXE authority | the same host key | offline key in the Mac Keychain (`ion-<network>-admin`), used only by `scripts/admin.ts` and `scripts/setup.ts` |
+
+With an operator-only key the relayer never registers a watcher or stores a seed: a new enclave waits (`watcher` event `awaiting_admin`, backstop on) until the admin runs `ION_NETWORK=<net> node scripts/admin.ts onboard` on the Mac through the API tunnel. That script asks the enclave for its own fresh attestation, checks it (AWS root, pinned PCRs, nonce, age, and the seed binding in `user_data`), then signs `set_watcher` and `store_secret` itself and sends them to the RPC. The relayer attests the key again and does the operator part (`seal_secret`, `reseal`). Also: `admin.ts status`, `set-roles <admin> <operator>`, `reset-secret --revokes-every-agent`.
 
 | Path | What |
 |---|---|
@@ -16,8 +27,8 @@ TypeScript service on the AWS parent host. It is the program's operator, admin a
 Node 26 runs the TypeScript directly (type stripping, no build).
 
 ```
-relayer/scripts/deploy.sh                       # from the Mac: code to ec2-user@35.74.239.95:~/ion-relayer/app
-ssh -i ~/.ssh/ion-g2-watcher ec2-user@35.74.239.95 bash ~/ion-relayer/app/relayer/host/install.sh   # systemd unit ion-relayer
+[ION_NETWORK=mainnet] relayer/scripts/deploy.sh   # from the Mac: code to ~/ion-relayer/app (devnet) or ~/ion-relayer-<network>/app
+ssh -i ~/.ssh/ion-g2-watcher ec2-user@35.74.239.95 bash ~/ion-relayer/app/relayer/host/install.sh [mainnet]   # ion-relayer or ion-relayer@<network>
 ssh -i ~/.ssh/ion-g2-watcher -N -L 8787:127.0.0.1:8787 ec2-user@35.74.239.95                       # API on the Mac
 ```
 

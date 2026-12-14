@@ -5,9 +5,9 @@
 //   node scripts/sanity.ts
 import os from "node:os";
 import { randomBytes } from "node:crypto";
-import { appendResult, encryptForMxe, fromLE, hex, Ion, keychain, loadKeypair, PROGRAM_ID, SECRET_STATUS, STOP_STATUS, stopValues } from "../src/ion.ts";
+import { appendResult, encryptForMxe, fromLE, hex, Ion, loadKeypair, PROGRAM_ID, SECRET_STATUS, STOP_STATUS, stopValues, rpcUrl } from "../src/ion.ts";
 
-const ion = new Ion(keychain("ion-solana-devnet-rpc"), loadKeypair(`${os.homedir()}/.config/solana/ion-g2.json`));
+const ion = new Ion(rpcUrl(), loadKeypair(`${os.homedir()}/.config/solana/ion-g2.json`));
 const me = ion.payer.publicKey;
 const run = new Date().toISOString();
 const start = await ion.connection.getBalance(me, "confirmed");
