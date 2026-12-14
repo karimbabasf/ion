@@ -104,11 +104,11 @@ Worktree `../ion-fix-a`, branch `fix-a` off origin/main 3496f62. Watcher and rel
 
 ### HANDOFF (retired at 402k context)
 Next steps, in order:
-1. Start the Shield bridge from this worktree: `ios/bridge/run.sh` (8788). Check the relayer tunnel on 8787 (`ssh -L 8787:127.0.0.1:8787` to the Tokyo host; SSH allows <home-ip>/24; if this Mac's IP moved outside it, report that, do not edit AWS).
+1. Start the Shield bridge from this worktree: `ios/bridge/run.sh` (8788). Check the relayer tunnel on 8787 (`ssh -L 8787:127.0.0.1:8787` to the Tokyo host; SSH allows only an allowlisted range; if this Mac's IP moved outside it, report that, do not edit AWS).
 2. `ios/scripts/e2e.sh FBCE29A1-1E21-4BFB-A5E4-2C24D2C14A92 <scratch dir>` (devnet plus Hyperliquid testnet). It exercises the new bridge close_credit (attest_return, then the D-signed credit) and the app's RPC reads and pins. The stand-in treasury holds about 102 testnet USDC.
 3. Open PR(s) from branch `fix-a`: commit 1 = C1, I1 (shield/, ios/bridge/shield-bridge.ts, docs/shield.md); commit 2 = C2, I3, I6, I7 (ios/). Self-review with `gh pr review --comment`, then `gh pr merge --squash --delete-branch`. No AI attribution lines (a hook blocks them).
 4. Merge origin/main (the I2/I4/I5 fixer edits docs/security-review.md too), mark C1, C2, I1, I3, I6, I7 "fixed in <squash sha>", PR and merge that.
-5. Remove the worktree: `git -C ~/Developer/Apps/ion worktree remove ../ion-fix-a`.
+5. Remove the worktree: `git worktree remove ../ion-fix-a` (from the main checkout).
 Limits to state in the PR: the CCTP return leg into a PDA-owned ATA is not run live (Circle forwarder, createATA hook with an off-curve owner); stand-in amounts stay authority-vouched (A5); the iOS red for I3, I6, I7 is a compile failure of the new guards on old code, while C2's test shows the old check accepting the bridge-owned open_slot.
 
 ### Gate R finisher (2026-12-13)

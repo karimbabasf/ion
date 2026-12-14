@@ -13,7 +13,7 @@ security find-generic-password -s <service> -a ion -w
 | Solana devnet RPC (Helius, free plan: 1M credits a month) | Keychain `ion-solana-devnet-rpc` (full URL with key) | `getHealth` returned `ok`; `getGenesisHash` returned `EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG` (devnet) |
 | G2 devnet wallet | `~/.config/solana/ion-g2.json`, pubkey `5mx3rhWx6hm5dgCFcKiykAt3ErtvkpKkJkDUCGNPJWNL` | `solana balance` = 3 SOL (before the Pyth run) |
 | Pyth API key (Pyth Terminal, Elite plan trial) | Keychain `ion-pyth-api-key` | Hermes returned a signed BTC/USD update; posted and verified on devnet (below) |
-| AWS account | Account `<aws-account-id>`, created 2026-12-13, upgraded to the Paid plan on 2026-12-13 (the Free plan runs only free-tier types, and none of those support Nitro Enclaves); 120 USD credits left | `aws freetier get-account-plan-state` = PAID, ACTIVE |
+| AWS account | Account (ID kept private), created 2026-12-13, upgraded to the Paid plan on 2026-12-13 (the Free plan runs only free-tier types, and none of those support Nitro Enclaves); 120 USD credits left | `aws freetier get-account-plan-state` = PAID, ACTIVE |
 | AWS CLI profile `ion` (IAM user `ion-g2-cli`, policy `IonG2WatcherEC2` from `spikes/g2-setup/aws/iam-policy.json`) | `~/.aws/config` `[profile ion]`, region ap-northeast-1; the access key sits in Keychain `ion-aws-g2-cli` and is read by `credential_process`; there is no `~/.aws/credentials` file | `sts get-caller-identity` = `user/ion-g2-cli`. Dry runs (they check IAM only, not plan limits): tagged `c7g.large` with enclaves = allowed; untagged = denied; `c7g.4xlarge` = denied; `iam list-users` = denied |
 | Billing alerts | AWS Budgets, both net of credits so they fire only on real money: `ion-any-real-charge` (email once real charges pass 1 USD in a month) and `ion-monthly-50` (email at 80% and 100% actual and 100% forecast of 50 USD) | `describe-budgets` lists both |
 | Hyperliquid testnet wallet 1 (funded) | Keychain `ion-hl-testnet-wallet-1` (private key), address `0xc77CF6566E70e0697bFAd8Eb86E1bD2e5f28cA55` | 500 USDC from Karim's faucet claim, then 490 after the usdSend test (`clearinghouseState.withdrawable`) |
@@ -75,7 +75,7 @@ Launch makes an ed25519 key at `~/.ssh/ion-g2-watcher`, a security group open on
 
 | Fact | Value |
 |---|---|
-| Faucet | `app.hyperliquid-testnet.xyz/drip` pays 1,000 mock USDC once per address that has deposited on mainnet. Karim's Rabby account `<personal-wallet>` claimed on 2026-12-13 ("Drip confirmed"); his `<personal-wallet>` claimed earlier and its USDC went to Phosphor's `<personal-wallet>` (888 USDC spot left, behind Phosphor's Touch ID vault) |
+| Faucet | `app.hyperliquid-testnet.xyz/drip` pays 1,000 mock USDC once per address that has deposited on mainnet. A personal wallet with mainnet history claimed on 2026-12-13 ("Drip confirmed") and funded the Ion test wallets below |
 | Account after the claim | 999 USDC in perps |
 | How Ion's wallets get USDC | Karim sends from a funded account in the testnet UI (Portfolio, Send, Perps Account, USDC); after that, Ion's own wallets move it with `usdSend` signed in code (EIP-712, `signatureChainId` 0x66eee, `hyperliquidChain` "Testnet") |
 | New-address fee | The first transfer to a never-used address arrives 1 USDC short (10 sent, 9 received) |

@@ -5,6 +5,7 @@
     { "id": "G2", "name": "Hidden triggers on Arcium", "state": "done" },
     { "id": "G3", "name": "Shield + agent", "state": "done" },
     { "id": "G4", "name": "App wiring: hidden stops + Shield in the iPhone app", "state": "done" },
-    { "id": "R", "name": "Security review", "state": "next" }
+    { "id": "R", "name": "Security review", "state": "next" },
+    { "id": "G5", "name": "Public repo: secret scan, scrub, license, README", "state": "done" }
   ]
 }

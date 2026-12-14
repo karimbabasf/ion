@@ -65,7 +65,6 @@ better-interface review by a fresh reviewer (read-only) returned 7 HIGH and 8 ME
 ## Dead ends
 
 - Unit-testing `FastKeyStore.unlock`: on the simulator `.deviceOwnerAuthentication` presents a real passcode sheet, which a unit test cannot answer. Tests call `FastKeyStore.read(context:)` (the read behind it) instead; the sheet itself was checked by hand.
-- The humanizer hook flags the venue's term for the margin multiple; Ion's iOS tree is exempted in `~/.claude/hooks/humanizer-ignore`, the same as Phosphor's trading layer.
 
 ## Blocked
 
@@ -150,7 +149,7 @@ Mac (Apple silicon), swiftc, one stop (8 values):
 
 ### End-to-end test
 
-`ios/scripts/e2e.sh <udid> <out>` on a dedicated simulator, "Ion G4 E2E" (FBCE29A1, a clone of the iPhone 17 Pro Max one), derived data under /private/tmp/claude-501/ion-g4-e2e/.
+`ios/scripts/e2e.sh <udid> <out>` on a dedicated simulator, "Ion G4 E2E" (FBCE29A1, a clone of the iPhone 17 Pro Max one), derived data under a scratch directory.
 
 - run1 (2026-12-13 10:25): set up 22 s, test USDC 31 s, deposit 100 at 50 s. Then "The pool did not approve this funding." Root cause in the bridge (below). The pool had in fact approved it and the stand-in paid 100 USDC to the fresh address 18 s later; the test's teardown (`G4Recovery`) tapped Return funds until the close_credit went through (10:27:20). Treasury 105.93 to 104.93 (the 1 USDC new-address fee); the fresh address is back to 0.
 
