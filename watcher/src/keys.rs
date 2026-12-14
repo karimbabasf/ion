@@ -4,7 +4,7 @@ use chacha20poly1305::{aead::Aead, ChaCha20Poly1305, KeyInit, Nonce};
 use hkdf::Hkdf;
 use k256::ecdsa::SigningKey;
 use rand_core::{OsRng, RngCore};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use x25519_dalek::{PublicKey, StaticSecret};
 use zeroize::Zeroize;
 
@@ -78,6 +78,8 @@ impl Seed {
     }
 }
 
+pub const STORE_SECRET_LABEL: &[u8] = b"ion-store-secret-v1";
+
 /// What `hello` carries when Secret is empty: the seed encrypted to the MXE for `store_secret`.
 pub struct StoreSecretOffer {
     pub pubkey: [u8; 32],
@@ -98,6 +100,19 @@ impl StoreSecretOffer {
         OsRng.fill_bytes(&mut nonce[..8]);
         let cts = encrypt_u128s(&shared, &seed.to_elements(), u128::from_le_bytes(nonce));
         StoreSecretOffer { pubkey, nonce, cts: [cts[0], cts[1]] }
+    }
+
+    /// What `attest` puts in user_data while this offer stands: SHA-256("ion-store-secret-v1" ||
+    /// pubkey || nonce16 || ct0 || ct1). Whoever runs store_secret checks it against the exact bytes
+    /// it submits, so the host that relays the hello cannot swap in a seed it picked.
+    pub fn binding(&self) -> [u8; 32] {
+        let mut h = Sha256::new();
+        h.update(STORE_SECRET_LABEL);
+        h.update(self.pubkey);
+        h.update(self.nonce);
+        h.update(self.cts[0]);
+        h.update(self.cts[1]);
+        h.finalize().into()
     }
 }
 
@@ -237,6 +252,33 @@ mod tests {
         let cipher = RescueCipher::from_shared_secret(&shared);
         let got = open_pair(&cipher, &offer.cts, u128::from_le_bytes(offer.nonce), 0).unwrap();
         assert!(Seed::from_elements(got) == seed);
+    }
+
+    /// The vector verify/attestation.ts checks its storeSecretBinding against (fixed offer bytes;
+    /// the values are in verify/fixtures/store-secret-vector.json).
+    #[test]
+    fn store_secret_binding_vector() {
+        let offer = StoreSecretOffer { pubkey: [0x11; 32], nonce: [0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0, 0, 0, 0, 0, 0, 0, 0], cts: [[0x33; 32], [0x44; 32]] };
+        let got = serde_json::json!({
+            "pubkey": hex::encode(offer.pubkey),
+            "nonce": hex::encode(offer.nonce),
+            "cts": [hex::encode(offer.cts[0]), hex::encode(offer.cts[1])],
+            "binding": hex::encode(offer.binding()),
+        });
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/verify/fixtures/store-secret-vector.json");
+        let want: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        assert_eq!(got, want, "regenerate {path} with:\n{}", serde_json::to_string_pretty(&got).unwrap());
+        // Every field is bound: one flipped bit anywhere gives another binding.
+        for field in 0..4 {
+            let mut o = StoreSecretOffer { pubkey: offer.pubkey, nonce: offer.nonce, cts: offer.cts };
+            match field {
+                0 => o.pubkey[31] ^= 1,
+                1 => o.nonce[0] ^= 1,
+                2 => o.cts[0][0] ^= 1,
+                _ => o.cts[1][31] ^= 1,
+            }
+            assert_ne!(o.binding(), offer.binding(), "field {field}");
+        }
     }
 
     /// The vector verify/trade-key.ts checks its own box against (both sides must agree byte for

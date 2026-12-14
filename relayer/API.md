@@ -81,7 +81,7 @@ Liveness and state. Response:
 
 ### POST /attest
 
-Request `{ "nonce": "<hex32>" }`. Response `{ "doc": "<base64>" }`. Errors: `control channel off`, `no enclave connected`, `enclave attest timed out` (10 s).
+Request `{ "nonce": "<hex32>" }`. Response `{ "doc": "<base64>", "store_secret"?: { "pubkey": "<hex32>", "nonce": "<hex16>", "cts": ["<hex32>", "<hex32>"] } }`. `store_secret` is present only while the enclave offers its seed (Secret empty); the document's `user_data` then binds exactly those bytes: check it with `storeSecretBinding` from `watcher/verify/attestation.ts` passed as the expected `userData` (`verifyWatcherDoc` in `client/src/watcher-verify.ts` does this). The relayer stores a seed only after the same check. Errors: `control channel off`, `no enclave connected`, `enclave attest timed out` (10 s).
 
 ### POST /trade-key
 

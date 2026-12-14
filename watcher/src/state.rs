@@ -20,6 +20,13 @@ pub const SLIPPAGE_BPS: u64 = 500;
 /// instead of the watcher firing on stale state. Two sweep periods plus slack.
 pub const CHAIN_MAX_AGE: Duration = Duration::from_secs(65);
 
+/// A mark dated (by Hyperliquid's own clock) further back than this never fires, and while the
+/// stream clock is this old no heartbeat goes out, so the backstop takes over. TLS stops a host
+/// from forging marks but not from delaying them; a delayed stream would replay prices from before
+/// a stop existed, and the fire (or its stalled report) would give the trigger away. Normal lag on
+/// the Tokyo host: p99 1.75 s (2026-12-13, 500 ms clock requests), so 3 s leaves room for jitter.
+pub const MARK_MAX_AGE_MS: u64 = 3_000;
+
 /// A stop as the phone encrypted it (StopData minus cancel_key, which only the MXE sees).
 #[derive(Clone, Debug, PartialEq)]
 pub struct StopPlain {
@@ -91,6 +98,9 @@ struct Tracked {
     sealed: (u128, u8, [[u8; 32]; 2]),
     plain: StopPlain,
     signer: Option<SigningKey>,
+    /// Marks dated before this (the end of the Solana second the stop was created in) never fire
+    /// it: the price must come from after the stop existed.
+    not_before_ms: u64,
 }
 
 /// One fire: the signed body to POST, or the reason no order could be built.
@@ -121,6 +131,10 @@ pub struct Core {
     last_nonce: u64,
     /// Start of the last sweep that read Config, Secret and every Stop.
     last_sweep: Option<Instant>,
+    /// Newest Hyperliquid server time seen on the mark stream (ms).
+    clock_ms: Option<u64>,
+    /// Date of the last mark applied per coin index (ms, Hyperliquid's clock).
+    mark_ms: HashMap<usize, u64>,
 }
 
 impl Core {
@@ -143,6 +157,8 @@ impl Core {
             sz_decimals: HashMap::new(),
             last_nonce: 0,
             last_sweep: None,
+            clock_ms: None,
+            mark_ms: HashMap::new(),
         }
     }
 
@@ -202,6 +218,23 @@ impl Core {
     /// The chain view is recent enough to fire on and to report healthy.
     pub fn chain_fresh(&self) -> bool {
         self.last_sweep.is_some_and(|t| t.elapsed() < CHAIN_MAX_AGE)
+    }
+
+    /// A Hyperliquid server time from the mark stream. Never moves back (a reconnect can land on a
+    /// server whose view lags the last one).
+    pub fn on_clock(&mut self, server_ms: u64) {
+        self.clock_ms = Some(self.clock_ms.map_or(server_ms, |c| c.max(server_ms)));
+    }
+
+    /// The mark stream is current enough to report healthy: its clock is under MARK_MAX_AGE_MS old.
+    pub fn marks_fresh(&self, now_ms: u64) -> bool {
+        self.clock_ms.is_some_and(|c| now_ms.saturating_sub(c) <= MARK_MAX_AGE_MS)
+    }
+
+    /// Age of the last applied mark per coin, by Hyperliquid's clock (heartbeat `mark_age_ms`).
+    pub fn mark_ages(&self, now_ms: u64) -> Vec<(String, Option<u64>)> {
+        let coins = self.config.as_ref().map(|c| c.coins.as_slice()).unwrap_or_default();
+        coins.iter().enumerate().map(|(i, c)| (c.name.clone(), self.mark_ms.get(&i).map(|t| now_ms.saturating_sub(*t)))).collect()
     }
 
     pub fn set_sz_decimals(&mut self, m: HashMap<String, u32>) {
@@ -303,8 +336,16 @@ impl Core {
             self.stops.remove(&addr);
             return Some("sealed data invalid");
         };
+        // Entry orders stay off until fire dedup exists (docs/architecture.md, double fire). The
+        // phone only seals reduce-only stops; anything else is a malleated ciphertext or a bug, and
+        // arming it would let a fire open or grow a position on the key_id's account.
+        if !plain.reduce_only {
+            self.stops.remove(&addr);
+            return Some("not reduce-only");
+        }
         let signer = self.seed().map(|s| s.trade_key(plain.key_id));
-        self.stops.insert(addr, Tracked { id: a.id, epoch: a.sealed_epoch, sealed, plain, signer });
+        let not_before_ms = (a.created_at.max(0) as u64 + 1).saturating_mul(1000);
+        self.stops.insert(addr, Tracked { id: a.id, epoch: a.sealed_epoch, sealed, plain, signer, not_before_ms });
         None
     }
 
@@ -317,18 +358,25 @@ impl Core {
         }
     }
 
-    /// A mark for `coin`. Every armed stop it crosses fires once, here and now.
-    pub fn on_mark(&mut self, coin: &str, mark_e8: u64, now_ms: u64) -> Vec<Fire> {
+    /// A mark for `coin`, dated `mark_ms` by Hyperliquid's clock (see `marks::StreamClock`). Every
+    /// armed stop it crosses fires once, here and now.
+    pub fn on_mark(&mut self, coin: &str, mark_e8: u64, mark_ms: u64, now_ms: u64) -> Vec<Fire> {
         if !self.chain_fresh() {
             return vec![];
         }
         let Some(cfg) = &self.config else { return vec![] };
         let Some(idx) = cfg.coins.iter().position(|c| c.name == coin) else { return vec![] };
         let asset = cfg.coins[idx].hl_asset;
+        // A delayed stream (stale date) or a lagging server after a reconnect (older than a mark
+        // already applied) is not acted on.
+        if now_ms.saturating_sub(mark_ms) > MARK_MAX_AGE_MS || self.mark_ms.get(&idx).is_some_and(|t| mark_ms < *t) {
+            return vec![];
+        }
+        self.mark_ms.insert(idx, mark_ms);
         let hits: Vec<[u8; 32]> = self
             .stops
             .iter()
-            .filter(|(_, t)| t.signer.is_some() && t.plain.coin as usize == idx && t.plain.crossed(mark_e8))
+            .filter(|(_, t)| t.signer.is_some() && t.plain.coin as usize == idx && mark_ms >= t.not_before_ms && t.plain.crossed(mark_e8))
             .map(|(a, _)| *a)
             .collect();
         let szd = self.sz_decimals.get(coin).copied();
@@ -340,7 +388,8 @@ impl Core {
                 let szd = szd.ok_or("no_meta")?;
                 let sz_e8 = hl::floor_size(t.plain.size, szd).ok_or("size_rounds_to_zero")?;
                 let px_e8 = hl::fire_limit(mark_e8, t.plain.is_buy, SLIPPAGE_BPS, szd);
-                let order = hl::Order { asset, is_buy: t.plain.is_buy, px_e8, sz_e8, reduce_only: t.plain.reduce_only };
+                // Every order this enclave signs is reduce-only, whatever the stop decoded to.
+                let order = hl::Order { asset, is_buy: t.plain.is_buy, px_e8, sz_e8, reduce_only: true };
                 let action = hl::order_action(&order);
                 self.last_nonce = now_ms.max(self.last_nonce + 1);
                 let sig = hl::sign_l1(t.signer.as_ref().unwrap(), &action, self.last_nonce);
@@ -366,6 +415,9 @@ mod tests {
     use super::*;
     use crate::accounts::{build, parse_config, parse_secret, parse_stop, SECRET_STORED};
     use crate::rescue::encrypt_u128s;
+
+    /// "Now" for marks: a mark dated now, past every test stop's creation second.
+    const NOW: u64 = 1_700_000_000_000;
 
     struct Mxe {
         secret: StaticSecret,
@@ -430,11 +482,15 @@ mod tests {
     }
 
     fn stop_account(core: &Core, mxe: &Mxe, id: u8, plain: &StopPlain, nonce: u128, index: usize) -> StopAccount {
+        stop_created(core, mxe, id, plain, nonce, index, 0)
+    }
+
+    fn stop_created(core: &Core, mxe: &Mxe, id: u8, plain: &StopPlain, nonce: u128, index: usize, created_at: i64) -> StopAccount {
         // reseal_all layout: the stop's two elements sit at `index` of a longer output.
         let mut values = vec![0u128; index];
         values.extend(plain.pack());
         let cts = mxe.seal(&core.x25519_pub, &values, nonce);
-        parse_stop(&build::stop([id; 16], STOP_LIVE, 3, nonce, index as u8, [cts[index], cts[index + 1]])).unwrap()
+        parse_stop(&build::stop_created([id; 16], STOP_LIVE, 3, nonce, index as u8, [cts[index], cts[index + 1]], created_at)).unwrap()
     }
 
     #[test]
@@ -518,7 +574,7 @@ mod tests {
         // A stop sealed meanwhile still arms; both fire with the keys their owners approved.
         core.on_stop([2; 32], Some(stop_account(&core, &mxe, 2, &btc_stop(), 556, 0)));
         assert_eq!(core.armed_ids(), vec![[1; 16], [2; 16]]);
-        let fires = core.on_mark("BTC", 1, 1_700_000_000_000);
+        let fires = core.on_mark("BTC", 1, NOW, NOW);
         assert_eq!(fires.len(), 2);
         assert!(fires.iter().all(|f| f.body.is_ok()));
         let seed = store_and_seal(&mut core, &mxe, 2001);
@@ -547,7 +603,7 @@ mod tests {
         core.on_secret(parse_secret(&build::secret(SECRET_STORED, 3, 3001, [other[0], other[1]])).unwrap());
         assert_eq!(core.secret_state(), "mismatch");
         assert!(core.trade_key_address(77).is_none());
-        assert_eq!(core.on_mark("BTC", 1, 1).len(), 1, "armed stops still fire with the confirmed seed");
+        assert_eq!(core.on_mark("BTC", 1, NOW, NOW).len(), 1, "armed stops still fire with the confirmed seed");
     }
 
     #[test]
@@ -557,12 +613,12 @@ mod tests {
         core.on_stop([1; 32], Some(stop_account(&core, &mxe, 1, &btc_stop(), 555, 0)));
         core.last_sweep = Instant::now().checked_sub(CHAIN_MAX_AGE + Duration::from_secs(1));
         assert!(!core.chain_fresh());
-        assert!(core.on_mark("BTC", 1, 1).is_empty(), "a cancel may be in the chain data it cannot see");
+        assert!(core.on_mark("BTC", 1, NOW, NOW).is_empty(), "a cancel may be in the chain data it cannot see");
         assert_eq!(core.armed(), 1, "held, not dropped");
         core.on_sweep(Instant::now().checked_sub(CHAIN_MAX_AGE * 2).unwrap());
         assert!(!core.chain_fresh(), "an older sweep never moves freshness back");
         core.on_sweep(Instant::now());
-        assert_eq!(core.on_mark("BTC", 1, 2).len(), 1);
+        assert_eq!(core.on_mark("BTC", 1, NOW, NOW).len(), 1);
     }
 
     #[test]
@@ -583,9 +639,9 @@ mod tests {
         let acct = stop_account(&core, &mxe, 1, &btc_stop(), 555, 4);
         assert_eq!(core.on_stop([1; 32], Some(acct.clone())), None);
         assert_eq!(core.armed(), 1);
-        assert!(core.on_mark("BTC", 90_001 * 100_000_000, 1).is_empty(), "above the trigger");
-        assert!(core.on_mark("ETH", 1, 2).is_empty(), "other coin");
-        let fires = core.on_mark("BTC", 89_999 * 100_000_000, 1_700_000_000_000);
+        assert!(core.on_mark("BTC", 90_001 * 100_000_000, NOW, NOW).is_empty(), "above the trigger");
+        assert!(core.on_mark("ETH", 1, NOW, NOW).is_empty(), "other coin");
+        let fires = core.on_mark("BTC", 89_999 * 100_000_000, NOW, NOW);
         assert_eq!(fires.len(), 1);
         let body = fires[0].body.as_ref().unwrap();
         // Sell IOC at mark - 5%, rounded up to 5 significant figures; size floored to 5 decimals.
@@ -600,7 +656,7 @@ mod tests {
         let vk = k256::ecdsa::VerifyingKey::recover_from_prehash(&digest, &sig, recid).unwrap();
         assert_eq!(vk, *core.seed().unwrap().trade_key(77).verifying_key());
         // Never twice, even if the chain still shows it live.
-        assert!(core.on_mark("BTC", 1, 3).is_empty());
+        assert!(core.on_mark("BTC", 1, NOW, NOW).is_empty());
         core.on_stop([1; 32], Some(acct));
         assert_eq!(core.armed(), 0);
     }
@@ -611,7 +667,7 @@ mod tests {
         let acct = stop_account(&core, &mxe, 2, &btc_stop(), 7, 0);
         core.on_stop([2; 32], Some(acct.clone()));
         assert_eq!(core.armed(), 0, "no seed yet");
-        assert!(core.on_mark("BTC", 1, 1).is_empty());
+        assert!(core.on_mark("BTC", 1, NOW, NOW).is_empty());
         ready(&mut core, &mxe);
         assert_eq!(core.armed(), 1, "signer derived once the seed is ready");
         core.on_snapshot(vec![]);
@@ -652,14 +708,87 @@ mod tests {
         assert_eq!(core.on_stop([4; 32], Some(acct)), Some("sealed data invalid"));
     }
 
+    /// I2: hidden orders are reduce-only while entry orders are off. A sealed stop that says
+    /// otherwise (a malleated ciphertext from the operator, or a client bug) never arms and never
+    /// becomes an order, so a fire can only shrink a position, never open or grow one.
+    #[test]
+    fn a_stop_that_is_not_reduce_only_never_arms_or_orders() {
+        let (mut core, mxe) = setup();
+        ready(&mut core, &mxe);
+        let entry = StopPlain { reduce_only: false, ..btc_stop() };
+        assert_eq!(core.on_stop([6; 32], Some(stop_account(&core, &mxe, 6, &entry, 11, 0))), Some("not reduce-only"));
+        assert_eq!(core.armed(), 0);
+        assert!(core.armed_ids().is_empty(), "not reported as watched");
+        assert!(core.on_mark("BTC", 1, NOW, NOW).is_empty(), "a crossing mark sends nothing");
+        // The same stop sealed reduce-only arms and fires with r:true.
+        core.on_stop([7; 32], Some(stop_account(&core, &mxe, 7, &btc_stop(), 12, 0)));
+        let fires = core.on_mark("BTC", 1, NOW, NOW);
+        assert_eq!(fires.len(), 1);
+        assert!(fires[0].body.as_ref().unwrap().contains(r#""r":true"#));
+    }
+
+    /// I4: a host that delays the Hyperliquid stream replays old prices. A mark dated more than
+    /// MARK_MAX_AGE_MS before now never fires; the stop stays armed for a current one.
+    #[test]
+    fn a_delayed_mark_never_fires() {
+        let (mut core, mxe) = setup();
+        ready(&mut core, &mxe);
+        core.on_stop([1; 32], Some(stop_account(&core, &mxe, 1, &btc_stop(), 555, 0)));
+        assert!(core.on_mark("BTC", 1, NOW - MARK_MAX_AGE_MS - 1, NOW).is_empty(), "a crossing price from 3 s ago");
+        assert_eq!(core.armed(), 1, "held, not dropped");
+        assert_eq!(core.on_mark("BTC", 1, NOW - MARK_MAX_AGE_MS, NOW).len(), 1);
+    }
+
+    /// I4: dates never go back per coin. Within one connection TLS keeps the order; a reconnect can
+    /// reach a server whose view lags the last one, and its older prices are not replayed.
+    #[test]
+    fn a_mark_older_than_one_applied_never_fires() {
+        let (mut core, mxe) = setup();
+        ready(&mut core, &mxe);
+        core.on_stop([1; 32], Some(stop_account(&core, &mxe, 1, &btc_stop(), 555, 0)));
+        assert!(core.on_mark("BTC", 95_000 * 100_000_000, NOW, NOW).is_empty(), "above the trigger");
+        assert!(core.on_mark("BTC", 1, NOW - 1, NOW).is_empty(), "an older crossing price");
+        assert_eq!(core.armed(), 1);
+        assert_eq!(core.on_mark("BTC", 1, NOW, NOW + 5).len(), 1, "same date is not older");
+    }
+
+    /// I4: never fire a stop on a price from before the stop existed (the enclave's twin of the
+    /// program's WindowBeforeStop rule). created_at has whole-second resolution, so the mark must
+    /// be dated after the end of that second.
+    #[test]
+    fn a_mark_from_before_the_stop_existed_never_fires_it() {
+        let (mut core, mxe) = setup();
+        ready(&mut core, &mxe);
+        let created = (NOW / 1000) as i64;
+        core.on_stop([1; 32], Some(stop_created(&core, &mxe, 1, &btc_stop(), 555, 0, created)));
+        assert!(core.on_mark("BTC", 1, NOW + 999, NOW + 999).is_empty(), "inside the creation second");
+        assert_eq!(core.armed(), 1);
+        assert_eq!(core.on_mark("BTC", 1, NOW + 1000, NOW + 1000).len(), 1);
+    }
+
+    /// I4: heartbeats need a current stream clock; mark ages come from Hyperliquid's clock.
+    #[test]
+    fn heartbeat_freshness_follows_the_stream_clock() {
+        let (mut core, _) = setup();
+        assert!(!core.marks_fresh(NOW), "no clock yet");
+        core.on_clock(NOW - MARK_MAX_AGE_MS - 1);
+        assert!(!core.marks_fresh(NOW));
+        core.on_clock(NOW - 10);
+        assert!(core.marks_fresh(NOW));
+        core.on_clock(NOW - 5_000);
+        assert!(core.marks_fresh(NOW), "an older answer never moves the clock back");
+        core.on_mark("BTC", 95_000 * 100_000_000, NOW - 200, NOW);
+        assert_eq!(core.mark_ages(NOW), vec![("BTC".to_string(), Some(200)), ("ETH".to_string(), None)]);
+    }
+
     #[test]
     fn tiny_size_fires_once_with_an_error() {
         let (mut core, mxe) = setup();
         ready(&mut core, &mxe);
         let tiny = StopPlain { size: 999, ..btc_stop() };
         core.on_stop([5; 32], Some(stop_account(&core, &mxe, 5, &tiny, 10, 0)));
-        let f = core.on_mark("BTC", 1, 1);
+        let f = core.on_mark("BTC", 1, NOW, NOW);
         assert_eq!(f[0].body.as_ref().err(), Some(&"size_rounds_to_zero"));
-        assert!(core.on_mark("BTC", 1, 2).is_empty());
+        assert!(core.on_mark("BTC", 1, NOW, NOW).is_empty());
     }
 }

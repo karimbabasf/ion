@@ -29,6 +29,8 @@ pub struct StopAccount {
     pub sealed_nonce: u128,
     pub sealed_index: u8,
     pub sealed: [[u8; 32]; 2],
+    /// Solana clock (unix seconds) when add_stop ran.
+    pub created_at: i64,
 }
 
 pub fn parse_stop(d: &[u8]) -> Option<StopAccount> {
@@ -42,6 +44,7 @@ pub fn parse_stop(d: &[u8]) -> Option<StopAccount> {
         sealed_nonce: u128le(d, 302),
         sealed_index: d[318],
         sealed: [b32(d, 319), b32(d, 351)],
+        created_at: i64::from_le_bytes(d[383..391].try_into().unwrap()),
     })
 }
 
@@ -109,6 +112,10 @@ pub mod build {
     use super::*;
 
     pub fn stop(id: [u8; 16], status: u8, epoch: u32, nonce: u128, index: u8, sealed: [[u8; 32]; 2]) -> Vec<u8> {
+        stop_created(id, status, epoch, nonce, index, sealed, 0)
+    }
+
+    pub fn stop_created(id: [u8; 16], status: u8, epoch: u32, nonce: u128, index: u8, sealed: [[u8; 32]; 2], created_at: i64) -> Vec<u8> {
         let mut d = vec![0u8; STOP_LEN];
         d[..8].copy_from_slice(&discriminator("Stop"));
         d[8..24].copy_from_slice(&id);
@@ -118,6 +125,7 @@ pub mod build {
         d[318] = index;
         d[319..351].copy_from_slice(&sealed[0]);
         d[351..383].copy_from_slice(&sealed[1]);
+        d[383..391].copy_from_slice(&created_at.to_le_bytes());
         d
     }
 
@@ -154,7 +162,9 @@ mod tests {
     #[test]
     fn layouts_round_trip() {
         let s = build::stop([1; 16], 1, 7, 99, 4, [[2; 32], [3; 32]]);
-        assert_eq!(parse_stop(&s), Some(StopAccount { id: [1; 16], status: 1, sealed_epoch: 7, sealed_nonce: 99, sealed_index: 4, sealed: [[2; 32], [3; 32]] }));
+        assert_eq!(parse_stop(&s), Some(StopAccount { id: [1; 16], status: 1, sealed_epoch: 7, sealed_nonce: 99, sealed_index: 4, sealed: [[2; 32], [3; 32]], created_at: 0 }));
+        let s = build::stop_created([1; 16], 1, 7, 99, 4, [[2; 32], [3; 32]], 1_797_200_000);
+        assert_eq!(parse_stop(&s).unwrap().created_at, 1_797_200_000, "the last 8 bytes, i64 little-endian");
         let c = build::config([4; 32], 3, &[("BTC", 3), ("ETH", 4)]);
         let pc = parse_config(&c).unwrap();
         assert_eq!(pc.watcher_epoch, 3);

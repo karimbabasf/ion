@@ -1,6 +1,7 @@
 // Ion G2 relayer: operator, admin and fee payer on devnet; network proxy and liveness for the
 // watcher; the backstop when the watcher is down. Never receives a plaintext stop.
 import { Keypair } from "@solana/web3.js";
+import type { StoreSecret } from "./attest.ts";
 import { Backstop } from "./backstop/index.ts";
 import { Chain } from "./chain.ts";
 import { API_PORT, CONTROL_PORT, STORE_FILE, loadKeypairBytes, loadSecrets } from "./config.ts";
@@ -56,8 +57,9 @@ route("GET", "/watcher", async () => {
 route("POST", "/attest", async (b) => {
   need(HEX(32).test(b.nonce ?? ""), "nonce: 32 bytes hex");
   if (!watcher.control) throw new Error("control channel off");
-  const r = await watcher.control.request<{ doc: string }>("attest", { nonce: b.nonce });
-  return { doc: r.doc };
+  const r = await watcher.control.request<{ doc: string; store_secret?: StoreSecret }>("attest", { nonce: b.nonce });
+  // While the enclave offers its seed, the document binds this offer in user_data (verify both).
+  return { doc: r.doc, ...(r.store_secret ? { store_secret: r.store_secret } : {}) };
 });
 
 route("POST", "/trade-key", async (b) => {

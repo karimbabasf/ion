@@ -8,7 +8,10 @@ import type { Chain } from "./chain.ts";
 import type { Control, Fired, Heartbeat, Hello } from "./control.ts";
 import { emit } from "./events.ts";
 import { errText, record } from "./log.ts";
-import { verifyAttestation } from "./attest.ts";
+import { verifyAttestation, type StoreSecret } from "./attest.ts";
+
+/** The program takes the offer's nonce as a u128 decimal; the enclave sends its 16 LE bytes in hex. */
+const offerNonce = (o: StoreSecret) => BigInt("0x" + Buffer.from(o.nonce, "hex").reverse().toString("hex")).toString();
 
 export class Watcher {
   readonly #chain: Chain;
@@ -103,12 +106,35 @@ export class Watcher {
       .catch((e) => record("refresh_error", { reason, err: errText(e) }));
   }
 
+  /**
+   * Attests the enclave with a fresh nonce and returns the store_secret offer its document binds in
+   * user_data. The hello's copy is never stored: it passed through the host, which could swap in a
+   * seed of its own (security review I5).
+   */
+  async #attestedOffer(x25519: string): Promise<{ offer: StoreSecret; doc: string }> {
+    if (!this.control) throw new Error("no control channel");
+    const nonce = randomBytes(32).toString("hex");
+    const resp = await this.control.request<{ doc: string; store_secret?: StoreSecret }>("attest", { nonce });
+    if (!resp.store_secret) throw new Error("the attested enclave offers no seed");
+    const v = await this.#verify(resp.doc, nonce, x25519, resp.store_secret);
+    if (v.publicKey !== x25519) throw new Error("attested public key differs from the enclave's key");
+    return { offer: resp.store_secret, doc: resp.doc };
+  }
+
+  /** Stores an offer whose binding a verified document carries, and records both. */
+  #storeOffer(x25519: string, offer: StoreSecret, doc: string) {
+    // The document and the exact bytes stored: whoever audits the seed later checks one against the
+    // other and against the store_secret transaction.
+    record("secret_offer_attested", { x25519, attestation_sha256: createHash("sha256").update(Buffer.from(doc, "base64")).digest("hex"), doc, offer_pubkey: offer.pubkey, offer_nonce: offer.nonce, offer_cts: offer.cts });
+    return this.#chain.storeSecret(offer.pubkey, offerNonce(offer), offer.cts);
+  }
+
   async #reseed(m: Hello): Promise<void> {
     const st = await this.#chain.watcherState();
     if (st.secret !== "empty" || st.x25519 !== m.x25519) { record("reseed_skipped", { secret: st.secret }); return; }
     const t0 = Date.now();
-    const nonce = BigInt("0x" + Buffer.from(m.store_secret!.nonce, "hex").reverse().toString("hex")).toString();
-    const store = await this.#chain.storeSecret(m.store_secret!.pubkey, nonce, m.store_secret!.cts);
+    const { offer, doc } = await this.#attestedOffer(m.x25519);
+    const store = await this.#storeOffer(m.x25519, offer, doc);
     const seal = await this.#chain.sealSecret();
     record("reseeded", { x25519: m.x25519, store_sig: store.callback_sig ?? "", seal_sig: seal.callback_sig ?? "", ms: Date.now() - t0 });
     emit("watcher", { reseeded: true, x25519: m.x25519 });
@@ -144,8 +170,12 @@ export class Watcher {
     if (before.secret === "empty" && !hello?.store_secret) { record("onboard_wait", { x25519, reason: "hello with store_secret" }); return; }
     if (before.secret !== "empty" && before.secret !== "stored") throw new Error(`Secret is ${before.secret}; run reset_secret`);
     const nonce = randomBytes(32).toString("hex");
-    const resp = await this.control.request<{ doc: string }>("attest", { nonce });
-    const v = await this.#verify(resp.doc, nonce, x25519);
+    const resp = await this.control.request<{ doc: string; store_secret?: StoreSecret }>("attest", { nonce });
+    // An empty Secret gets only the offer this document binds in user_data, checked before anything
+    // reaches the chain (security review I5).
+    const offer = before.secret === "empty" ? resp.store_secret : undefined;
+    if (before.secret === "empty" && !offer) throw new Error("Secret is empty and the attested enclave offers no seed");
+    const v = await this.#verify(resp.doc, nonce, x25519, offer);
     if (v.publicKey !== x25519) throw new Error("attested public key differs from the enclave's key");
     const tAttest = Date.now();
     const sha = createHash("sha256").update(Buffer.from(resp.doc, "base64")).digest("hex");
@@ -168,9 +198,8 @@ export class Watcher {
     this.epoch = st.epoch;
     const tSet = Date.now();
     if (st.secret === "empty") {
-      if (!hello?.store_secret) throw new Error("Secret is empty and the enclave sent no store_secret");
-      const nonce = BigInt("0x" + Buffer.from(hello.store_secret.nonce, "hex").reverse().toString("hex")).toString();
-      await this.#chain.storeSecret(hello.store_secret.pubkey, nonce, hello.store_secret.cts);
+      if (!offer) throw new Error("Secret became empty during onboarding; the next hello retries");
+      await this.#storeOffer(x25519, offer, resp.doc);
     } else if (st.secret !== "stored") {
       throw new Error(`Secret is ${st.secret}; run reset_secret`);
     }

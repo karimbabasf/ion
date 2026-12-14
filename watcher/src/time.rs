@@ -1,6 +1,6 @@
 //! Wall clock. The enclave's clock starts from the host, which the relayer's operator controls,
 //! so at boot and every 10 minutes it is checked against the timestamp inside an AWS-signed NSM
-//! attestation document and corrected when it is off by more than a second (see main.rs).
+//! attestation document and corrected when it is off by more than 250 ms (see main.rs).
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
