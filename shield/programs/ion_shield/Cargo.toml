@@ -10,6 +10,9 @@ name = "ion_shield"
 
 [features]
 default = []
+# Mainnet build: program id 8e3gX4fo..., HyperCore forwarder 0xb21D..., USDC mint pinned, the
+# testnet stand-in route (release_standin, attest_return, the mirror account) compiled out.
+mainnet = []
 cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-idl = []

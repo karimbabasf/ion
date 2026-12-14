@@ -13,12 +13,19 @@ pub const MESSAGE_TRANSMITTER: Pubkey = pubkey!("CCTPV2Sm4AdWt5296sk4P66VBZ7bEhc
 pub const HYPEREVM_DOMAIN: u32 = 19;
 /// Fast transfer (Circle attests after about 2 Solana blocks).
 pub const FINALITY_FAST: u32 = 1000;
-/// CctpForwarder on HyperEVM TESTNET, left-padded to 32 bytes. Mainnet is
-/// 0xb21D281DEdb17AE5B501F6AA8256fe38C4e45757. Both mint recipient and destination caller must
-/// be the forwarder, or the USDC is stranded on HyperEVM.
+/// CctpForwarder on HyperEVM, left-padded to 32 bytes (shield/CCTP.md section 1). Both mint
+/// recipient and destination caller must be the forwarder, or the USDC is stranded on HyperEVM.
+/// Testnet (chain 998): 0x02e39ECb8368b41bF68FF99ff351aC9864e5E2a2.
+#[cfg(not(feature = "mainnet"))]
 pub const FORWARDER: [u8; 32] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x02, 0xe3, 0x9e, 0xcb, 0x83, 0x68, 0xb4, 0x1b, 0xf6, 0x8f,
     0xf9, 0x9f, 0xf3, 0x51, 0xac, 0x98, 0x64, 0xe5, 0xe2, 0xa2,
+];
+/// Mainnet (chain 999): 0xb21D281DEdb17AE5B501F6AA8256fe38C4e45757.
+#[cfg(feature = "mainnet")]
+pub const FORWARDER: [u8; 32] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xb2, 0x1d, 0x28, 0x1d, 0xed, 0xb1, 0x7a, 0xe5, 0xb5, 0x01,
+    0xf6, 0xaa, 0x82, 0x56, 0xfe, 0x38, 0xc4, 0xe4, 0x57, 0x57,
 ];
 const DISCRIMINATOR: [u8; 8] = [0x6f, 0xf5, 0x3e, 0x83, 0xcc, 0x6c, 0xdf, 0x9b];
 
