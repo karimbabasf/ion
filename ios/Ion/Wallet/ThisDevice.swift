@@ -11,11 +11,13 @@ enum ThisDevice {
     static let secret = "login password"
     /// Where the wallet sits on screen, for "approve your trading key ... first".
     static let walletPlace = "in Wallet"
+    static let tap = "click"
     #else
     static let name = "phone"
     static let biometry = "Face ID"
     static let secret = "passcode"
     static let walletPlace = "on the Wallet tab"
+    static let tap = "tap"
     #endif
 
     /// True when biometry is enrolled and usable right now. A Mac without Touch ID (a desktop with

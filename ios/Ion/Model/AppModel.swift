@@ -147,6 +147,10 @@ final class AppModel {
             FastKeyStore.isApproved = agentApproved
         }
         if let setting = await lev { leverage[selectedCoin] = setting }
+        #if DEBUG
+        // Screenshot runs (scripts/mac-shots.sh) never answer the unlock prompt, so they skip it.
+        if ProcessInfo.processInfo.arguments.contains("-ionNoUnlock") { return }
+        #endif
         await unlockTrading()
     }
 

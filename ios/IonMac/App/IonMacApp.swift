@@ -21,7 +21,7 @@ struct IonMacApp: App {
 
     var body: some Scene {
         // One window: two would share one ticket and one trading session.
-        Window("Ion", id: "main") {
+        Window("Ion", id: "trading") {
             MacRootView()
                 .environment(model)
                 .environment(shield)
@@ -35,6 +35,10 @@ struct IonMacApp: App {
                     shield.load()
                     stops.load()
                 }
+                #if DEBUG
+                // Its own task: launch waits on the unlock prompt, which a screenshot run never answers.
+                .task { await ScreenshotRun.apply(model: model, window: window, ticket: ticket) }
+                #endif
                 .modifier(TradingSession(model: model))
         }
         .defaultSize(width: 1440, height: 900)

@@ -252,8 +252,11 @@ struct NetworkTests {
 
     static func appSources() throws -> [URL] {
         let iosDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let files = FileManager.default.enumerator(at: iosDir.appending(path: "Ion"), includingPropertiesForKeys: nil)?
-            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
+        // The Mac app's own sources live in IonMac and follow the same rules.
+        let files = ["Ion", "IonMac"].flatMap { dir in
+            FileManager.default.enumerator(at: iosDir.appending(path: dir), includingPropertiesForKeys: nil)?
+                .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" } ?? []
+        }
         #expect(files.count > 30, "found the app sources")
         return files
     }

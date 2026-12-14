@@ -11,6 +11,15 @@ struct IonCommands: Commands {
             Button("Choose Market…") { window.showPicker = true }
                 .keyboardShortcut("k")
                 .disabled(model.phase != .ready)
+            Button("Leverage…") { window.showLeverage = true }
+                .keyboardShortcut("l")
+                .disabled(model.phase != .ready || model.selectedMarket == nil)
+            Button("Add Hidden Stop…") { window.addingStop = model.selectedCoin }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
+                .disabled(model.phase != .ready || model.shownPosition(model.selectedCoin) == nil)
+            Divider()
+            Button("Leverage per Coin…") { window.walletSheet = .leverage }
+                .disabled(model.phase != .ready)
         }
         CommandGroup(after: .sidebar) {
             Button(window.showWallet ? "Hide Wallet" : "Show Wallet") { window.showWallet.toggle() }

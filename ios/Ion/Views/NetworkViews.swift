@@ -107,7 +107,7 @@ struct SwitchingView: View {
                 .font(Typeface.sans(30, .semibold, relativeTo: .largeTitle))
                 .tracking(-0.5)
                 .foregroundStyle(Theme.text)
-            Text("To finish switching to \(next.name.lowercased()), close Ion from the app switcher and open it again.")
+            Text("To finish switching to \(next.name.lowercased()), \(Self.reopen)")
                 .font(Typeface.sans(17))
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -128,4 +128,10 @@ struct SwitchingView: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("reopenToSwitch")
     }
+
+    #if os(macOS)
+    private static let reopen = "quit Ion (Command-Q) and open it again."
+    #else
+    private static let reopen = "close Ion from the app switcher and open it again."
+    #endif
 }

@@ -27,7 +27,7 @@ struct OnboardingView: View {
 
             VStack(alignment: .leading, spacing: 14) {
                 fact("lock.shield", "Vault key", "Made here, sealed by the Secure Enclave. \(ThisDevice.biometry) on every use.")
-                fact("bolt", "Trading key", "Approved once by the vault. Trades in one tap, cannot withdraw.")
+                fact("bolt", "Trading key", "Approved once by the vault. Trades in one \(ThisDevice.tap), cannot withdraw.")
                 if model.network.isMainnet {
                     fact("exclamationmark.triangle", "Real money", "Orders trade real USDC on Hyperliquid. There is no backup yet: if this \(ThisDevice.name) is lost or \(ThisDevice.biometry) is reset, the funds on this wallet are gone.")
                 } else {

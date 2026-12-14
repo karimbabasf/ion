@@ -228,3 +228,34 @@ Found by the large-text screenshots the reviewer could not run: at accessibility
 
 - "Edit" a hidden stop is cancel plus add, as before; the model has no edit call and this gate changes no model.
 - Funded fills are still unmeasured on this screen (G1 blocker), so the ticket's hidden stop has armed only in code paths that tests cannot reach without a funded account.
+
+# Mac app 2026-12
+
+Brief: a native macOS app (SwiftUI, Apple silicon, macOS 26) that does everything the iPhone app does, in a desktop trading layout, with Touch ID where the phone uses Face ID. Target `IonMac` in the same project.yml (product Ion, bundle `com.karimbabasf.ion.mac`). Screens: `ios/screenshots/mac/` (run `ios/scripts/mac-shots.sh <dir>`).
+
+## Decisions
+
+| Decision | Why |
+|---|---|
+| Every non-view file is shared, and so is every phone view the Mac can use (margin settings editor, add-stop sheet, Shield cards and sheets, safety stop, network card, backup, onboarding, chart). The Mac excludes only the phone's layouts: `App/IonApp.swift`, `TradeView`, `PositionsView`, `WalletView`, `MarketPicker`. | Brief: no forked logic. Platform differences are `#if os(...)` at the spot (Keychain, DeviceAuth, VaultKeyStore, a handful of iOS-only modifiers such as `.keyboardType`). |
+| The order ticket's state and send path moved out of `TradeView` into `Views/Trade/OrderTicket.swift` (`@Observable`, made once in each App and put in the environment), with its edit reactions in `OrderTicketRules` | The checks before an order (limit price, hidden stop side, private size), the send, and arming the stop after the fill were view code on the phone. Copying them into a Mac view would fork the logic that decides what gets signed. `TradeView` binds to the ticket; its layout is unchanged and the 118 tests pass. |
+| `PositionCard`, `OrderRow`, `ReceiptRow`, `StopNoteLine` and `Stats` moved to their own files; `[Market].pickerRows(matching:)` replaces two copies of the market ordering | So the Mac target compiles them without the phone layouts that held them. Code moved, not changed. |
+| Copy that names the device goes through `ThisDevice` (`Wallet/ThisDevice.swift`): phone, Face ID, passcode, "on the Wallet tab", tap on iOS; Mac, Touch ID, login password, "in Wallet", click on macOS | The phone's strings are byte-identical (NetworkTests and the UI tests match them). |
+| Desktop sizing comes from the tokens: on macOS `Typeface` sizes run at 0.8 (floor 11 pt), `Theme.control()` heights at 0.62 (44 pt becomes 27), `Theme.space()` paddings and radii at 0.66, cards 16 pt radius with 10 pt controls | Every shared card and sheet is compact on the Mac without a second copy, and the phone's numbers are untouched. Mac views are written in the same units. |
+| Layout: top bar (pair picker, price, 24h change, mark, 24h volume, open interest, funding, equity, Wallet button), chart centre, order panel right (304 pt), bottom panel with Positions, Open orders and Hidden stops tabs as dense rows, wallet in a closable inspector column | Hyperliquid's web layout, so a trader knows where everything is. Panels separate by fill and 6 pt gaps; tables have no row lines, only a hover fill. |
+| One `Window` scene, hidden title bar (the traffic lights stay), minimum 1120 by 700, default 1440 by 900 | Two windows would share one ticket and one trading session. |
+| Menu bar: Trade (Choose Market ⌘K, the margin settings popover ⌘L, Add Hidden Stop ⇧⌘H, per-coin margin settings), View (Show Wallet ⌥⌘I, Positions ⌘1, Open orders ⌘2, Hidden stops ⌘3) | Every window action has a command. No menu item or shortcut sends an order: Long and Short are always a click on the button that names the side. |
+| Session: the phone relocks the trading key after 5 minutes in the background. The Mac's background is Ion not being the active app, or the screen being locked (`TradingSession`) | Same AppModel calls and timeout; only the platform's idea of background differs. |
+| Keychain on macOS: every query carries `kSecUseDataProtectionKeychain`, under the entitlement `keychain-access-groups = <team>.com.karimbabasf.ion.mac` | The login keychain ignores access control. The Mac has its own group, so it never reads the phone's keys; there is no import or export. |
+| Vault key on macOS: the Secure Enclave key is made with `.privateKeyUsage + .biometryCurrentSet` when the Mac has Touch ID (the phone's rule: no password fallback, a new fingerprint locks it), and `.privateKeyUsage + .userPresence` on a Mac without Touch ID; the choice is stored (`vault.auth`) so DeviceAuth asks the right way and says "Touch ID is off right now" when a Touch ID vault meets a closed lid | Brief: Touch ID unlocks the vault key; fall back to the Mac password when Touch ID is unavailable, as `.userPresence` does. The fast key and Shield secrets keep `.userPresence` on both platforms. |
+| macOS words the prompt "Ion is trying to <reason>", so DeviceAuth lowercases the reason's first letter on macOS | "Ion is trying to approve this Mac's trading key." |
+| Signing: team 35Z6P26CBD, automatic, Apple Development, sandbox plus outgoing network, hardened runtime | `keychain-access-groups` is a restricted entitlement on macOS: without a provisioning profile the app is refused at launch (POSIX 163). Xcode has no Apple ID signed in, so this Mac was registered as a development device through the App Store Connect API (team key in ~/Sensitive/signing, as Spill and Body Lab ship) and `xcodebuild -allowProvisioningUpdates` with that key created the App ID and the Mac development profile. Later builds find the profile without the key. |
+| Mac app icon: the phone's artwork on the macOS grid (824 pt body, 185 pt corners) | The phone icon is full bleed; macOS draws icons as their own rounded shape. |
+| Screenshot runs: DEBUG-only `-ionShot <state,...>` (`IonMac/App/ScreenshotRun.swift`) and `-ionNoUnlock` (skips the launch unlock prompt) | UI scripting could not reach the window from this session (System Events and the Cua driver both see no AX windows), so states open from launch arguments, like the phone's `-ionFixtures`. Release builds compile none of it. |
+| `NetworkTests.appSources` scans `IonMac` too | The mainnet host and storage rules hold for the Mac's own files. |
+
+## Dead ends
+
+- `entitlements: path:` alone in project.yml: XcodeGen rewrites the file as an empty dict. The entitlements live in `properties:`.
+- Signing with the keychain group and no profile: the app is refused at launch (`Launchd job spawn failed`, error 163).
+- Driving the window with System Events or the Cua driver: both report zero AX windows from this session, so clicks were not possible; launch arguments instead.

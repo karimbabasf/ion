@@ -37,4 +37,12 @@ extension StopsModel {
         #endif
         return stops(for: account, coin: coin)
     }
+
+    /// Every stop, for the Mac's hidden stops table.
+    func shownAll(mids: [String: Decimal]) -> [HiddenStop] {
+        #if DEBUG
+        if ScreenshotFixtures.isOn { return ScreenshotFixtures.stops(mids: mids) }
+        #endif
+        return stops
+    }
 }
