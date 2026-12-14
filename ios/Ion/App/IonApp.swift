@@ -52,6 +52,8 @@ struct RootView: View {
                 OnboardingView().transition(.opacity)
             case .ready:
                 MainTabs().transition(.opacity)
+            case .switching(let next):
+                SwitchingView(next: next).transition(.opacity)
             }
         }
         .animation(.smooth(duration: 0.3), value: model.phase)
@@ -61,9 +63,9 @@ struct RootView: View {
 struct MainTabs: View {
     var body: some View {
         TabView {
-            Tab("Trade", systemImage: "bolt") { TradeView() }
-            Tab("Positions", systemImage: "list.bullet") { PositionsView() }
-            Tab("Wallet", systemImage: "key") { WalletView() }
+            Tab("Trade", systemImage: "bolt") { TradeView().networkBanner() }
+            Tab("Positions", systemImage: "list.bullet") { PositionsView().networkBanner() }
+            Tab("Wallet", systemImage: "key") { WalletView().networkBanner() }
         }
     }
 }

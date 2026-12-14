@@ -89,13 +89,15 @@ final class ShieldModel {
         }
     }
 
-    /// The stand-in pool treasury on Hyperliquid testnet (shield/NOTES.md). Pinned, so the bridge
-    /// cannot redirect a return.
-    static let treasury = "0x4d5f8dbf6fbe16b701f4580350a40d36fff8a5cc"
+    /// Shown wherever the private balance would be: this network has no live Shield deployment.
+    nonisolated static let offMessage = "The private balance is not live on mainnet yet."
     private static let secretsAccount = "shield.secrets"
     private static let positionsAccount = "shield.positions"
 
     private unowned let app: AppModel
+    /// This network's Shield values; nil when Shield is off here (mainnet today).
+    let config: ShieldConfig?
+    var isAvailable: Bool { config != nil }
     private(set) var isSetUp = false
     /// Decrypted with the view key, in USDC.
     private(set) var balance: Decimal?
@@ -116,52 +118,60 @@ final class ShieldModel {
     private var pollTask: Task<Void, Never>?
     private var absorbTask: Task<Void, Never>?
 
-    init(app: AppModel) {
+    init(app: AppModel, config: ShieldConfig? = NetworkProfile.current.shield.live) {
         self.app = app
+        self.config = config
         app.shield = self
     }
 
-    private static let mxe = try! Data(hex: IonConfig.Shield.mxeX25519)
+    /// The live deployment, or the reason there is none. Every Shield action starts here, so no
+    /// path can reach another network's values.
+    private func deployed() throws -> ShieldConfig {
+        guard let config else { throw APIError(message: Self.offMessage) }
+        return config
+    }
+
+    private func mxe() throws -> Data { try Data(hex: try deployed().mxeX25519) }
     private static func micros(_ usdc: Decimal) -> UInt64 {
         NSDecimalNumber(decimal: HLWire.round(usdc * 1_000_000, scale: 0, mode: .down)).uint64Value
     }
     private static func usdc(_ micros: UInt64) -> Decimal { Decimal(micros) / 1_000_000 }
 
-    nonisolated static func slotAddress(_ slotId: UInt128) throws -> Data {
-        try SolanaPDA.find(seeds: [Data("slot".utf8), try Base58.decode(IonConfig.Shield.pool), Borsh.u128(slotId)],
-                           programId: try Base58.decode(IonConfig.Shield.programId)).address
+    nonisolated static func slotAddress(_ slotId: UInt128, in config: ShieldConfig) throws -> Data {
+        try SolanaPDA.find(seeds: [Data("slot".utf8), try Base58.decode(config.pool), Borsh.u128(slotId)],
+                           programId: try Base58.decode(config.programId)).address
     }
 
-    nonisolated static func ata(owner: Data) throws -> Data {
-        try SolanaPDA.find(seeds: [owner, try Base58.decode(IonConfig.Solana.tokenProgram), try Base58.decode(IonConfig.Shield.mint)],
+    nonisolated static func ata(owner: Data, in config: ShieldConfig) throws -> Data {
+        try SolanaPDA.find(seeds: [owner, try Base58.decode(IonConfig.Solana.tokenProgram), try Base58.decode(config.mint)],
                            programId: try Base58.decode(IonConfig.Solana.associatedTokenProgram)).address
     }
 
     /// Accounts the phone pins in every slot instruction it signs (security review C2): its own key
     /// as the owner (position 1), the pool (2) and its own slot (4). open_slot, absorb, fund_request
     /// and withdraw share that order, so the bridge cannot make another key the owner.
-    nonisolated static func slotPins(owner: Data, slotId: UInt128) throws -> [(position: Int, key: Data)] {
-        [(1, owner), (2, try Base58.decode(IonConfig.Shield.pool)), (4, try slotAddress(slotId))]
+    nonisolated static func slotPins(owner: Data, slotId: UInt128, in config: ShieldConfig) throws -> [(position: Int, key: Data)] {
+        [(1, owner), (2, try Base58.decode(config.pool)), (4, try slotAddress(slotId, in: config))]
     }
 
     /// What the phone signs for open_slot: its own arguments byte for byte and its own key, pool and
     /// slot in the account list.
-    nonisolated static func openSlotExpectation(owner: Data, slotId: UInt128, viewPub: Data, nonce: UInt128, zero: Data, cursor: UInt32) throws -> ShieldTxExpectation {
+    nonisolated static func openSlotExpectation(owner: Data, slotId: UInt128, viewPub: Data, nonce: UInt128, zero: Data, cursor: UInt32, in config: ShieldConfig) throws -> ShieldTxExpectation {
         ShieldTxExpectation(discriminator: [25, 211, 67, 129, 17, 183, 204, 39], dataLength: 108,
                             fixed: [(8, Borsh.u128(slotId)), (24, viewPub), (56, Borsh.u128(nonce)), (72, zero), (104, Borsh.u32(cursor))],
-                            accounts: try slotPins(owner: owner, slotId: slotId))
+                            accounts: try slotPins(owner: owner, slotId: slotId, in: config))
     }
 
-    nonisolated static func fundExpectation(owner: Data, slotId: UInt128, size: UInt64, destination: Data) throws -> ShieldTxExpectation {
+    nonisolated static func fundExpectation(owner: Data, slotId: UInt128, size: UInt64, destination: Data, in config: ShieldConfig) throws -> ShieldTxExpectation {
         ShieldTxExpectation(discriminator: [145, 125, 75, 220, 106, 114, 246, 19], dataLength: 52,
-                            fixed: [(16, Borsh.u64(size)), (24, destination)], accounts: try slotPins(owner: owner, slotId: slotId))
+                            fixed: [(16, Borsh.u64(size)), (24, destination)], accounts: try slotPins(owner: owner, slotId: slotId, in: config))
     }
 
-    nonisolated static func belongs(_ slot: SlotAccount, _ s: Secrets) throws -> Bool {
+    nonisolated static func belongs(_ slot: SlotAccount, _ s: Secrets, in config: ShieldConfig) throws -> Bool {
         let owner = try Curve25519.Signing.PrivateKey(rawRepresentation: s.ownerKey).publicKey.rawRepresentation
         let view = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: s.viewKey).publicKey.rawRepresentation
         guard let id = UInt128(s.slotId) else { return false }
-        return slot.belongs(pool: try Base58.decode(IonConfig.Shield.pool), slotId: id, owner: owner, viewKey: view)
+        return slot.belongs(pool: try Base58.decode(config.pool), slotId: id, owner: owner, viewKey: view)
     }
 
     nonisolated static func freshSecrets() -> Secrets {
@@ -172,18 +182,19 @@ final class ShieldModel {
                        depositKey: Curve25519.Signing.PrivateKey().rawRepresentation, withdrawKeys: [], slotOpen: false)
     }
 
-    /// The slot account at this phone's slot address, from public devnet RPC; nil until it exists.
+    /// The slot account at this phone's slot address, from public RPC; nil until it exists.
     private func chainSlot(_ s: Secrets) async throws -> SlotAccount? {
+        let config = try deployed()
         guard let id = UInt128(s.slotId) else { throw VaultError.corrupt }
-        guard let info = try await SolanaRPC.accountInfo(Base58.encode(try Self.slotAddress(id))),
-              info.owner == IonConfig.Shield.programId else { return nil }
+        guard let info = try await SolanaRPC.accountInfo(Base58.encode(try Self.slotAddress(id, in: config))),
+              info.owner == config.programId else { return nil }
         return try SlotAccount.parse(info.data)
     }
 
     /// Entries written to the pool inbox: 4 bytes of the inbox account, read from public RPC.
-    nonisolated static func inboxCount() async throws -> UInt32 {
-        guard let info = try await SolanaRPC.accountInfo(IonConfig.Shield.inbox, slice: 40..<44),
-              info.owner == IonConfig.Shield.programId, info.data.count == 4 else {
+    nonisolated static func inboxCount(in config: ShieldConfig) async throws -> UInt32 {
+        guard let info = try await SolanaRPC.accountInfo(config.inbox, slice: 40..<44),
+              info.owner == config.programId, info.data.count == 4 else {
             throw APIError(message: "Could not read the pool's inbox from Solana.")
         }
         return info.data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }.littleEndian
@@ -192,6 +203,8 @@ final class ShieldModel {
     // MARK: lifecycle
 
     func load() {
+        // Off on this network: nothing to read, poll or watch.
+        guard isAvailable else { return }
         isSetUp = (try? Keychain.get(Self.secretsAccount + ".open")) != nil
         if let raw = try? Keychain.get(Self.positionsAccount), let list = try? JSONDecoder().decode([PrivatePosition].self, from: raw) {
             positions = list.filter { $0.stage != .done }
@@ -241,6 +254,7 @@ final class ShieldModel {
         lastError = nil
         defer { progress = nil }
         do {
+            _ = try deployed()
             guard await app.unlockTrading() else { throw APIError(message: "Unlock with Face ID first.") }
             try await work()
         } catch {
@@ -267,13 +281,13 @@ final class ShieldModel {
             if !s.slotOpen {
                 if let existing = try await chainSlot(s) {
                     // An earlier answer was lost, or someone else took this slot id first.
-                    guard try Self.belongs(existing, s) else { try restartSetUp() }
+                    guard try Self.belongs(existing, s, in: try deployed()) else { try restartSetUp() }
                 } else {
                     try await openSlot(s)
                     for attempt in 0..<10 {
                         if attempt > 0 { try await Task.sleep(for: .seconds(1.5)) }
                         guard let slot = try await chainSlot(s) else { continue }
-                        guard try Self.belongs(slot, s) else { try restartSetUp() }
+                        guard try Self.belongs(slot, s, in: try deployed()) else { try restartSetUp() }
                         break
                     }
                     guard try await chainSlot(s) != nil else { throw APIError(message: "The new slot did not show up on Solana. Try again.") }
@@ -289,17 +303,18 @@ final class ShieldModel {
     }
 
     private func openSlot(_ s: Secrets) async throws {
+        let config = try deployed()
         let info = try await ShieldAPI.info()
-        guard (info["mxe_x25519"] as? String) == IonConfig.Shield.mxeX25519 else {
+        guard (info["mxe_x25519"] as? String) == config.mxeX25519 else {
             throw APIError(message: "The Shield relayer reports a different encryption key. Nothing was sent.")
         }
         // A few entries back (docs/shield.md, Timing): the slot's first read must not cover only the next deposit.
-        let count = Int(try await Self.inboxCount())
+        let count = Int(try await Self.inboxCount(in: config))
         let cursor = UInt32(max(0, count - Int.random(in: 2...6)))
         let view = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: s.viewKey)
         let viewPub = view.publicKey.rawRepresentation
         let nonce = UInt128(UInt64.random(in: 1..<UInt64.max))
-        let zero = try ArciumCipher.encrypt([0], sharedSecret: try ArciumCipher.sharedSecret(view, peer: Self.mxe), nonce: nonce)[0]
+        let zero = try ArciumCipher.encrypt([0], sharedSecret: try ArciumCipher.sharedSecret(view, peer: try mxe()), nonce: nonce)[0]
         let owner = try Curve25519.Signing.PrivateKey(rawRepresentation: s.ownerKey)
         let ownerPub = owner.publicKey.rawRepresentation
         guard let slotId = UInt128(s.slotId) else { throw VaultError.corrupt }
@@ -308,7 +323,7 @@ final class ShieldModel {
             "owner": ownerPub.hexString, "cursor": Int(cursor),
         ])
         try await signAndSubmit(prepared, key: owner, expect: try Self.openSlotExpectation(
-            owner: ownerPub, slotId: slotId, viewPub: viewPub, nonce: nonce, zero: zero, cursor: cursor))
+            owner: ownerPub, slotId: slotId, viewPub: viewPub, nonce: nonce, zero: zero, cursor: cursor, in: config))
     }
 
     /// The slot id is held on chain by a slot this phone does not control. Nothing can have been
@@ -331,7 +346,7 @@ final class ShieldModel {
     private func refreshSlot() async throws {
         var s = try loadSecrets()
         guard let slot = try await chainSlot(s) else { return }
-        guard try Self.belongs(slot, s) else {
+        guard try Self.belongs(slot, s, in: try deployed()) else {
             s.slotVerified = false
             try? save(s)
             throw APIError(message: "Your private balance slot on Solana is not controlled by this phone. Do not deposit.")
@@ -341,10 +356,10 @@ final class ShieldModel {
             try save(s)
         }
         let view = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: s.viewKey)
-        let value = try ArciumCipher.decrypt([slot.balanceCt], sharedSecret: try ArciumCipher.sharedSecret(view, peer: Self.mxe), nonce: slot.nonce)[0]
+        let value = try ArciumCipher.decrypt([slot.balanceCt], sharedSecret: try ArciumCipher.sharedSecret(view, peer: try mxe()), nonce: slot.nonce)[0]
         guard let micros = UInt64(exactly: value) else { throw APIError(message: "Your private balance could not be read. Refresh to try again.") }
         balance = Self.usdc(micros)
-        unreadCredits = slot.cursor < (try await Self.inboxCount())
+        unreadCredits = slot.cursor < (try await Self.inboxCount(in: try deployed()))
     }
 
     /// The deposit wallet's test USDC, from public devnet RPC (deposit screen only).
@@ -356,24 +371,25 @@ final class ShieldModel {
     private func readWallet() async throws {
         let s = try loadSecrets()
         let pub = try Curve25519.Signing.PrivateKey(rawRepresentation: s.depositKey).publicKey.rawRepresentation
-        walletBalance = Self.usdc(try await SolanaRPC.tokenAmount(Base58.encode(try Self.ata(owner: pub))))
+        walletBalance = Self.usdc(try await SolanaRPC.tokenAmount(Base58.encode(try Self.ata(owner: pub, in: try deployed()))))
     }
 
     /// Reads every unread inbox window into the slot (one Arcium computation per 8 entries).
     private func absorbAll() async throws {
+        let config = try deployed()
         let s = try loadSecrets()
         let owner = try Curve25519.Signing.PrivateKey(rawRepresentation: s.ownerKey)
         let ownerPub = owner.publicKey.rawRepresentation
         guard let slotId = UInt128(s.slotId) else { throw VaultError.corrupt }
         for _ in 0..<64 {
-            guard let slot = try await chainSlot(s), try Self.belongs(slot, s) else {
+            guard let slot = try await chainSlot(s), try Self.belongs(slot, s, in: config) else {
                 throw APIError(message: "Your private balance slot could not be read from Solana.")
             }
-            guard slot.cursor < (try await Self.inboxCount()) else { break }
+            guard slot.cursor < (try await Self.inboxCount(in: config)) else { break }
             let prepared = try await ShieldAPI.prepare("absorb", ["slot_id": s.slotId, "owner": ownerPub.hexString])
             let r = try await signAndSubmit(prepared, key: owner, expect: ShieldTxExpectation(
                 discriminator: [121, 23, 131, 56, 87, 131, 143, 148], dataLength: 16, fixed: [],
-                accounts: try Self.slotPins(owner: ownerPub, slotId: slotId)))
+                accounts: try Self.slotPins(owner: ownerPub, slotId: slotId, in: config)))
             guard r["state"] as? String == "done" else { throw APIError(message: "Reading pool credits failed (\(r["state"] ?? "unknown")).") }
             // Public RPC can trail the bridge's node by a few seconds.
             for _ in 0..<10 {
@@ -403,7 +419,7 @@ final class ShieldModel {
 
     @discardableResult
     private func signAndSubmit(_ p: ShieldAPI.Prepared, key: Curve25519.Signing.PrivateKey, expect: ShieldTxExpectation) async throws -> [String: Any] {
-        try ShieldTxCheck.verify(p.message, signer: key.publicKey.rawRepresentation, expect: expect)
+        try ShieldTxCheck.verify(p.message, signer: key.publicKey.rawRepresentation, expect: expect, program: try deployed().programId)
         return try await ShieldAPI.submit(p, signature: try key.signature(for: p.message))
     }
 
@@ -425,7 +441,7 @@ final class ShieldModel {
                 throw APIError(message: "Refresh your private balance first: Ion checks on Solana that the slot is yours before any deposit.")
             }
             let depositor = try Curve25519.Signing.PrivateKey(rawRepresentation: s.depositKey)
-            let enc = try ArciumCipher.encrypt([UInt128(s.slotId)!], to: Self.mxe)
+            let enc = try ArciumCipher.encrypt([UInt128(s.slotId)!], to: try mxe())
             let prepared = try await ShieldAPI.prepare("deposit", [
                 "depositor": depositor.publicKey.rawRepresentation.hexString, "amount": String(micros),
                 "pubkey": enc.publicKey.hexString, "nonce": String(enc.nonce), "ct": enc.ciphertexts[0].hexString,
@@ -433,7 +449,7 @@ final class ShieldModel {
             let r = try await signAndSubmit(prepared, key: depositor, expect: ShieldTxExpectation(
                 discriminator: [242, 35, 198, 137, 82, 225, 242, 182], dataLength: 104,
                 fixed: [(16, Borsh.u64(micros)), (24, enc.publicKey), (56, Borsh.u128(enc.nonce)), (72, enc.ciphertexts[0])],
-                accounts: [(1, depositor.publicKey.rawRepresentation), (3, try Base58.decode(IonConfig.Shield.pool))]))
+                accounts: [(1, depositor.publicKey.rawRepresentation), (3, try Base58.decode(try deployed().pool))]))
             guard r["state"] as? String == "done" else { throw APIError(message: "The deposit did not go through. Your test USDC is still in the devnet wallet; try again.") }
             try await readWallet()
             absorbLater()
@@ -452,7 +468,7 @@ final class ShieldModel {
             s.withdrawKeys.append(recipient.rawRepresentation)
             try save(s)
             let recipientPub = recipient.publicKey.rawRepresentation
-            let ata = try Self.ata(owner: recipientPub)
+            let ata = try Self.ata(owner: recipientPub, in: try deployed())
             let owner = try Curve25519.Signing.PrivateKey(rawRepresentation: s.ownerKey)
             guard let slotId = UInt128(s.slotId) else { throw VaultError.corrupt }
             let prepared = try await ShieldAPI.prepare("withdraw", [
@@ -460,7 +476,7 @@ final class ShieldModel {
             ])
             let r = try await signAndSubmit(prepared, key: owner, expect: ShieldTxExpectation(
                 discriminator: [183, 18, 70, 156, 148, 109, 161, 34], dataLength: 24, fixed: [(16, Borsh.u64(micros))],
-                accounts: try Self.slotPins(owner: owner.publicKey.rawRepresentation, slotId: slotId) + [(5, ata)]))
+                accounts: try Self.slotPins(owner: owner.publicKey.rawRepresentation, slotId: slotId, in: try deployed()) + [(5, ata)]))
             guard r["state"] as? String == "done", (r["valid"] as? Int) == 1 else { throw APIError(message: "The pool refused the withdrawal. Refresh your private balance and try a smaller amount.") }
             lastWithdrawal = "\(Fmt.usd(amount)) sent to new address \(Base58.encode(recipientPub).prefix(6))\u{2026}"
             try await refreshSlot()
@@ -489,7 +505,7 @@ final class ShieldModel {
                 "slot_id": s.slotId, "owner": owner.publicKey.rawRepresentation.hexString, "size": String(micros), "destination": key.address,
             ])
             let r = try await signAndSubmit(prepared, key: owner, expect: try Self.fundExpectation(
-                owner: owner.publicKey.rawRepresentation, slotId: slotId, size: micros, destination: try Data(hex: key.address)))
+                owner: owner.publicKey.rawRepresentation, slotId: slotId, size: micros, destination: try Data(hex: key.address), in: try deployed()))
             guard r["state"] as? String == "done", (r["valid"] as? Int) == 1 else {
                 update(position.id) { $0.stage = .done }
                 throw APIError(message: "The pool did not approve this funding. Check that your private balance covers the size, then try again.")
@@ -539,8 +555,9 @@ final class ShieldModel {
                 update(id) { $0.stage = .returning; $0.returnedMicros = micros }
                 let amount = HLWire.string(Self.usdc(micros))
                 let time = app.nextNonce()
-                let signature = try key.sign(digest: HLSigner.usdSendDigest(destination: Self.treasury, amount: amount, time: time))
-                let outcome = try await app.postSigned(HLActions.usdSend(destination: Self.treasury, amount: amount, time: time), nonce: time, signature: signature)
+                let treasury = try deployed().treasury
+                let signature = try key.sign(digest: HLSigner.usdSendDigest(destination: treasury, amount: amount, time: time))
+                let outcome = try await app.postSigned(HLActions.usdSend(destination: treasury, amount: amount, time: time), nonce: time, signature: signature)
                 if case .rejected(let message) = outcome {
                     update(id) { $0.stage = .open; $0.returnedMicros = nil }
                     throw APIError(message: app.friendly(message))
@@ -583,8 +600,8 @@ final class ShieldModel {
 
     private func credit(micros: UInt64, key: SecpKey) async throws {
         let s = try loadSecrets()
-        let enc = try ArciumCipher.encrypt([UInt128(s.slotId)!], to: Self.mxe)
-        let message = Self.returnMessage(pool: try Base58.decode(IonConfig.Shield.pool), micros: micros, encrypted: enc)
+        let enc = try ArciumCipher.encrypt([UInt128(s.slotId)!], to: try mxe())
+        let message = Self.returnMessage(pool: try Base58.decode(try deployed().pool), micros: micros, encrypted: enc)
         let sig = try key.sign(digest: Keccak256.hash(message))
         let body: [String: Any] = [
             "amount": String(micros), "pubkey": enc.publicKey.hexString, "nonce": String(enc.nonce), "ct": enc.ciphertexts[0].hexString,
@@ -617,6 +634,17 @@ final class ShieldModel {
         guard let i = positions.firstIndex(where: { $0.id == id }) else { return }
         change(&positions[i])
         savePositions()
+    }
+
+    /// A network switch: stops polling and reading, and drops every secret and key held in memory.
+    /// The Keychain keeps them for the next launch on this network.
+    func shutDown() {
+        pollTask?.cancel()
+        pollTask = nil
+        absorbTask?.cancel()
+        absorbTask = nil
+        secrets = nil
+        keys = [:]
     }
 
     // MARK: polling

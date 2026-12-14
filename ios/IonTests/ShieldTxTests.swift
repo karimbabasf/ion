@@ -65,7 +65,7 @@ struct ShieldTxTests {
     @Test func withdrawMustPayThePhonesOwnAddress() throws {
         // The phone derives the recipient's token account itself and requires it in the instruction.
         let recipientOwner = try Data(hex: v["recipient_owner"] as! String)
-        let ata = try SolanaPDA.find(seeds: [recipientOwner, try Base58.decode(IonConfig.Solana.tokenProgram), try Base58.decode(IonConfig.Shield.mint)],
+        let ata = try SolanaPDA.find(seeds: [recipientOwner, try Base58.decode(IonConfig.Solana.tokenProgram), try Base58.decode(NetworkProfile.testnet.shield.mint)],
                                      programId: try Base58.decode(IonConfig.Solana.associatedTokenProgram)).address
         #expect(ata == (try Data(hex: v["recipient_ata"] as! String)))
         let s = section("withdraw")

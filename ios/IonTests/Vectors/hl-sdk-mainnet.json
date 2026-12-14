@@ -1,0 +1,133 @@
+{
+ "sdk": "hyperliquid-python-sdk 0.24.1",
+ "key_address": "0x14791697260e4c9a71f18484c9f997b308e59325",
+ "mainnet_btc_ioc_close": {
+  "action": {
+   "type": "order",
+   "orders": [
+    {
+     "a": 0,
+     "b": false,
+     "p": "85500",
+     "s": "0.00123",
+     "r": true,
+     "t": {
+      "limit": {
+       "tif": "Ioc"
+      }
+     }
+    }
+   ],
+   "grouping": "na"
+  },
+  "nonce": 1733000000000,
+  "hash": "0x64255af6b2cc41de3c6e2ff71c67ad1d38de8772214e107505afedc8126c8403",
+  "sig": {
+   "r": "0x3babdb6096e389f0e1e51f28f055989005d6f3fce2b49d4cc4a8b96278997e99",
+   "s": "0x740020a18a41000bf9719ac9371a14474bb79e481611074604166e947fc6330f",
+   "v": 27
+  }
+ },
+ "mainnet_ioc_close_asset3": {
+  "action": {
+   "type": "order",
+   "orders": [
+    {
+     "a": 3,
+     "b": false,
+     "p": "91234",
+     "s": "0.00123",
+     "r": true,
+     "t": {
+      "limit": {
+       "tif": "Ioc"
+      }
+     }
+    }
+   ],
+   "grouping": "na"
+  },
+  "nonce": 1733000000000,
+  "hash": "0xbd0a5c7298a6321b77ecb76f3ea4567ca99504b63063baceeddd1906b9f8eca7",
+  "sig": {
+   "r": "0xec90b8f226d3523bbb441557e1378624d54dd89b54cf32ae4a7a4428bcd1b803",
+   "s": "0x2bb7d904ee313d9a2b364bdfa15dd43bf993a1033d854a0ae63fb10a776cc408",
+   "v": 27
+  }
+ },
+ "mainnet_cancel": {
+  "action": {
+   "type": "cancel",
+   "cancels": [
+    {
+     "a": 3,
+     "o": 123456789
+    }
+   ]
+  },
+  "nonce": 1733000000001,
+  "hash": "0xf039fd035b8d77bd1f0235c25d816f9884971a7243ea09441601bcf51bb910dc",
+  "sig": {
+   "r": "0x7f3fcba2d2fa6d3dcd09d028ff2f8bf4b5bc0ed890ec7d7b4a816e16997ef491",
+   "s": "0x784fc799e853d3c3b87e2f2fc36a745989bad7e3c6944103fd55e00a20ffdf9",
+   "v": 28
+  }
+ },
+ "mainnet_update_leverage": {
+  "action": {
+   "type": "updateLeverage",
+   "asset": 3,
+   "isCross": true,
+   "leverage": 10
+  },
+  "nonce": 1700000000123,
+  "hash": "0x2781ed4608d91c2ff1855063d2ee7824ddbe4efb2c232fafa2e06b462a65d717",
+  "sig": {
+   "r": "0xeb8bbee37710fa4acd6e83aebbc5fe846774f97891121bc12bc0eadeca95e47",
+   "s": "0x7ddc652634026741d052210b1e3454258da686c666276414ee6349b24a25df0d",
+   "v": 27
+  }
+ },
+ "mainnet_approve_agent_named": {
+  "action": {
+   "type": "approveAgent",
+   "agentAddress": "0x5e9ee1089755c3435139848e47e6635505d5a13a",
+   "agentName": "ion",
+   "nonce": 1700000000000,
+   "signatureChainId": "0x66eee",
+   "hyperliquidChain": "Mainnet"
+  },
+  "sig": {
+   "r": "0x3f3cdf0acfb9feed7bf664bedbb8b21b5bf21d54bfe890cbf85e9f6732638c51",
+   "s": "0x385195b5c3e4cbb39986013ed01de05c91bff9959029c3fdaf87a0ce311468e",
+   "v": 28
+  }
+ },
+ "mainnet_approve_agent_empty": {
+  "action": {
+   "type": "approveAgent",
+   "agentAddress": "0x5e9ee1089755c3435139848e47e6635505d5a13a",
+   "agentName": "",
+   "nonce": 1700000000000,
+   "signatureChainId": "0x66eee",
+   "hyperliquidChain": "Mainnet"
+  },
+  "sig": {
+   "r": "0x39b38d050a63b34e54a8ec5a82a8312729dc8e367f11271054e69017af9e1dd1",
+   "s": "0x5c4a5676db9655d570d6ad57fad9bb410534790522092f070fc4a56a2786eba7",
+   "v": 28
+  }
+ },
+ "mainnet_usd_send": {
+  "action": {
+   "destination": "0x5e9ee1089755c3435139848e47e6635505d5a13a",
+   "amount": "1",
+   "time": 1687816341423
+  },
+  "sig": {
+   "r": "0x9adbd066e8ae671f06b5d18e51fd2ec11b5443d64b13718028c7ff06905c71fb",
+   "s": "0x1eba4172075f8a8037481400ae86ed56c5e5f672e3db084528a8e3b2daeff976",
+   "v": 28
+  }
+ }
+}

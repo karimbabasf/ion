@@ -23,7 +23,10 @@ enum Theme {
     static let shortFill = Color(hex: 0x2F1416)
     static let accent = Color(hex: 0x8CC8FF)
     static let accentFill = Color(hex: 0x14243A)
+    /// Amber: mainnet's real-money label, the trading key's "Not approved", backstop-only stops.
     static let warning = Color(hex: 0xF5C451)
+    /// The fill under an amber label (the switch-to-mainnet button), like longFill under long.
+    static let warningFill = Color(hex: 0x2B2410)
     /// Errors and rejections. Not red: red means short here, and a rejected Long must not read as one.
     static let error = Color(hex: 0xF5A35C)
 

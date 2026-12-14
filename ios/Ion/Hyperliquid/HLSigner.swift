@@ -17,9 +17,10 @@ enum HLSigner {
     static let exchangeDomain = EIP712.Domain(
         name: "Exchange", version: "1", chainId: 1337, verifyingContract: zeroAddress)
 
-    static let userSignedDomain = EIP712.Domain(
-        name: "HyperliquidSignTransaction", version: "1",
-        chainId: HLNetwork.signatureChainId, verifyingContract: zeroAddress)
+    /// The domain of user-signed actions: the venue's declared `signatureChainId`.
+    static func userSignedDomain(_ venue: HLNetwork) -> EIP712.Domain {
+        EIP712.Domain(name: "HyperliquidSignTransaction", version: "1", chainId: venue.signatureChainId, verifyingContract: zeroAddress)
+    }
 
     /// keccak(msgpack(action) || nonce (8 bytes BE) || 0x00 or 0x01 vault || [0x00 expiresAfter]).
     static func actionHash(_ action: MsgValue, nonce: Int64, vaultAddress: String? = nil, expiresAfter: Int64? = nil) throws -> Data {
@@ -38,7 +39,7 @@ enum HLSigner {
         return Keccak256.hash(data)
     }
 
-    static func l1Digest(_ action: MsgValue, nonce: Int64, source: String = HLNetwork.source, vaultAddress: String? = nil) throws -> Data {
+    static func l1Digest(_ action: MsgValue, nonce: Int64, source: String, vaultAddress: String? = nil) throws -> Data {
         let connectionId = try actionHash(action, nonce: nonce, vaultAddress: vaultAddress)
         return EIP712.digest(domain: exchangeDomain, primaryType: "Agent", fields: [
             .init("source", "string", .string(source)),
@@ -46,29 +47,29 @@ enum HLSigner {
         ])
     }
 
-    /// Signs an L1 action for testnet. `source` exists as a parameter only so the tests can replay
-    /// the SDK's mainnet vectors; the app never passes it.
-    static func signL1(_ action: MsgValue, nonce: Int64, key: SecpKey, source: String = HLNetwork.source, vaultAddress: String? = nil) throws -> EVMSignature {
-        try key.sign(digest: l1Digest(action, nonce: nonce, source: source, vaultAddress: vaultAddress))
+    /// Signs an L1 action for `venue`. The app always signs for the process's network; tests pass
+    /// both venues to replay the SDK's testnet and mainnet columns.
+    static func signL1(_ action: MsgValue, nonce: Int64, key: SecpKey, venue: HLNetwork = .current, vaultAddress: String? = nil) throws -> EVMSignature {
+        try key.sign(digest: l1Digest(action, nonce: nonce, source: venue.source, vaultAddress: vaultAddress))
     }
 
-    static func approveAgentDigest(agentAddress: String, agentName: String, nonce: Int64, chain: String = HLNetwork.hyperliquidChain) throws -> Data {
+    static func approveAgentDigest(agentAddress: String, agentName: String, nonce: Int64, venue: HLNetwork = .current) throws -> Data {
         // agentAddress is typed `address` here (the SDK's table), unlike usdSend's `string`.
-        EIP712.digest(domain: userSignedDomain, primaryType: "HyperliquidTransaction:ApproveAgent", fields: [
-            .init("hyperliquidChain", "string", .string(chain)),
+        EIP712.digest(domain: userSignedDomain(venue), primaryType: "HyperliquidTransaction:ApproveAgent", fields: [
+            .init("hyperliquidChain", "string", .string(venue.chain)),
             .init("agentAddress", "address", .address(try Data(hex: agentAddress.lowercased()))),
             .init("agentName", "string", .string(agentName)),
             .init("nonce", "uint64", .uint(UInt64(nonce))),
         ])
     }
 
-    static func signApproveAgent(agentAddress: String, agentName: String, nonce: Int64, vaultKey: SecpKey) throws -> EVMSignature {
-        try vaultKey.sign(digest: approveAgentDigest(agentAddress: agentAddress, agentName: agentName, nonce: nonce))
+    static func signApproveAgent(agentAddress: String, agentName: String, nonce: Int64, vaultKey: SecpKey, venue: HLNetwork = .current) throws -> EVMSignature {
+        try vaultKey.sign(digest: approveAgentDigest(agentAddress: agentAddress, agentName: agentName, nonce: nonce, venue: venue))
     }
 
-    static func usdSendDigest(destination: String, amount: String, time: Int64, chain: String = HLNetwork.hyperliquidChain) -> Data {
-        EIP712.digest(domain: userSignedDomain, primaryType: "HyperliquidTransaction:UsdSend", fields: [
-            .init("hyperliquidChain", "string", .string(chain)),
+    static func usdSendDigest(destination: String, amount: String, time: Int64, venue: HLNetwork = .current) -> Data {
+        EIP712.digest(domain: userSignedDomain(venue), primaryType: "HyperliquidTransaction:UsdSend", fields: [
+            .init("hyperliquidChain", "string", .string(venue.chain)),
             .init("destination", "string", .string(destination.lowercased())),
             .init("amount", "string", .string(amount)),
             .init("time", "uint64", .uint(UInt64(time))),

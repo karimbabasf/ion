@@ -14,6 +14,7 @@ final class TapToFillBench: XCTestCase {
 
     func testTwentyOrdersAndEveryScreen() throws {
         continueAfterFailure = false
+        app.launchArguments = ["-ionNetwork", "testnet"]
         app.launch()
 
         let create = app.buttons["createWallet"]

@@ -3,6 +3,8 @@ import SwiftUI
 /// Stub for G1. The passkey-encrypted iCloud backup of the vault key lands in a later gate; the
 /// architecture requires it before the first real deposit.
 struct BackupView: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Image(systemName: "icloud")
@@ -17,7 +19,9 @@ struct BackupView: View {
                 .font(Typeface.sans(16))
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Until then the vault key exists only on this phone. Erasing the phone or re-enrolling Face ID destroys it. This is testnet, so no real money is at risk.")
+            Text(model.network.isMainnet
+                 ? "Until then the vault key exists only on this phone. Erasing the phone or re-enrolling Face ID destroys it, and with it every dollar on this wallet. This is mainnet: real money is at risk without a backup."
+                 : "Until then the vault key exists only on this phone. Erasing the phone or re-enrolling Face ID destroys it. This is testnet, so no real money is at risk.")
                 .font(Typeface.sans(16))
                 .foregroundStyle(Theme.warning)
                 .fixedSize(horizontal: false, vertical: true)
