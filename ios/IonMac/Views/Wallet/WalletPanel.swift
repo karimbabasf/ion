@@ -28,18 +28,6 @@ struct WalletPanel: View {
             .padding(12)
         }
         .background(Theme.ground)
-        .sheet(item: Bindable(window).walletSheet) { which in
-            switch which {
-            case .leverage:
-                NavigationStack { LeverageView() }
-                    .frame(width: 480, height: 580)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { window.walletSheet = nil } } }
-            case .backup:
-                NavigationStack { BackupView() }
-                    .frame(width: 460, height: 520)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { window.walletSheet = nil } } }
-            }
-        }
     }
 
     private var settings: some View {

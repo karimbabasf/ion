@@ -58,6 +58,8 @@ enum ScreenshotRun {
             // A short with its stop on the wrong side: refused before anything is signed.
             ticket.stopOn = true
             ticket.stopText = ticket.mid.map { HLWire.string(HLWire.validPrice($0 * Decimal(string: "0.98")!, szDecimals: ticket.szDecimals, isBuy: false)) } ?? "1"
+            // Let the ticket's edit reactions run first: they clear any earlier refusal.
+            try? await Task.sleep(for: .milliseconds(300))
             ticket.send(isBuy: false, tappedAt: .now)
         default: break
         }

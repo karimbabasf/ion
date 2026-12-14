@@ -33,5 +33,18 @@ struct TradingWindow: View {
                 .inspectorColumnWidth(min: 300, ideal: 340, max: 440)
         }
         .modifier(OrderTicketRules(ticket: ticket))
+        // Here, not in the wallet column: the menu opens these with the column closed too.
+        .sheet(item: $window.walletSheet) { which in
+            switch which {
+            case .leverage:
+                NavigationStack { LeverageView() }
+                    .frame(width: 480, height: 580)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { window.walletSheet = nil } } }
+            case .backup:
+                NavigationStack { BackupView() }
+                    .frame(width: 460, height: 520)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { window.walletSheet = nil } } }
+            }
+        }
     }
 }

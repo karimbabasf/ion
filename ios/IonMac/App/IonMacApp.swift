@@ -45,6 +45,6 @@ struct IonMacApp: App {
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
-        .commands { IonCommands(window: window, model: model) }
+        .commands { IonCommands(window: window, model: model, ticket: ticket, stops: stops) }
     }
 }

@@ -8,6 +8,8 @@ enum VaultError: Error, LocalizedError {
     case missing
     case corrupt
     case alreadyExists
+    /// Mac only: Touch ID is not usable right now and the person has not chosen the login password.
+    case biometryUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -15,6 +17,7 @@ enum VaultError: Error, LocalizedError {
         case .missing: "No vault key on this \(ThisDevice.name)."
         case .corrupt: "The vault key on this \(ThisDevice.name) could not be read."
         case .alreadyExists: "This \(ThisDevice.name) already holds a vault key."
+        case .biometryUnavailable: "\(ThisDevice.biometry) is not available right now. Turn it on (or open the lid) and try again, or use your \(ThisDevice.secret) instead."
         }
     }
 }
@@ -55,12 +58,14 @@ enum VaultKeyStore {
         #endif
     }
 
-    /// Generates the vault key on this phone and stores it wrapped. Returns its address.
-    static func create() throws -> String {
+    /// Generates the vault key on this device and stores it wrapped. Returns its address.
+    /// `passwordFallback` (Mac only, chosen by the person) seals it under the login password when
+    /// Touch ID is not usable; without it a Mac with no usable Touch ID refuses.
+    static func create(passwordFallback: Bool = false) throws -> String {
         // Never overwrite: a second create would silently destroy the key that owns the account.
         guard address == nil, (try? Keychain.get(wrappedAccount)) == nil else { throw VaultError.alreadyExists }
         let vault = try SecpKey.generate()
-        let recipient = try makeEnclaveKey()
+        let recipient = try makeEnclaveKey(passwordFallback: passwordFallback)
         let blob = try wrap(vault.rawRepresentation, to: recipient, address: vault.address)
         try Keychain.set(blob, account: wrappedAccount)
         try Keychain.set(Data(vault.address.utf8), account: addressAccount)
@@ -96,7 +101,7 @@ enum VaultKeyStore {
         let publicKey: P256.KeyAgreement.PublicKey
     }
 
-    private static func makeEnclaveKey() throws -> Recipient {
+    private static func makeEnclaveKey(passwordFallback: Bool) throws -> Recipient {
         #if targetEnvironment(simulator)
         // No Secure Enclave in the simulator: a software key in the Keychain stands in, and the
         // Face ID gate in DeviceAuth is the only lock. Device builds never compile this branch.
@@ -106,11 +111,12 @@ enum VaultKeyStore {
         #else
         guard SecureEnclave.isAvailable else { throw VaultError.secureEnclaveUnavailable }
         #if os(macOS)
-        // Touch ID only when this Mac has it, as on the phone. A Mac without Touch ID falls back to
-        // its login password (.userPresence), and remembers which so DeviceAuth asks the right way.
+        // Touch ID, as on the phone. Touch ID that is only briefly unusable (closed lid, lockout)
+        // must not quietly make a password-only key, so the login password (.userPresence) is used
+        // only when the person chose it.
         let biometry = ThisDevice.hasBiometry
+        guard biometry || passwordFallback else { throw VaultError.biometryUnavailable }
         let flags: SecAccessControlCreateFlags = biometry ? [.privateKeyUsage, .biometryCurrentSet] : [.privateKeyUsage, .userPresence]
-        try Keychain.set(Data((biometry ? "biometry" : "password").utf8), account: authAccount)
         #else
         let flags: SecAccessControlCreateFlags = [.privateKeyUsage, .biometryCurrentSet]
         #endif
@@ -121,6 +127,10 @@ enum VaultKeyStore {
         let enclave = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access)
         // dataRepresentation is an enclave-encrypted handle that only this phone's enclave can use.
         try Keychain.set(enclave.dataRepresentation, account: enclaveAccount)
+        #if os(macOS)
+        // Remembered so DeviceAuth asks the right way.
+        try Keychain.set(Data((biometry ? "biometry" : "password").utf8), account: authAccount)
+        #endif
         return Recipient(publicKey: enclave.publicKey)
         #endif
     }

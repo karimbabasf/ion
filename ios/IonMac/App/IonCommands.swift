@@ -5,6 +5,8 @@ import SwiftUI
 struct IonCommands: Commands {
     let window: WindowState
     let model: AppModel
+    let ticket: OrderTicket
+    let stops: StopsModel
 
     var body: some Commands {
         CommandMenu("Trade") {
@@ -13,10 +15,13 @@ struct IonCommands: Commands {
                 .disabled(model.phase != .ready)
             Button("Leverage…") { window.showLeverage = true }
                 .keyboardShortcut("l")
-                .disabled(model.phase != .ready || model.selectedMarket == nil)
-            Button("Add Hidden Stop…") { window.addingStop = model.selectedCoin }
-                .keyboardShortcut("h", modifiers: [.command, .shift])
-                .disabled(model.phase != .ready || model.shownPosition(model.selectedCoin) == nil)
+                .disabled(model.phase != .ready || model.selectedMarket == nil || ticket.isPrivate)
+            Button("Add Hidden Stop…") {
+                window.panel = .positions
+                window.addingStop = model.selectedCoin
+            }
+            .keyboardShortcut("h", modifiers: [.command, .shift])
+            .disabled(model.phase != .ready || !stops.isAvailable || model.shownPosition(model.selectedCoin) == nil)
             Divider()
             Button("Leverage per Coin…") { window.walletSheet = .leverage }
                 .disabled(model.phase != .ready)

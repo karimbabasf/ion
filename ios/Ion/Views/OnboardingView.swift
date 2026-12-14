@@ -4,6 +4,8 @@ struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @State private var creating = false
     @State private var error: String?
+    /// Mac only: Touch ID was not usable, so the login password is offered, never chosen for you.
+    @State private var offerPassword = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -53,7 +55,20 @@ struct OnboardingView: View {
             .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 60, radius: 20))
             .disabled(creating)
             .accessibilityIdentifier("createWallet")
-            .padding(.bottom, 16)
+            .padding(.bottom, offerPassword ? 8 : 16)
+            #if os(macOS)
+            if offerPassword {
+                Button {
+                    Task { await create(passwordFallback: true) }
+                } label: {
+                    Text("Use my login password instead")
+                }
+                .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 52, radius: 16))
+                .disabled(creating)
+                .accessibilityIdentifier("createWithPassword")
+                .padding(.bottom, 16)
+            }
+            #endif
         }
         .padding(.horizontal, 24)
     }
@@ -72,11 +87,14 @@ struct OnboardingView: View {
         }
     }
 
-    private func create() async {
+    private func create(passwordFallback: Bool = false) async {
         creating = true
         defer { creating = false }
         do {
-            try await model.createWallet()
+            try await model.createWallet(passwordFallback: passwordFallback)
+        } catch VaultError.biometryUnavailable {
+            self.error = VaultError.biometryUnavailable.errorDescription
+            offerPassword = true
         } catch {
             self.error = "Couldn't create your wallet. Check that \(ThisDevice.biometry) and a \(ThisDevice.secret) are set up, then try again. (\(error.localizedDescription))"
         }

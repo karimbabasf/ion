@@ -174,8 +174,9 @@ final class AppModel {
 
     // MARK: wallet
 
-    func createWallet() async throws {
-        let vault = try VaultKeyStore.create()
+    /// `passwordFallback`: Mac only, the person chose the login password because Touch ID is off.
+    func createWallet(passwordFallback: Bool = false) async throws {
+        let vault = try VaultKeyStore.create(passwordFallback: passwordFallback)
         fastKey = try FastKeyStore.createFresh()
         tradingUnlocked = true
         vaultAddress = vault
