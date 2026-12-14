@@ -42,11 +42,11 @@ shot 03-trade-fixtures -ionFixtures
 shot 04-ticket-limit-hidden-stop -ionFixtures -ionShot ticket
 shot 05-stop-refused -ionFixtures -ionShot refused
 shot 06-market-picker -ionShot picker
-shot 07-leverage -ionFixtures -ionShot leverage
+shot 07-margin-popover -ionFixtures -ionShot leverage
 shot 08-add-hidden-stop -ionFixtures -ionShot stop
 shot 09-open-orders -ionFixtures -ionShot orders
 shot 10-hidden-stops -ionFixtures -ionShot stops
 shot 11-wallet-closed -ionFixtures -ionShot nowallet
-shot 12-leverage-per-coin -ionShot levels
+shot 12-margin-per-coin -ionShot levels
 shot 13-backup -ionShot backup
 print "shots in $out"
