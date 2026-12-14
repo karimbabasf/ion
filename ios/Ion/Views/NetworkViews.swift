@@ -56,7 +56,7 @@ struct NetworkCard: View {
             if confirming {
                 Text(other.isMainnet
                      ? "Mainnet trades real money. It gets its own wallet: new keys, nothing shared with testnet, and no backup yet. Ion stops now; open it again to finish."
-                     : "Your mainnet wallet stays on this phone. Ion stops now; open it again to finish on testnet.")
+                     : "Your mainnet wallet stays on this \(ThisDevice.name). Ion stops now; open it again to finish on testnet.")
                     .font(Typeface.sans(14, .medium))
                     .foregroundStyle(other.isMainnet ? Theme.warning : Theme.text)
                     .fixedSize(horizontal: false, vertical: true)

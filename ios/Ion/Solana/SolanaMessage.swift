@@ -87,7 +87,7 @@ enum ShieldTxCheck {
         let msg: SolanaMessage
         do { msg = try SolanaMessage(raw) } catch { throw Refused(reason: "the transaction could not be read.") }
         guard let signerIndex = msg.staticKeys.firstIndex(of: signer), signerIndex > 0, signerIndex < msg.requiredSignatures else {
-            throw Refused(reason: "this phone's key is not a co-signer, or would pay the fees.")
+            throw Refused(reason: "this \(ThisDevice.name)'s key is not a co-signer, or would pay the fees.")
         }
         let shield = try Base58.decode(program)
         let budget = try Base58.decode(IonConfig.Solana.computeBudgetProgram)

@@ -30,10 +30,36 @@ enum Theme {
     /// Errors and rejections. Not red: red means short here, and a rejected Long must not read as one.
     static let error = Color(hex: 0xF5A35C)
 
-    /// Concentric corners: a card of radius 24 with a 8 pt inset holds controls of radius 16.
+    /// Concentric corners: a card of radius 24 with a 8 pt inset holds controls of radius 16 (on
+    /// the Mac 16, 6 and 10).
+    #if os(macOS)
+    static let cardRadius: CGFloat = 16
+    static let controlRadius: CGFloat = 10
+    static let inset: CGFloat = 6
+    #else
     static let cardRadius: CGFloat = 24
     static let controlRadius: CGFloat = 16
     static let inset: CGFloat = 8
+    #endif
+
+    /// A control height written for the phone's touch targets, as the platform draws it. The Mac
+    /// is pointer driven: its controls run about 0.62 of the phone's (44 pt becomes 27).
+    static func control(_ points: CGFloat) -> CGFloat {
+        #if os(macOS)
+        max(26, (points * 0.62).rounded())
+        #else
+        points
+        #endif
+    }
+
+    /// Padding and corner radii written for the phone, as the platform draws them.
+    static func space(_ points: CGFloat) -> CGFloat {
+        #if os(macOS)
+        (points * 0.66).rounded()
+        #else
+        points
+        #endif
+    }
 
     static func direction(_ isBuy: Bool) -> Color { isBuy ? long : short }
     static func directionFill(_ isBuy: Bool) -> Color { isBuy ? longFill : shortFill }
@@ -51,17 +77,27 @@ extension Color {
 /// Geist for words, Geist Mono for every number (tabular, so digits never jump while they tick).
 enum Typeface {
     static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
-        .custom("Geist", size: size, relativeTo: style).weight(weight)
+        .custom("Geist", size: scaled(size), relativeTo: style).weight(weight)
     }
 
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
-        .custom("Geist Mono", size: size, relativeTo: style).weight(weight)
+        .custom("Geist Mono", size: scaled(size), relativeTo: style).weight(weight)
+    }
+
+    /// Sizes are written in the phone's points. The Mac reads text closer and smaller: its 13 pt
+    /// body is the phone's 17, and nothing drops under 11.
+    private static func scaled(_ size: CGFloat) -> CGFloat {
+        #if os(macOS)
+        max(11, (size * 0.8).rounded())
+        #else
+        size
+        #endif
     }
 }
 
 extension View {
     func card(padding: CGFloat = 16) -> some View {
-        self.padding(padding)
+        self.padding(Theme.space(padding))
             .background(Theme.surface, in: .rect(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 }
@@ -83,9 +119,9 @@ struct FillButtonStyle: ButtonStyle {
         configuration.label
             .font(Typeface.sans(17, .semibold, relativeTo: .headline))
             .foregroundStyle(isEnabled ? label : Theme.tertiary)
-            .frame(maxWidth: .infinity, minHeight: height)
-            .background(isEnabled ? fill : disabledFill, in: .rect(cornerRadius: radius, style: .continuous))
-            .contentShape(.rect(cornerRadius: radius, style: .continuous))
+            .frame(maxWidth: .infinity, minHeight: Theme.control(height))
+            .background(isEnabled ? fill : disabledFill, in: .rect(cornerRadius: Theme.space(radius), style: .continuous))
+            .contentShape(.rect(cornerRadius: Theme.space(radius), style: .continuous))
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(.snappy(duration: 0.18), value: configuration.isPressed)
     }

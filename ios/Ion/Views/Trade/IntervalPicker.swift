@@ -15,7 +15,7 @@ struct IntervalPicker: View {
                         .padding(.horizontal, 10)
                         .frame(minHeight: 28)
                         .background(selected ? Theme.raised : .clear, in: .rect(cornerRadius: 8, style: .continuous))
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(minWidth: Theme.control(44), minHeight: Theme.control(44))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)

@@ -144,7 +144,7 @@ struct AddStopSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Hyperliquid sees nothing until it fires. Your phone encrypts it; an attested enclave watches the price.")
+                    Text("Hyperliquid sees nothing until it fires. Your \(ThisDevice.name) encrypts it; an attested enclave watches the price.")
                         .font(Typeface.sans(14))
                         .foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -195,12 +195,16 @@ struct AddStopSheet: View {
                     .disabled(busy)
                     .accessibilityIdentifier("sealStop")
                 }
-                .padding(20)
+                .padding(Theme.space(20))
             }
+            #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
+            #endif
             .background(Theme.ground)
             .navigationTitle("Hidden stop on \(position.coin)")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { close() }.font(Typeface.sans(16))
@@ -238,10 +242,12 @@ struct AddStopSheet: View {
             TextField("0", text: text)
                 .font(Typeface.mono(22, .medium, relativeTo: .title2))
                 .foregroundStyle(Theme.text)
+                #if os(iOS)
                 .keyboardType(.decimalPad)
+                #endif
                 .focused($focused)
                 .padding(.horizontal, 14)
-                .frame(minHeight: 52)
+                .frame(minHeight: Theme.control(52))
                 .background(Theme.well, in: .rect(cornerRadius: Theme.controlRadius, style: .continuous))
                 .accessibilityLabel(label)
                 .accessibilityIdentifier(id)
@@ -301,7 +307,7 @@ struct SegmentButton: View {
             Text(title)
                 .font(Typeface.sans(15, .medium))
                 .foregroundStyle(selected ? Theme.text : (enabled ? Theme.secondary : Theme.tertiary))
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: Theme.control(44))
                 .background(selected ? Theme.raised : .clear, in: .rect(cornerRadius: 12, style: .continuous))
                 .contentShape(.rect)
         }

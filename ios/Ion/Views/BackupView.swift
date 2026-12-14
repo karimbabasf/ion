@@ -15,13 +15,13 @@ struct BackupView: View {
             Text("Backup is not built yet")
                 .font(Typeface.sans(26, .semibold, relativeTo: .title))
                 .foregroundStyle(Theme.text)
-            Text("A later build encrypts your vault key with a passkey and keeps it in iCloud, so a new phone can restore it.")
+            Text("A later build encrypts your vault key with a passkey and keeps it in iCloud, so a new \(ThisDevice.name) can restore it.")
                 .font(Typeface.sans(16))
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Text(model.network.isMainnet
-                 ? "Until then the vault key exists only on this phone. Erasing the phone or re-enrolling Face ID destroys it, and with it every dollar on this wallet. This is mainnet: real money is at risk without a backup."
-                 : "Until then the vault key exists only on this phone. Erasing the phone or re-enrolling Face ID destroys it. This is testnet, so no real money is at risk.")
+                 ? "Until then the vault key exists only on this \(ThisDevice.name). Erasing the \(ThisDevice.name) or re-enrolling \(ThisDevice.biometry) destroys it, and with it every dollar on this wallet. This is mainnet: real money is at risk without a backup."
+                 : "Until then the vault key exists only on this \(ThisDevice.name). Erasing the \(ThisDevice.name) or re-enrolling \(ThisDevice.biometry) destroys it. This is testnet, so no real money is at risk.")
                 .font(Typeface.sans(16))
                 .foregroundStyle(Theme.warning)
                 .fixedSize(horizontal: false, vertical: true)
@@ -39,7 +39,11 @@ struct BackupView: View {
         .padding(.horizontal, 20)
         .background(Theme.ground)
         .navigationTitle("Backup")
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
+        #if os(iOS)
         .toolbar(.visible, for: .navigationBar)
+        #endif
     }
 }

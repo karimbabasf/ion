@@ -195,7 +195,7 @@ final class StopsModel {
         return account.subdata(in: o..<o + 16).withUnsafeBytes { $0.loadUnaligned(as: UInt128.self) }.littleEndian
     }
 
-    nonisolated static let replacedNote = "This stop's account on Solana was replaced by one this phone did not create, so it no longer protects the position. Clear it and add a new stop."
+    nonisolated static let replacedNote = "This stop's account on Solana was replaced by one this \(ThisDevice.name) did not create, so it no longer protects the position. Clear it and add a new stop."
 
     /// The backstop found the stop crossed while the watcher was down, or Hyperliquid refused the
     /// watcher's order: the phone closes with the account's own trading key, then retires the stop.
@@ -259,7 +259,7 @@ final class StopsModel {
             update(stop.id) { $0.phase = .fired; $0.note = "Fired by the backstop" }
             try? await RelayerAPI.retire(id: try Data(hex: stop.id))
         } catch {
-            update(stop.id) { $0.note = "The backstop fired but this phone could not close the position: \(error.localizedDescription) Close it from Positions." }
+            update(stop.id) { $0.note = "The backstop fired but this \(ThisDevice.name) could not close the position: \(error.localizedDescription) Close it from Positions." }
         }
     }
 

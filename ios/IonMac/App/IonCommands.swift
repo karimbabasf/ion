@@ -1,0 +1,27 @@
+import SwiftUI
+
+/// The menu bar: every action in the window has a command and a shortcut here. Nothing in the menu
+/// sends an order; Long and Short are always a click on the button that names the side.
+struct IonCommands: Commands {
+    let window: WindowState
+    let model: AppModel
+
+    var body: some Commands {
+        CommandMenu("Trade") {
+            Button("Choose Market…") { window.showPicker = true }
+                .keyboardShortcut("k")
+                .disabled(model.phase != .ready)
+        }
+        CommandGroup(after: .sidebar) {
+            Button(window.showWallet ? "Hide Wallet" : "Show Wallet") { window.showWallet.toggle() }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                .disabled(model.phase != .ready)
+            Divider()
+            ForEach(Array(WindowState.Panel.allCases.enumerated()), id: \.element) { index, panel in
+                Button(panel.rawValue) { window.panel = panel }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                    .disabled(model.phase != .ready)
+            }
+        }
+    }
+}

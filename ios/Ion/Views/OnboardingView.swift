@@ -20,16 +20,16 @@ struct OnboardingView: View {
                 .font(Typeface.sans(64, .semibold, relativeTo: .largeTitle))
                 .tracking(-2)
                 .foregroundStyle(Theme.text)
-            Text("Fast perps on Hyperliquid.\nYour key never leaves this phone.")
+            Text("Fast perps on Hyperliquid.\nYour key never leaves this \(ThisDevice.name).")
                 .font(Typeface.sans(20, .regular, relativeTo: .title3))
                 .foregroundStyle(Theme.secondary)
                 .padding(.top, 8)
 
             VStack(alignment: .leading, spacing: 14) {
-                fact("lock.shield", "Vault key", "Made here, sealed by the Secure Enclave. Face ID on every use.")
+                fact("lock.shield", "Vault key", "Made here, sealed by the Secure Enclave. \(ThisDevice.biometry) on every use.")
                 fact("bolt", "Trading key", "Approved once by the vault. Trades in one tap, cannot withdraw.")
                 if model.network.isMainnet {
-                    fact("exclamationmark.triangle", "Real money", "Orders trade real USDC on Hyperliquid. There is no backup yet: if this phone is lost or Face ID is reset, the funds on this wallet are gone.")
+                    fact("exclamationmark.triangle", "Real money", "Orders trade real USDC on Hyperliquid. There is no backup yet: if this \(ThisDevice.name) is lost or \(ThisDevice.biometry) is reset, the funds on this wallet are gone.")
                 } else {
                     fact("testtube.2", "Testnet only", "No real money until the security review.")
                 }
@@ -78,7 +78,7 @@ struct OnboardingView: View {
         do {
             try await model.createWallet()
         } catch {
-            self.error = "Couldn't create your wallet. Check that Face ID and a passcode are set up, then try again. (\(error.localizedDescription))"
+            self.error = "Couldn't create your wallet. Check that \(ThisDevice.biometry) and a \(ThisDevice.secret) are set up, then try again. (\(error.localizedDescription))"
         }
     }
 }

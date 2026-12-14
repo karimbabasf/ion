@@ -218,7 +218,7 @@ final class AppModel {
             }
             let agent = candidate.address
             let nonce = nextNonce()
-            let signature = try await VaultKeyStore.withVaultKey(reason: "Approve this phone's trading key") { vault in
+            let signature = try await VaultKeyStore.withVaultKey(reason: "Approve this \(ThisDevice.name)'s trading key") { vault in
                 try HLSigner.signApproveAgent(agentAddress: agent, agentName: Self.agentName, nonce: nonce, vaultKey: vault)
             }
             let action = HLActions.approveAgent(agentAddress: agent, agentName: Self.agentName, nonce: nonce)
@@ -353,7 +353,7 @@ final class AppModel {
         switch account {
         case .main:
             guard await unlockTrading(), let fastKey else {
-                throw ReceiptError(message: "Trading is locked. Unlock with Face ID.", ambiguous: false)
+                throw ReceiptError(message: "Trading is locked. Unlock with \(ThisDevice.biometry).", ambiguous: false)
             }
             return fastKey
         case .shielded(let address):
@@ -428,7 +428,7 @@ final class AppModel {
     /// shown as the venue wrote it.
     nonisolated static func friendly(_ message: String, fast: String?, vault: String?, network: IonNetwork) -> String {
         if let fast, message.contains("does not exist"), names(message, fast) {
-            return "Rejected. Approve your trading key on the Wallet tab first."
+            return "Rejected. Approve your trading key \(ThisDevice.walletPlace) first."
         }
         if message.hasPrefix("Must deposit"), let vault, names(message, vault) {
             return network.isMainnet ? "Rejected. Deposit USDC to this wallet first." : "Rejected. Send testnet USDC to this wallet first."

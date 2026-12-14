@@ -255,7 +255,7 @@ final class ShieldModel {
         defer { progress = nil }
         do {
             _ = try deployed()
-            guard await app.unlockTrading() else { throw APIError(message: "Unlock with Face ID first.") }
+            guard await app.unlockTrading() else { throw APIError(message: "Unlock with \(ThisDevice.biometry) first.") }
             try await work()
         } catch {
             lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -330,7 +330,7 @@ final class ShieldModel {
     /// deposited (deposits wait for a verified slot), so start again with fresh keys.
     private func restartSetUp() throws -> Never {
         try? save(Self.freshSecrets())
-        throw APIError(message: "That slot on Solana is not controlled by this phone, so nothing was deposited. Tap Set up again.")
+        throw APIError(message: "That slot on Solana is not controlled by this \(ThisDevice.name), so nothing was deposited. Tap Set up again.")
     }
 
     /// Pull to refresh and the card: the private balance only. The deposit wallet is read on its own
@@ -349,7 +349,7 @@ final class ShieldModel {
         guard try Self.belongs(slot, s, in: try deployed()) else {
             s.slotVerified = false
             try? save(s)
-            throw APIError(message: "Your private balance slot on Solana is not controlled by this phone. Do not deposit.")
+            throw APIError(message: "Your private balance slot on Solana is not controlled by this \(ThisDevice.name). Do not deposit.")
         }
         if s.slotVerified != true {
             s.slotVerified = true

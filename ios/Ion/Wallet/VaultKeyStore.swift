@@ -11,10 +11,10 @@ enum VaultError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .secureEnclaveUnavailable: "This phone has no Secure Enclave, so Ion cannot hold a key on it."
-        case .missing: "No vault key on this phone."
-        case .corrupt: "The vault key on this phone could not be read."
-        case .alreadyExists: "This phone already holds a vault key."
+        case .secureEnclaveUnavailable: "This \(ThisDevice.name) has no Secure Enclave, so Ion cannot hold a key on it."
+        case .missing: "No vault key on this \(ThisDevice.name)."
+        case .corrupt: "The vault key on this \(ThisDevice.name) could not be read."
+        case .alreadyExists: "This \(ThisDevice.name) already holds a vault key."
         }
     }
 }
@@ -29,6 +29,9 @@ enum VaultError: Error, LocalizedError {
 /// AES-GCM with the address as associated data). Unwrapping needs the enclave to do the ECDH, so the
 /// plaintext key exists in memory only inside `withVaultKey`, for one signature.
 ///
+/// On a Mac the same holds with Touch ID; a Mac without Touch ID seals the enclave key under
+/// `.privateKeyUsage + .userPresence`, so its login password unlocks it.
+///
 /// Consequence to know: re-enrolling Face ID or erasing the phone destroys the vault key. The
 /// passkey-encrypted iCloud backup (after G1) is the recovery path, and the architecture requires it
 /// before the first real deposit.
@@ -37,6 +40,8 @@ enum VaultKeyStore {
     private static let wrappedAccount = "vault.wrapped"
     private static let addressAccount = "vault.address"
     private static let info = Data("ion.vault.v1".utf8)
+    /// Mac only: "biometry" or "password", the access control the enclave key was made with.
+    private static let authAccount = "vault.auth"
 
     static var address: String? {
         (try? Keychain.get(addressAccount)).flatMap { String(data: $0, encoding: .utf8) }
@@ -75,8 +80,14 @@ enum VaultKeyStore {
         return try body(key)
     }
 
+    /// True when the vault key was sealed under Touch ID or Face ID (every phone, and a Mac that
+    /// had Touch ID when the key was made). False for a Mac that fell back to its login password.
+    static var needsBiometry: Bool {
+        (try? Keychain.get(authAccount)).map { String(decoding: $0, as: UTF8.self) != "password" } ?? true
+    }
+
     static func deleteAll() {
-        [enclaveAccount, wrappedAccount, addressAccount].forEach { Keychain.delete($0) }
+        [enclaveAccount, wrappedAccount, addressAccount, authAccount].forEach { Keychain.delete($0) }
     }
 
     // MARK: enclave key
@@ -94,9 +105,18 @@ enum VaultKeyStore {
         return Recipient(publicKey: software.publicKey)
         #else
         guard SecureEnclave.isAvailable else { throw VaultError.secureEnclaveUnavailable }
+        #if os(macOS)
+        // Touch ID only when this Mac has it, as on the phone. A Mac without Touch ID falls back to
+        // its login password (.userPresence), and remembers which so DeviceAuth asks the right way.
+        let biometry = ThisDevice.hasBiometry
+        let flags: SecAccessControlCreateFlags = biometry ? [.privateKeyUsage, .biometryCurrentSet] : [.privateKeyUsage, .userPresence]
+        try Keychain.set(Data((biometry ? "biometry" : "password").utf8), account: authAccount)
+        #else
+        let flags: SecAccessControlCreateFlags = [.privateKeyUsage, .biometryCurrentSet]
+        #endif
         var error: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(
-            nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet], &error
+            nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, flags, &error
         ) else { throw KeychainError.accessControl }
         let enclave = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access)
         // dataRepresentation is an enclave-encrypted handle that only this phone's enclave can use.

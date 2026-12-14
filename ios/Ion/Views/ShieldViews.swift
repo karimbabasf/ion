@@ -144,13 +144,15 @@ struct ShieldTransferSheet: View {
                             TextField("0", text: $amountText)
                                 .font(Typeface.mono(26, .medium, relativeTo: .title))
                                 .foregroundStyle(Theme.text)
+                                #if os(iOS)
                                 .keyboardType(.decimalPad)
+                                #endif
                                 .focused($focused)
                                 .accessibilityLabel("Amount in USDC")
                                 .accessibilityIdentifier("transferAmount")
                         }
                         .padding(.horizontal, 14)
-                        .frame(minHeight: 56)
+                        .frame(minHeight: Theme.control(56))
                         .background(Theme.well, in: .rect(cornerRadius: Theme.controlRadius, style: .continuous))
                         Text(mode == .deposit
                              ? "In your devnet wallet: \(Fmt.usd(shield.walletBalance))"
@@ -175,18 +177,22 @@ struct ShieldTransferSheet: View {
                     .accessibilityIdentifier("confirmTransfer")
 
                     Text(mode == .deposit
-                         ? "Deposits are public on Solana. Once in the pool, your balance is encrypted and only this phone can read it."
-                         : "Goes to a new Solana address only this phone holds, so it does not link back to your deposits.")
+                         ? "Deposits are public on Solana. Once in the pool, your balance is encrypted and only this \(ThisDevice.name) can read it."
+                         : "Goes to a new Solana address only this \(ThisDevice.name) holds, so it does not link back to your deposits.")
                         .font(Typeface.sans(13))
                         .foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(20)
+                .padding(Theme.space(20))
             }
+            #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
+            #endif
             .background(Theme.ground)
             .navigationTitle(title)
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }.font(Typeface.sans(16))

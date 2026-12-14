@@ -5,15 +5,7 @@ struct MarketPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
 
-    private static let pinned = ["BTC", "ETH", "SOL", "HYPE"]
-
-    private var rows: [Market] {
-        let all = model.markets
-        let filtered = query.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(query) }
-        let pinned = Self.pinned.compactMap { name in filtered.first { $0.name == name } }
-        let rest = filtered.filter { !Self.pinned.contains($0.name) }.sorted { $0.name < $1.name }
-        return pinned + rest
-    }
+    private var rows: [Market] { model.markets.pickerRows(matching: query) }
 
     var body: some View {
         NavigationStack {

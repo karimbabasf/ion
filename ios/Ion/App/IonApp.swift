@@ -5,13 +5,16 @@ struct IonApp: App {
     @State private var model: AppModel
     @State private var shield: ShieldModel
     @State private var stops: StopsModel
+    @State private var ticket: OrderTicket
 
     init() {
         let model = AppModel()
         let shield = ShieldModel(app: model)
+        let stops = StopsModel(app: model, shield: shield)
         _model = State(initialValue: model)
         _shield = State(initialValue: shield)
-        _stops = State(initialValue: StopsModel(app: model, shield: shield))
+        _stops = State(initialValue: stops)
+        _ticket = State(initialValue: OrderTicket(model: model, shield: shield, stops: stops))
     }
     @Environment(\.scenePhase) private var scenePhase
 
@@ -21,6 +24,7 @@ struct IonApp: App {
                 .environment(model)
                 .environment(shield)
                 .environment(stops)
+                .environment(ticket)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
                 .task {
