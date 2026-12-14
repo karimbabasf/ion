@@ -1,0 +1,143 @@
+{
+  "devnet": {
+    "description": "Solana devnet and Hyperliquid testnet. Test deployment; Shield runs the custodial stand-in route.",
+    "solana_cluster": "devnet",
+    "solana_rpc_host": "api.devnet.solana.com",
+    "solana_rpc_keychain": "ion-solana-devnet-rpc",
+    "program_id": "BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU",
+    "mxe_x25519": "d22d581b2b17fa2108f0a24b158610e79b0e29e2a13db9bda3c4e060d9d3587e",
+    "shield_program_id": "CGARbtNupMSdeCGT1qvULvRcaxmRqZPikhY9H6y6MHDY",
+    "shield_mxe_x25519": "b6a40611f51244451cc40368d6c2bcbc4a8101f73a8f0105e5a53e72f9626f06",
+    "cluster_offset": 456,
+    "cargo_feature": null,
+    "admin": "7RVSC9qtV6JY1WjcJMdcaHV7M2vyp8cg6xWt6ARYzMME",
+    "operator": "7RVSC9qtV6JY1WjcJMdcaHV7M2vyp8cg6xWt6ARYzMME",
+    "circuits_url": "https://github.com/karimbabasf/ion-circuits/releases/download/g2",
+    "shield_circuits_url": "https://github.com/karimbabasf/ion-circuits/releases/download/shield-v1",
+    "hl_network": "testnet",
+    "hl_api": "https://api.hyperliquid-testnet.xyz",
+    "hl_chain": "Testnet",
+    "hl_signature_chain_id": "0x66eee",
+    "coins": [
+      { "index": 0, "name": "BTC", "hl_asset": 3, "pyth_feed": "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43" },
+      { "index": 1, "name": "ETH", "hl_asset": 4, "pyth_feed": "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace" },
+      { "index": 2, "name": "SOL", "hl_asset": 0, "pyth_feed": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d" },
+      { "index": 3, "name": "HYPE", "hl_asset": 135, "pyth_feed": "4279e31cc369bbcc2faf022b382b080e32a8e689ff20fbc530d2a603eb6cd98b" }
+    ],
+    "pyth": {
+      "source": "pull",
+      "receiver": "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ",
+      "hermes": "https://pyth.dourolabs.app/hermes",
+      "hermes_keychain": "ion-pyth-api-key"
+    },
+    "cctp": {
+      "message_transmitter": "CCTPV2Sm4AdWt5296sk4P66VBZ7bEhcARwFaaS9YPbeC",
+      "token_messenger_minter": "CCTPV2vPZJS2u2BBsUoscuikbYjnpFmbFsvVuJdgUMQe",
+      "usdc_mint": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+      "solana_domain": 5,
+      "hyperevm_domain": 19,
+      "hypercore_forwarder": "0x02e39ECb8368b41bF68FF99ff351aC9864e5E2a2",
+      "core_deposit_wallet": "0x0B80659a4076E9E93C7DbE0f10675A16a3e5C206",
+      "hyperevm_token_messenger": "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+      "hyperevm_message_transmitter": "0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275",
+      "iris": "https://iris-api-sandbox.circle.com"
+    },
+    "shield": {
+      "route": "standin",
+      "pool_mint": "6xrXy8HFMpp4ELfUidCjEASNcbGxLDBu5EBeBAUedLSR",
+      "authority": "DEbofWbEGWPSQHri5vjHKNQYUZk9qYtYhLfCRjiFRGcr",
+      "operator": "DEbofWbEGWPSQHri5vjHKNQYUZk9qYtYhLfCRjiFRGcr",
+      "sizes_usdc": [100, 1000, 10000],
+      "batch_interval_s": 30
+    },
+    "relayer": { "api_port": 8787, "control_port": 7000 }
+  },
+  "staging": {
+    "description": "Its own Solana devnet program instance (own Config, Secret, MXE) with Hyperliquid MAINNET asset ids and marks, so the enclave arms far-from-market stops on mainnet prices with no funds. Admin key offline as on mainnet. No Shield.",
+    "solana_cluster": "devnet",
+    "solana_rpc_host": "api.devnet.solana.com",
+    "solana_rpc_keychain": "ion-solana-devnet-rpc",
+    "program_id": "BQFxp88SSkbkTQUAL1yvRrga7Eg9FhcCsjjibiWUC27N",
+    "mxe_x25519": null,
+    "shield_program_id": null,
+    "shield_mxe_x25519": null,
+    "cluster_offset": 456,
+    "cargo_feature": "staging",
+    "admin": "Cs6axJe1Rz72jHrqdpPbi6gPqg5Yq1iFy8d3zZit9CD9",
+    "operator": null,
+    "circuits_url": "https://github.com/karimbabasf/ion-circuits/releases/download/g2",
+    "shield_circuits_url": null,
+    "hl_network": "mainnet",
+    "hl_api": "https://api.hyperliquid.xyz",
+    "hl_chain": "Mainnet",
+    "hl_signature_chain_id": "0xa4b1",
+    "coins": [
+      { "index": 0, "name": "BTC", "hl_asset": 0, "pyth_feed": "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43" },
+      { "index": 1, "name": "ETH", "hl_asset": 1, "pyth_feed": "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace" },
+      { "index": 2, "name": "SOL", "hl_asset": 5, "pyth_feed": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d" },
+      { "index": 3, "name": "HYPE", "hl_asset": 159, "pyth_feed": "4279e31cc369bbcc2faf022b382b080e32a8e689ff20fbc530d2a603eb6cd98b" }
+    ],
+    "pyth": {
+      "source": "pull",
+      "receiver": "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ",
+      "hermes": "https://pyth.dourolabs.app/hermes",
+      "hermes_keychain": "ion-pyth-api-key"
+    },
+    "cctp": null,
+    "shield": null,
+    "relayer": { "api_port": 8789, "control_port": 7001 }
+  },
+  "mainnet": {
+    "description": "Solana mainnet and Hyperliquid mainnet. Shield on the Circle CCTP route only.",
+    "solana_cluster": "mainnet-beta",
+    "solana_rpc_host": "api.mainnet-beta.solana.com",
+    "solana_rpc_keychain": "ion-solana-mainnet-rpc",
+    "program_id": "ASBMKAvf1TUFLTGYreLryBrcr2irVg582y2hqNy2xGtn",
+    "mxe_x25519": null,
+    "shield_program_id": "8e3gX4foSEe8nz3N3TCPU5h6dU2RqDZUyr9yhoPWpooc",
+    "shield_mxe_x25519": null,
+    "cluster_offset": 2026,
+    "cargo_feature": "mainnet",
+    "admin": "6yk2vSpdTo3RBkZzD1aLzABMr97MdDqvmPY1xEZuUasZ",
+    "operator": null,
+    "circuits_url": "https://github.com/karimbabasf/ion-circuits/releases/download/g2",
+    "shield_circuits_url": "https://github.com/karimbabasf/ion-circuits/releases/download/shield-v1",
+    "hl_network": "mainnet",
+    "hl_api": "https://api.hyperliquid.xyz",
+    "hl_chain": "Mainnet",
+    "hl_signature_chain_id": "0xa4b1",
+    "coins": [
+      { "index": 0, "name": "BTC", "hl_asset": 0, "pyth_feed": "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43" },
+      { "index": 1, "name": "ETH", "hl_asset": 1, "pyth_feed": "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace" },
+      { "index": 2, "name": "SOL", "hl_asset": 5, "pyth_feed": "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d" },
+      { "index": 3, "name": "HYPE", "hl_asset": 159, "pyth_feed": "4279e31cc369bbcc2faf022b382b080e32a8e689ff20fbc530d2a603eb6cd98b" }
+    ],
+    "pyth": {
+      "source": "pull",
+      "receiver": "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ",
+      "hermes": "https://pyth.dourolabs.app/hermes",
+      "hermes_keychain": "ion-pyth-api-key"
+    },
+    "cctp": {
+      "message_transmitter": "CCTPV2Sm4AdWt5296sk4P66VBZ7bEhcARwFaaS9YPbeC",
+      "token_messenger_minter": "CCTPV2vPZJS2u2BBsUoscuikbYjnpFmbFsvVuJdgUMQe",
+      "usdc_mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "solana_domain": 5,
+      "hyperevm_domain": 19,
+      "hypercore_forwarder": "0xb21D281DEdb17AE5B501F6AA8256fe38C4e45757",
+      "core_deposit_wallet": "0x6B9E773128f453f5c2C60935Ee2DE2CBc5390A24",
+      "hyperevm_token_messenger": "0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d",
+      "hyperevm_message_transmitter": "0x81D40F21F12A8F0E3252Bccb954D722d4c464B64",
+      "iris": "https://iris-api.circle.com"
+    },
+    "shield": {
+      "route": "cctp",
+      "pool_mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "authority": "6yk2vSpdTo3RBkZzD1aLzABMr97MdDqvmPY1xEZuUasZ",
+      "operator": null,
+      "sizes_usdc": [100, 1000, 10000],
+      "batch_interval_s": 300
+    },
+    "relayer": { "api_port": 8791, "control_port": 7002 }
+  }
+}
