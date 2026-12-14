@@ -61,7 +61,7 @@ final class G4EndToEnd: XCTestCase {
 
         // 2. Trade: Private on, funding 100, $20, Long BTC.
         tab("Trade")
-        XCTAssertTrue(app.buttons["Market BTC. Change market"].exists, "a fresh install trades BTC")
+        XCTAssertEqual(app.buttons["marketPicker"].label, "BTC-USD", "a fresh install trades BTC")
         let privateSwitch = app.switches["privateSwitch"]
         XCTAssertTrue(privateSwitch.waitForExistence(timeout: 10))
         turnOn(privateSwitch)

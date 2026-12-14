@@ -61,11 +61,15 @@ struct RootView: View {
 }
 
 struct MainTabs: View {
+    enum Section: Hashable { case trade, positions, wallet }
+
+    @State private var section: Section = .trade
+
     var body: some View {
-        TabView {
-            Tab("Trade", systemImage: "bolt") { TradeView().networkBanner() }
-            Tab("Positions", systemImage: "list.bullet") { PositionsView().networkBanner() }
-            Tab("Wallet", systemImage: "key") { WalletView().networkBanner() }
+        TabView(selection: $section) {
+            Tab("Trade", systemImage: "chart.line.uptrend.xyaxis", value: .trade) { TradeView().networkBanner() }
+            Tab("Positions", systemImage: "list.bullet.rectangle", value: .positions) { PositionsView { section = $0 }.networkBanner() }
+            Tab("Wallet", systemImage: "wallet.bifold", value: .wallet) { WalletView().networkBanner() }
         }
     }
 }

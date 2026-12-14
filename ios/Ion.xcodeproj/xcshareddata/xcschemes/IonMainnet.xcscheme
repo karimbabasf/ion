@@ -74,6 +74,9 @@
                <Test
                   Identifier = "G4Recover">
                </Test>
+               <Test
+                  Identifier = "RedesignShots">
+               </Test>
             </SkippedTests>
          </TestableReference>
       </Testables>

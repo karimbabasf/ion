@@ -71,6 +71,9 @@
                <Test
                   Identifier = "G7MainnetProof">
                </Test>
+               <Test
+                  Identifier = "RedesignShots">
+               </Test>
             </SkippedTests>
          </TestableReference>
       </Testables>

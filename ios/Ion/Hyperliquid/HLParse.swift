@@ -112,6 +112,15 @@ enum HLParse {
                             openInterest: decimal(c["openInterest"]), dayNotionalVolume: decimal(c["dayNtlVlm"]))
     }
 
+    /// candleSnapshot: [{t, o, h, l, c, ...}] with prices as strings, oldest first.
+    static func candles(_ any: Any?) -> [Candle] {
+        (any as? [[String: Any]] ?? []).compactMap { c in
+            guard let t = int64(c["t"]), let o = decimal(c["o"]), let h = decimal(c["h"]),
+                  let l = decimal(c["l"]), let close = decimal(c["c"]) else { return nil }
+            return Candle(start: Date(timeIntervalSince1970: TimeInterval(t) / 1000), open: o, high: h, low: l, close: close)
+        }
+    }
+
     /// extraAgents: [{name, address, validUntil}].
     static func agentAddresses(_ any: Any?) -> [String] {
         (any as? [[String: Any]] ?? []).compactMap { ($0["address"] as? String)?.lowercased() }

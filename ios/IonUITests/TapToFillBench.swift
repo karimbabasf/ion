@@ -33,7 +33,8 @@ final class TapToFillBench: XCTestCase {
         expectation(for: priced, evaluatedWith: price)
         waitForExpectations(timeout: 15)
 
-        app.buttons["preset100"].tap()
+        // The order ticket opens at $100.
+        XCTAssertEqual(app.textFields["notional"].value as? String, "100")
         shot("02-trade")
 
         var receipts: [String] = []
@@ -58,7 +59,7 @@ final class TapToFillBench: XCTestCase {
         app.buttons["Market"].tap()
 
         // Market picker.
-        app.buttons["Market BTC. Change market"].tap()
+        app.buttons["marketPicker"].tap()
         XCTAssertTrue(app.navigationBars["Markets"].waitForExistence(timeout: 5))
         shot("05-market-picker")
         app.buttons["Done"].tap()

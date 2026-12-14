@@ -49,6 +49,15 @@ struct AssetContext: Hashable, Sendable {
     let dayNotionalVolume: Decimal?
 }
 
+/// One candle from candleSnapshot. `start` is the candle's open time.
+struct Candle: Hashable, Sendable {
+    let start: Date
+    let open: Decimal
+    let high: Decimal
+    let low: Decimal
+    let close: Decimal
+}
+
 struct LeverageSetting: Hashable, Sendable {
     let value: Int
     let isCross: Bool
