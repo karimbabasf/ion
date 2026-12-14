@@ -5,6 +5,15 @@ use arcium_anchor::prelude::*;
 use arcium_client::idl::arcium::types::{CallbackAccount, CircuitSource, OffChainCircuitSource};
 use arcium_macros::circuit_hash;
 
+// One program id per deployment (config/networks.json): `--features mainnet` or `--features
+// staging`, devnet otherwise.
+#[cfg(all(feature = "mainnet", feature = "staging"))]
+compile_error!("pick one network feature: mainnet or staging");
+#[cfg(feature = "mainnet")]
+declare_id!("ASBMKAvf1TUFLTGYreLryBrcr2irVg582y2hqNy2xGtn");
+#[cfg(feature = "staging")]
+declare_id!("BQFxp88SSkbkTQUAL1yvRrga7Eg9FhcCsjjibiWUC27N");
+#[cfg(not(any(feature = "mainnet", feature = "staging")))]
 declare_id!("BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU");
 
 const COMP_DEF_OFFSET_ADD_STOP: u32 = comp_def_offset("add_stop");
@@ -32,6 +41,10 @@ pub const SECRET_STORED: u8 = 2;
 /// Pyth Core receiver (devnet and mainnet) and the Anchor discriminator of `PriceUpdateV2`.
 pub const PYTH_RECEIVER_ID: Pubkey = pubkey!("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
 const PRICE_UPDATE_V2_DISCRIMINATOR: [u8; 8] = [34, 241, 35, 99, 157, 126, 244, 205];
+/// A window price may be at most this old against the chain clock. The backstop window spans at
+/// most one check period (60 s) plus a failed try or two; sponsored push accounts on mainnet sit
+/// hours stale (BTC and ETH frozen 3.6 h on 2026-12-13), and this refuses them too.
+pub const MAX_PRICE_AGE_S: i64 = 300;
 
 // Byte offsets inside a Stop account (8-byte discriminator included). The watcher and the
 // relayer read these; `stop_layout_matches_design` pins them to the Borsh layout.
@@ -396,12 +409,17 @@ pub mod ion {
         let config = &mut ctx.accounts.config;
         let window = &mut ctx.accounts.window;
         let n_coins = config.n_coins as usize;
+        let now = Clock::get()?.unix_timestamp;
         let mut coins = [WindowCoin::SENTINEL; MAX_COINS];
         let mut seen = [false; MAX_COINS];
         for pair in pairs.chunks(2) {
             let hi = read_price_update(&pair[0])?;
             let lo = read_price_update(&pair[1])?;
             require!(hi.feed == lo.feed, IonError::FeedMismatch);
+            require!(
+                price_fresh(hi.publish_time, now) && price_fresh(lo.publish_time, now),
+                IonError::PriceTooOld
+            );
             let idx = config.coins[..n_coins]
                 .iter()
                 .position(|c| c.pyth_feed == hi.feed)
@@ -858,6 +876,12 @@ fn read_price_update(ai: &AccountInfo) -> Result<PythPrice> {
         price: to_e8(price as u64, exponent)?,
         publish_time,
     })
+}
+
+/// A price published at most MAX_PRICE_AGE_S before the chain clock. A publish time ahead of the
+/// clock passes: the chain clock runs a second or two behind wall time.
+pub fn price_fresh(publish_time: i64, now: i64) -> bool {
+    now.saturating_sub(publish_time) <= MAX_PRICE_AGE_S
 }
 
 /// price * 10^exponent expressed as an integer number of 1e-8 units.
@@ -1733,10 +1757,25 @@ pub enum IonError {
     ClientNonce,
     #[msg("Window prices are older than a stop in the batch")]
     WindowBeforeStop,
+    #[msg("A window price is older than MAX_PRICE_AGE_S against the chain clock")]
+    PriceTooOld,
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn price_age_rule() {
+        use super::{price_fresh, MAX_PRICE_AGE_S};
+        let now = 1_797_000_000;
+        assert!(price_fresh(now, now));
+        assert!(price_fresh(now + 3, now));
+        assert!(price_fresh(now - MAX_PRICE_AGE_S, now));
+        assert!(!price_fresh(now - MAX_PRICE_AGE_S - 1, now));
+        // The mainnet BTC push account on 2026-12-13: 12,928 s old.
+        assert!(!price_fresh(now - 12_928, now));
+        assert!(!price_fresh(i64::MIN, now));
+    }
+
     use super::*;
 
     #[test]

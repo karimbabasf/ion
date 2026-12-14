@@ -1,5 +1,10 @@
 target
-build
+# Compiled circuits (.arcis) live in the ion-circuits release; the hash and interface files
+# that circuit_hash! and the callback macros read at compile time are kept so the program builds
+# and tests from a clean checkout.
+build/*
+!build/*.hash
+!build/*.idarc
 .anchor
 test-ledger
 encrypted-ixs/arcis_temp_target

@@ -10,3 +10,6 @@ id.json
 xcuserdata/
 DerivedData/
 build/
+# Circuit hash and interface files under the Anchor workspaces are kept (see program/.gitignore).
+!program/build/
+!shield/build/

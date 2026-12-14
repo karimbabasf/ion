@@ -15,17 +15,25 @@ import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { checkRpcUrl, network, required } from "../../config/networks.ts";
 
 const anchor = anchorPkg;
 export const BN = anchor.BN;
 type BNType = InstanceType<typeof anchor.BN>;
 
-export const IDL = JSON.parse(fs.readFileSync(new URL("./idl/ion.json", import.meta.url), "utf8"));
+/** The deployment this process talks to: ION_NETWORK (devnet, staging, mainnet), devnet by default. */
+export const NET = network();
+/** One IDL for every deployment; only the address differs (config/networks.json). */
+export const IDL = {
+  ...JSON.parse(fs.readFileSync(new URL("./idl/ion.json", import.meta.url), "utf8")),
+  address: required(NET.program_id, "program_id", NET),
+};
 export const PROGRAM_ID = new PublicKey(IDL.address);
-export const CLUSTER_OFFSET = 456;
-export const PYTH_RECEIVER = new PublicKey("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
-export const HERMES = "https://pyth.dourolabs.app/hermes";
-export const CIRCUIT_BASE_URL = "https://github.com/karimbabasf/ion-circuits/releases/download/g2";
+/** ION_CLUSTER_OFFSET overrides the profile's cluster for an Arcium localnet run. */
+export const CLUSTER_OFFSET = Number(process.env.ION_CLUSTER_OFFSET ?? NET.cluster_offset);
+export const PYTH_RECEIVER = new PublicKey(NET.pyth.receiver);
+export const HERMES = NET.pyth.hermes;
+export const CIRCUIT_BASE_URL = NET.circuits_url;
 export const CIRCUITS = [
   "add_stop",
   "seal_to_watcher",
@@ -55,19 +63,27 @@ export type StopData = {
 
 export type CoinCfg = { name: string; hlAsset: number; pythFeed: string };
 
-/** Mainnet-identical Pyth feed ids; Hyperliquid TESTNET asset indices (they differ from mainnet). */
-export const COINS: CoinCfg[] = [
-  { name: "BTC", hlAsset: 3, pythFeed: "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43" },
-  { name: "ETH", hlAsset: 4, pythFeed: "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace" },
-  { name: "SOL", hlAsset: 0, pythFeed: "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d" },
-  { name: "HYPE", hlAsset: 135, pythFeed: "4279e31cc369bbcc2faf022b382b080e32a8e689ff20fbc530d2a603eb6cd98b" },
-];
+/** Pyth feed ids are the same everywhere; Hyperliquid asset ids follow the profile's hl_network. */
+export const COINS: CoinCfg[] = NET.coins.map((c) => ({ name: c.name, hlAsset: c.hl_asset, pythFeed: c.pyth_feed }));
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function keychain(service: string): string {
   return execFileSync("security", ["find-generic-password", "-s", service, "-a", "ion", "-w"]).toString().trim();
 }
+
+/** The profile's key-bearing RPC URL from the Mac Keychain (ION_RPC overrides, e.g. a local fork). */
+export function rpcUrl(): string {
+  return checkRpcUrl(process.env.ION_RPC ?? keychain(NET.solana_rpc_keychain), NET);
+}
+
+/** A Solana keypair stored in the Keychain as a JSON array of 64 bytes (the admin role). */
+export function keychainKeypair(service: string): Keypair {
+  return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(keychain(service))));
+}
+
+/** The offline admin key of a profile: Keychain `ion-<network>-admin` (devnet keeps its file key). */
+export const ADMIN_KEYCHAIN = `ion-${NET.name}-admin`;
 
 export function loadKeypair(path: string): Keypair {
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(path, "utf8"))));
@@ -442,14 +458,15 @@ export async function hermesLatest(feedHex: string, apiKey: string) {
 // ------------------------------------------------------------- deploy.json
 
 export const REPO = new URL("../../", import.meta.url);
-export const DEPLOY_JSON = new URL("program/deploy.json", REPO);
-export const RESULTS_DIR = new URL("program/results/", REPO);
+/** devnet keeps program/deploy.json (the app and watcher fixtures read it); others get their own. */
+export const DEPLOY_JSON = new URL(NET.name === "devnet" ? "program/deploy.json" : `program/deploy.${NET.name}.json`, REPO);
+export const RESULTS_DIR = new URL(NET.name === "devnet" ? "program/results/" : `program/results/${NET.name}/`, REPO);
 
 /** Merges `patch` into program/deploy.json (other agents poll this file). */
 export function writeDeployJson(patch: Record<string, unknown>) {
   const cur = fs.existsSync(DEPLOY_JSON) ? JSON.parse(fs.readFileSync(DEPLOY_JSON, "utf8")) : {};
   const next = { ...cur, ...patch, updated_at: new Date().toISOString() };
-  const tmp = new URL("program/deploy.json.tmp", REPO);
+  const tmp = new URL(DEPLOY_JSON.href + ".tmp");
   fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n");
   fs.renameSync(tmp, DEPLOY_JSON);
   return next;

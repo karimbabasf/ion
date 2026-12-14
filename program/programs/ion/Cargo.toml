@@ -10,6 +10,9 @@ name = "ion"
 
 [features]
 default = []
+# Network builds: the program id and the price-age rule differ per deployment (config/networks.json).
+mainnet = []
+staging = []
 cpi = ["no-entrypoint"]
 no-entrypoint = []
 no-idl = []
