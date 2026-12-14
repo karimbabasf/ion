@@ -179,3 +179,52 @@ Next steps for whoever picks this up:
 - Summary `all_pass` is false only because items 2 (backstop) and 4 (grep) were not rerun in this round; they have no rows in `client/results/fix-b`.
 - iOS pins: `ios/IonTests/Vectors/pcrs.json` on main equals `watcher/pcrs.json` measurements and source; `NitroAttestation.swift` pins the same PCR0/1/2; the running enclave reports the same PCRs, Flags NONE. No image change after 56330a5.
 - State left: production enclave epoch 9 (PCR0 6336f9d5, non-debug) and the fix-b relayer running; wallet 1 flat, no live test stops.
+
+## G7: mainnet mode (2026-12-13, branch `g7-mainnet-app`, worktree `../ion-g7`)
+
+Brief: watcher and iPhone app mainnet-ready, tested against live Hyperliquid mainnet with no funds. G6 owns `config/networks.json` (profiles devnet, mainnet, staging), the programs and the relayer; G5 owns README and LICENSE.
+
+Findings that shape the design:
+- Hyperliquid L1 signing (orders, cancels, leverage) uses the same EIP-712 domain on both networks ("Exchange", "1", chain 1337, zero contract); only the phantom agent `source` differs: "a" mainnet, "b" testnet. User-signed actions (approveAgent, usdSend) carry `hyperliquidChain` "Mainnet" or "Testnet" in the signed struct; `signatureChainId` 0x66eee is the same on both. To verify against the Python SDK source.
+- Asset ids differ by network: testnet BTC 3, ETH 4, SOL 0, HYPE 135; mainnet BTC 0, ETH 1, SOL 5, HYPE 159. The enclave signs `Config.coins[i].hl_asset` from chain and never checks it against the venue's meta (security review blocker 8): a devnet Config on mainnet would close BTC stops on another market. Fix: check every coin by name against the venue meta; refuse a coin that disagrees.
+- Program Config has ONE watcher key: a second (mainnet or staging) enclave can only arm stops on a program instance of its own. Told G6 (staging on BR8j would displace the live testnet enclave).
+- Everything network-specific is compile-time (config.rs, net.rs, hl.rs consts); PCR0 must commit to the network, so the network is baked per image (cargo feature), never a runtime argument.
+
+Plan: (1) `Network` profile baked per image (feature `mainnet`), source/host/RPC/ports/genesis/asset map from one place; (2) hl_asset and genesis checks at boot; (3) mainnet SDK vectors; (4) mainnet trade-key HKDF label (defense in depth); (5) reproducible mainnet image, second enclave if the allocator has room; (6) no-funds mainnet order round trip from the enclave code path.
+
+- Base for the history-rewrite rebase (lead, 2026-12-13): old base sha bc5241c26a1cf2d4f9e6d9d30800b988777a38ab. After the lead says done: git fetch, then git rebase --onto origin/main bc5241c26a1cf2d4f9e6d9d30800b988777a38ab. No push, PR or merge until then.
+
+### G7 decisions (2026-12-13)
+
+- Profile per image, not a runtime switch: cargo feature `staging` or `mainnet` (none: devnet) selects one `Profile` in `src/config.rs`, generated from G6's `config/networks.json` by `scripts/bake-config.sh`. Venue and cluster facts (hosts, L1 `source`, genesis hashes, vsock ports) live in `src/network.rs`; the bake script stops if the file disagrees with them. A null MXE key bakes a placeholder image that refuses to run (no key, no hello).
+- Coin check (security review blocker 8): a stop's coin trades only when Config (name, `hl_asset`), the image's pins and the venue meta agree; otherwise `coin refused`, listed in hb `refused`. This is also what refuses a devnet Config inside a mainnet image (fixture test runs it on the real devnet accounts under each profile).
+- Genesis hash checked at boot: one program id can exist on both clusters.
+- Trade-key HKDF left unchanged across networks: seeds are per program (each enclave offers a fresh random seed), and a domain label would not stop an admin who already holds a seed. Fewer changes in the key path, no verifier changes.
+- Kept the devnet image as is: `pcrs.json` still records the running testnet enclave (PCR0 6336f9d5), now pointing at main commit 6a8ce07 (rewritten sha of fix round B; same tree hashes). New code reaches devnet at its next rebuild.
+- Host allocator: cpu_count 1, memory_mib 2048 on a 2 vCPU instance, fully used by the testnet enclave. No second enclave; the lead approved a swap window for the attested staging run (README Run section has the steps).
+- `hl_signature_chain_id` from networks.json is 0xa4b1 on mainnet (0x66eee on devnet); the enclave signs only L1 actions, so it does not use it. Both values verified live on mainnet: approveAgent from a fresh key answers `Must deposit before performing actions. User: 0x<that key>`.
+
+### G7 evidence
+
+Mainnet order round trip through the enclave's fire path, Mac, `cargo run --example hl_mainnet_probe --features local,staging -- --watch 60` (2026-12-13):
+```
+coin BTC -> pinned asset 0, venue Ok(0)   (ETH 1, SOL 5, HYPE 159 likewise)
+trade key (fresh seed, random key_id; no account, no funds): 0xb1fcc3eeb892db5934faca324f6877b3d64403f1
+posted action: reduce-only IOC sell, asset 0, px 45204 (BTC mark 47583 minus 5%), sz 0.01
+mainnet answer (253 ms, http 200): User or API Wallet 0xb1fcc3eeb892db5934faca324f6877b3d64403f1 does not exist.
+control, source b on mainnet: User or API Wallet 0xb97158671a66918349896e43a1b089ecee62ab03 does not exist.
+watch 60 s: 12 heartbeats sent, 0 held, worst mark age 1875 ms, fires 0
+```
+The venue recovered exactly our trade key from the source "a" signature; the same action under testnet's "b" recovers an unrelated address. Unit tests: 61 + 2 fixture pass under each of `local`, `local,staging`, `local,mainnet`; `staging,mainnet` together fail to compile.
+
+## G7 finish (2026-12-13)
+
+- Mainnet image: two clean builds gave the same tar (68fe0d66...) and binary (8ec61ded..., 2,494,808 bytes); an EIF from each on the Nitro host gave the same PCRs, PCR0 `7e0daf43...87fd`. Recorded in `pcrs-mainnet.json` (placeholder config: mainnet MXE null, the image refuses to run; PCR0 changes when the key is baked). Sent to g7-ios.
+- Devnet stays `pcrs.json` (PCR0 `6336f9d5...`, running image from 6a8ce07). This branch's code (coin check, genesis check) reaches devnet only at its next rebuild, which changes PCR0 and needs a re-onboard.
+- Staging: skipped this round on the lead's call (speed). G6's staging MXE key had not landed; no swap window was used, the testnet enclave never stopped.
+- Tests: 61 unit + 2 fixture pass under `local`, `local,staging`, `local,mainnet`, and 61 + 2 with no features; `staging,mainnet` fails to compile by design.
+
+Follow-ups:
+1. Staging attested run: when G6 bakes the staging MXE, `scripts/bake-config.sh <networks.json>`, two clean `scripts/build-image.sh staging`, EIFs as `ion-watcher:staging`, write `pcrs-staging.json`; swap window per README Run (check `GET 127.0.0.1:8787/stops` empty, `host/proxies.sh start staging`, run, G6 onboards, one far-from-market stop on mainnet marks, `/attest` verified against `pcrs-staging.json`, watch for zero fires, swap back, testnet relayer reseals with an epoch bump). Re-baking changes `src/config.rs`, so rebuild mainnet once and confirm its binary sha is unchanged (expected: unused profile consts should not reach the binary, but check).
+2. Mainnet PCRs again after the mainnet MXE is initialized (needs funds).
+3. Devnet rebuild from this code, with a re-onboard of the testnet relayer.
