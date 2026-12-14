@@ -33,7 +33,8 @@ final class TapToFillBench: XCTestCase {
         expectation(for: priced, evaluatedWith: price)
         waitForExpectations(timeout: 15)
 
-        app.buttons["preset100"].tap()
+        // The order ticket opens at $100.
+        XCTAssertEqual(app.textFields["notional"].value as? String, "100")
         shot("02-trade")
 
         var receipts: [String] = []

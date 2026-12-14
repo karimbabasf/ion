@@ -87,7 +87,7 @@ schemes:
     test:
       targets:
         - name: IonUITests
-          skippedTests: [G4EndToEnd, G4Recover, G7MainnetProof]
+          skippedTests: [G4EndToEnd, G4Recover, G7MainnetProof, RedesignShots]
   # Hidden stops and Ion Shield end to end on devnet and testnet (scripts/e2e.sh).
   IonE2E:
     build:
@@ -97,7 +97,7 @@ schemes:
     test:
       targets:
         - name: IonUITests
-          skippedTests: [TapToFillBench, G7MainnetProof]
+          skippedTests: [TapToFillBench, G7MainnetProof, RedesignShots]
   # Hyperliquid MAINNET with fresh unfunded keys (scripts/mainnet-proof.sh): every write is one
   # the venue rejects.
   IonMainnet:
@@ -108,4 +108,14 @@ schemes:
     test:
       targets:
         - name: IonUITests
-          skippedTests: [TapToFillBench, G4EndToEnd, G4Recover]
+          skippedTests: [TapToFillBench, G4EndToEnd, G4Recover, RedesignShots]
+  # Every screen on testnet for design review (scripts/shots.sh); sends no order.
+  IonShots:
+    build:
+      targets:
+        Ion: all
+        IonUITests: [test]
+    test:
+      targets:
+        - name: IonUITests
+          skippedTests: [TapToFillBench, G4EndToEnd, G4Recover, G7MainnetProof]

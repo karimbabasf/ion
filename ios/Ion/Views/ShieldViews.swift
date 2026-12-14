@@ -300,6 +300,7 @@ struct PrivateTag: View {
 /// words and a way to send the funds back.
 struct PrivatePositionCard: View {
     @Environment(ShieldModel.self) private var shield
+    @Environment(StopsModel.self) private var stops
     let item: PrivatePosition
     @State private var returning = false
 
@@ -324,7 +325,7 @@ struct PrivatePositionCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(item.coin).font(Typeface.sans(19, .semibold)).foregroundStyle(Theme.text)
-                Text(item.isLong ? "Long" : "Short").font(Typeface.sans(14, .medium)).foregroundStyle(Theme.direction(item.isLong))
+                SideBadge(isLong: item.isLong)
                 PrivateTag()
                 Spacer()
                 Text(Fmt.usd(shield.equity[item.id] ?? item.funding)).font(Typeface.mono(17, .medium)).foregroundStyle(Theme.text)
@@ -334,7 +335,7 @@ struct PrivatePositionCard: View {
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("privateStage")
-            HiddenStopList(account: .shielded(item.id), coin: item.coin)
+            HiddenStopList(list: stops.stops(for: .shielded(item.id), coin: item.coin))
             if item.stage != .funding || shield.progress == nil {
                 Button {
                     returning = true

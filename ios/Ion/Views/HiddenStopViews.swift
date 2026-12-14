@@ -2,12 +2,9 @@ import SwiftUI
 
 /// The hidden stops on one account and coin, each with its state in words and a cancel.
 struct HiddenStopList: View {
-    @Environment(StopsModel.self) private var stops
-    let account: TradingAccount
-    let coin: String
+    let list: [HiddenStop]
 
     var body: some View {
-        let list = stops.stops(for: account, coin: coin)
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Hidden stops").font(Typeface.sans(12)).foregroundStyle(Theme.tertiary)

@@ -16,11 +16,12 @@ struct WalletView: View {
                         .foregroundStyle(Theme.text)
                         .padding(.top, 8)
 
-                    vaultCard
+                    balanceCard
+                    depositCard
                     tradingKeyCard
                     PrivateBalanceCard()
-                    if (model.account?.accountValue ?? 0) == 0 { fundCard }
 
+                    section("Settings")
                     VStack(spacing: 0) {
                         NavigationLink { LeverageView() } label: { row("slider.horizontal.3", "Leverage per coin", "Set ahead of trades") }
                         NavigationLink { BackupView() } label: { row("icloud", "Backup", "Not set up") }
@@ -31,7 +32,7 @@ struct WalletView: View {
                     speedCard
                     NetworkCard()
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
             .refreshable { await shield.refresh() }
@@ -40,19 +41,71 @@ struct WalletView: View {
         }
     }
 
-    private var vaultCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            label("Vault key")
-            addressLine(model.vaultAddress, id: "vault", name: "vault address")
-            Text(VaultKeyStore.usesSecureEnclave
-                 ? "Sealed by the Secure Enclave. Face ID on every use. Withdraws and approves trading keys."
-                 : "Simulator: a software key stands in for the Secure Enclave. Withdraws and approves trading keys.")
-                .font(Typeface.sans(14))
-                .foregroundStyle(Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    /// What the trading account holds, first, as an exchange wallet opens.
+    private var balanceCard: some View {
+        let account = model.shownAccount
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                label("Trading account")
+                Spacer()
+                Text("Hyperliquid perps").font(Typeface.sans(13)).foregroundStyle(Theme.tertiary)
+            }
+            Text(Fmt.usd(account?.accountValue ?? (model.connected ? 0 : nil)))
+                .font(Typeface.mono(36, .medium, relativeTo: .largeTitle))
+                .tracking(-1)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityLabel("Equity")
+                .accessibilityValue(Fmt.usd(account?.accountValue))
+                .accessibilityIdentifier("equity")
+            HStack(alignment: .top) {
+                stat("Available", Fmt.usd(account?.withdrawable), size: 15)
+                Spacer()
+                stat("Margin used", Fmt.usd(account?.marginUsed), size: 15)
+                Spacer()
+                stat("Private", shield.isSetUp ? Fmt.usd(shield.balance) : "Off", size: 15)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+    }
+
+    /// The vault address is the deposit address: USDC sent to it on Hyperliquid lands here.
+    private var depositCard: some View {
+        let mainnet = model.network.isMainnet
+        return VStack(alignment: .leading, spacing: 10) {
+            label("Deposit address")
+            addressLine(model.vaultAddress, id: "vault", name: "vault address")
+            Text(mainnet
+                 ? "Send USDC on Hyperliquid to this address from an account you control. This is real money, and this wallet has no backup yet."
+                 : "Send testnet USDC on Hyperliquid to this address. The faucet only pays addresses that deposited on mainnet, so claim it there and send it here with a USDC transfer.")
+                .font(Typeface.sans(14))
+                .foregroundStyle(mainnet ? Theme.warning : Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(VaultKeyStore.usesSecureEnclave
+                 ? "Your vault key holds it: sealed by the Secure Enclave, Face ID on every use."
+                 : "Simulator: a software key stands in for the Secure Enclave.")
+                .font(Typeface.sans(13))
+                .foregroundStyle(Theme.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            Link(destination: HLNetwork.current.app) {
+                Text(mainnet ? "Open Hyperliquid" : "Open Hyperliquid testnet").font(Typeface.sans(15, .medium))
+            }
+            .foregroundStyle(Theme.accent)
+            .frame(minHeight: 44)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    private func section(_ title: String) -> some View {
+        Text(title)
+            .font(Typeface.sans(15, .medium))
+            .foregroundStyle(Theme.secondary)
+            .padding(.top, 8)
+            .padding(.horizontal, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var tradingKeyCard: some View {
@@ -87,26 +140,6 @@ struct WalletView: View {
         .card()
     }
 
-    private var fundCard: some View {
-        let mainnet = model.network.isMainnet
-        return VStack(alignment: .leading, spacing: 8) {
-            label(mainnet ? "Fund on mainnet" : "Fund on testnet")
-            Text(mainnet
-                 ? "Send USDC on Hyperliquid to your vault address from an account you control. This is real money, and this wallet has no backup yet."
-                 : "Send testnet USDC to your vault address. Hyperliquid's faucet only pays addresses that deposited on mainnet, so claim it there and send it here with a USDC transfer.")
-                .font(Typeface.sans(14))
-                .foregroundStyle(mainnet ? Theme.warning : Theme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Link(destination: HLNetwork.current.app) {
-                Text(mainnet ? "Open Hyperliquid" : "Open Hyperliquid testnet").font(Typeface.sans(15, .medium))
-            }
-            .foregroundStyle(Theme.accent)
-            .frame(minHeight: 44)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
-    }
-
     private var speedCard: some View {
         let times = model.receipts.filter { [.market, .limit, .close].contains($0.kind) }.map(\.latencyMs)
         return VStack(alignment: .leading, spacing: 10) {
@@ -126,10 +159,10 @@ struct WalletView: View {
         Text(text).font(Typeface.sans(13, .medium)).foregroundStyle(Theme.tertiary)
     }
 
-    private func stat(_ label: String, _ value: String) -> some View {
+    private func stat(_ label: String, _ value: String, size: CGFloat = 18) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(Typeface.sans(12)).foregroundStyle(Theme.tertiary)
-            Text(value).font(Typeface.mono(18, .medium)).foregroundStyle(Theme.text)
+            Text(value).font(Typeface.mono(size, .medium)).foregroundStyle(Theme.text).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }

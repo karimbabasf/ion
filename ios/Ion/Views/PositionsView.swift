@@ -4,8 +4,11 @@ struct PositionsView: View {
     @Environment(AppModel.self) private var model
     @Environment(ShieldModel.self) private var shield
     @Environment(StopsModel.self) private var stops
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let positions = model.shownPositions
+        let orders = model.shownOrders
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Positions")
@@ -14,12 +17,13 @@ struct PositionsView: View {
                     .foregroundStyle(Theme.text)
                     .padding(.top, 8)
 
-                accountCard
+                accountStrip(positions)
 
-                if model.positions.isEmpty && privatePositions.isEmpty {
+                if positions.isEmpty && privatePositions.isEmpty {
                     empty
                 } else {
-                    ForEach(model.positions) { PositionCard(position: $0) }
+                    sectionHeader("Open", count: positions.count + privatePositions.count)
+                    ForEach(positions) { PositionCard(position: $0) }
                     if !privatePositions.isEmpty {
                         ShieldStatusLine().padding(.horizontal, 4)
                         ForEach(privatePositions) { PrivatePositionCard(item: $0) }
@@ -27,10 +31,7 @@ struct PositionsView: View {
                 }
 
                 if !orphanStops.isEmpty {
-                    Text("Hidden stops without a position")
-                        .font(Typeface.sans(15, .medium))
-                        .foregroundStyle(Theme.secondary)
-                        .padding(.top, 12)
+                    sectionHeader("Hidden stops without a position", count: orphanStops.count)
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(orphanStops) { HiddenStopRow(stop: $0, showsCoin: true) }
                     }
@@ -38,20 +39,17 @@ struct PositionsView: View {
                     .card()
                 }
 
-                if !model.openOrders.isEmpty {
-                    Text("Open orders")
-                        .font(Typeface.sans(15, .medium))
-                        .foregroundStyle(Theme.secondary)
-                        .padding(.top, 12)
-                    ForEach(model.openOrders) { OrderRow(order: $0) }
+                if !orders.isEmpty {
+                    sectionHeader("Open orders", count: orders.count)
+                    ForEach(orders) { OrderRow(order: $0) }
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 16)
             .padding(.bottom, 24)
-            .animation(.smooth(duration: 0.3), value: model.positions)
-            .animation(.smooth(duration: 0.3), value: model.openOrders)
-            .animation(.smooth(duration: 0.3), value: shield.positions)
-            .animation(.smooth(duration: 0.3), value: stops.stops)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: positions)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: orders)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: shield.positions)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: stops.stops)
         }
         .background(Theme.ground)
     }
@@ -69,27 +67,41 @@ struct PositionsView: View {
         }
     }
 
-    private var accountCard: some View {
-        HStack(alignment: .top) {
-            stat("Equity", Fmt.usd(model.account?.accountValue))
+    private func accountStrip(_ positions: [Position]) -> some View {
+        let account = model.shownAccount
+        let pnl = positions.isEmpty ? nil : positions.reduce(Decimal(0)) { $0 + $1.unrealizedPnl }
+        return HStack(alignment: .top) {
+            stat("Equity", Fmt.usd(account?.accountValue), color: Theme.text)
             Spacer()
-            stat("Withdrawable", Fmt.usd(model.account?.withdrawable))
+            stat("Unrealized PnL", pnl.map { Fmt.usd($0, signed: true) } ?? Fmt.usd(0),
+                 color: pnl.map { Theme.direction($0 >= 0) } ?? Theme.text)
             Spacer()
-            stat("Margin used", Fmt.usd(model.account?.marginUsed))
+            stat("Margin used", Fmt.usd(account?.marginUsed), color: Theme.text)
         }
         .card()
     }
 
-    private func stat(_ label: String, _ value: String) -> some View {
+    private func stat(_ label: String, _ value: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(Typeface.sans(12)).foregroundStyle(Theme.tertiary)
-            Text(value).font(Typeface.mono(16, .medium)).foregroundStyle(Theme.text)
+            Text(value).font(Typeface.mono(16, .medium)).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.8)
         }
         .accessibilityElement(children: .combine)
     }
 
+    private func sectionHeader(_ title: String, count: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(Typeface.sans(15, .medium)).foregroundStyle(Theme.secondary)
+            Text("\(count)").font(Typeface.mono(13, .medium)).foregroundStyle(Theme.tertiary)
+        }
+        .padding(.top, 8)
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
     private var empty: some View {
-        let unfunded = (model.account?.accountValue ?? 0) == 0
+        let unfunded = (model.shownAccount?.accountValue ?? 0) == 0
         return VStack(alignment: .leading, spacing: 6) {
             Text(unfunded ? "Nothing to trade with yet" : "No open positions")
                 .font(Typeface.sans(17, .medium))
@@ -118,21 +130,38 @@ struct PositionCard: View {
 
     private var isPrivate: Bool { account != .main }
 
+    /// PnL on the margin the position holds (entry value over leverage), as exchanges show it.
+    private var returnOnMargin: Decimal? {
+        let margin = abs(position.size) * position.entryPx / Decimal(max(1, position.leverage))
+        return margin > 0 ? position.unrealizedPnl / margin : nil
+    }
+
     var body: some View {
-        let market = model.market(position.coin)
-        let szDecimals = market?.szDecimals ?? 0
+        let szDecimals = model.market(position.coin)?.szDecimals ?? 0
+        let hidden = stops.shownStops(for: account, coin: position.coin, mids: model.mids)
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(position.coin).font(Typeface.sans(19, .semibold)).foregroundStyle(Theme.text)
-                Text("\(position.isLong ? "Long" : "Short") \(position.leverage)x")
-                    .font(Typeface.sans(14, .medium))
-                    .foregroundStyle(Theme.direction(position.isLong))
-                if isPrivate { PrivateTag() }
-                Spacer()
-                Text(Fmt.usd(position.unrealizedPnl, signed: true))
-                    .font(Typeface.mono(17, .medium))
-                    .foregroundStyle(Theme.direction(position.unrealizedPnl >= 0))
-                    .contentTransition(reduceMotion ? .identity : .numericText())
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(position.coin).font(Typeface.sans(18, .semibold)).foregroundStyle(Theme.text)
+                        SideBadge(isLong: position.isLong, detail: "\(position.leverage)x")
+                        if isPrivate { PrivateTag() }
+                    }
+                    Text(position.isCross ? "Cross" : "Isolated").font(Typeface.sans(12)).foregroundStyle(Theme.tertiary)
+                }
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(Fmt.usd(position.unrealizedPnl, signed: true))
+                        .font(Typeface.mono(17, .medium))
+                        .contentTransition(reduceMotion ? .identity : .numericText())
+                    if let returnOnMargin {
+                        Text(Fmt.percent(returnOnMargin)).font(Typeface.mono(12, .medium))
+                    }
+                }
+                .foregroundStyle(Theme.direction(position.unrealizedPnl >= 0))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Unrealized PnL")
+                .accessibilityValue("\(Fmt.usd(position.unrealizedPnl, signed: true)), \(returnOnMargin.map { Fmt.percent($0) } ?? "")")
             }
             HStack(spacing: 0) {
                 fact("Size", Fmt.size(abs(position.size), szDecimals: szDecimals))
@@ -141,8 +170,25 @@ struct PositionCard: View {
                 Spacer(minLength: 6)
                 fact("Mark", Fmt.price(model.mids[position.coin], szDecimals: szDecimals))
                 Spacer(minLength: 6)
-                fact("Liq.", position.liquidationPx.map { Fmt.price($0, szDecimals: szDecimals) } ?? "None")
+                fact("Liq. price", position.liquidationPx.map { Fmt.price($0, szDecimals: szDecimals) } ?? "None")
             }
+
+            if !stops.isAvailable {
+                Text(StopsModel.offMessage)
+                    .font(Typeface.sans(13))
+                    .foregroundStyle(Theme.tertiary)
+                    .accessibilityIdentifier("stopsOff")
+            } else if hidden.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.open").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
+                    Text("No hidden stop").font(Typeface.sans(13, .medium))
+                }
+                .foregroundStyle(Theme.tertiary)
+                .accessibilityElement(children: .combine)
+            } else {
+                HiddenStopList(list: hidden)
+            }
+
             HStack(spacing: 8) {
                 if stops.isAvailable {
                     Button { addingStop = true } label: { Text("Add hidden stop") }
@@ -151,13 +197,6 @@ struct PositionCard: View {
                 }
                 closeButton
             }
-            if !stops.isAvailable {
-                Text(StopsModel.offMessage)
-                    .font(Typeface.sans(13))
-                    .foregroundStyle(Theme.tertiary)
-                    .accessibilityIdentifier("stopsOff")
-            }
-            HiddenStopList(account: account, coin: position.coin)
             if let receipt = model.receipts.first(where: { $0.coin == position.coin && $0.kind == .close }),
                receipt.at.timeIntervalSinceNow > -10 {
                 ReceiptRow(receipt: receipt)
@@ -210,13 +249,15 @@ struct OrderRow: View {
     var body: some View {
         let szDecimals = model.market(order.coin)?.szDecimals ?? 0
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
                     Text(order.coin).font(Typeface.sans(16, .semibold)).foregroundStyle(Theme.text)
-                    Text(order.isBuy ? "Buy" : "Sell").font(Typeface.sans(14, .medium)).foregroundStyle(Theme.direction(order.isBuy))
+                    SideBadge(isLong: order.isBuy, title: order.isBuy ? "Buy" : "Sell", detail: "Limit")
                 }
-                Text("\(Fmt.size(order.size, szDecimals: szDecimals)) at \(Fmt.price(order.limitPx, szDecimals: szDecimals))")
-                    .font(Typeface.mono(14)).foregroundStyle(Theme.secondary)
+                HStack(spacing: 14) {
+                    labeled("Size", Fmt.size(order.size, szDecimals: szDecimals))
+                    labeled("Price", Fmt.price(order.limitPx, szDecimals: szDecimals))
+                }
             }
             Spacer()
             Button {
@@ -230,5 +271,13 @@ struct OrderRow: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(Theme.surface, in: .rect(cornerRadius: 20, style: .continuous))
+    }
+
+    private func labeled(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(label).font(Typeface.sans(12)).foregroundStyle(Theme.tertiary)
+            Text(value).font(Typeface.mono(14)).foregroundStyle(Theme.secondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

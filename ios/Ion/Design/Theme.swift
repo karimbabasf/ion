@@ -72,6 +72,9 @@ struct FillButtonStyle: ButtonStyle {
     var label: Color = Theme.text
     var height: CGFloat = 52
     var radius: CGFloat = Theme.controlRadius
+    /// The fill when disabled. Surface by default; a chip inside a card keeps its well so it still
+    /// reads as a control.
+    var disabledFill: Color = Theme.surface
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -81,7 +84,7 @@ struct FillButtonStyle: ButtonStyle {
             .font(Typeface.sans(17, .semibold, relativeTo: .headline))
             .foregroundStyle(isEnabled ? label : Theme.tertiary)
             .frame(maxWidth: .infinity, minHeight: height)
-            .background(isEnabled ? fill : Theme.surface, in: .rect(cornerRadius: radius, style: .continuous))
+            .background(isEnabled ? fill : disabledFill, in: .rect(cornerRadius: radius, style: .continuous))
             .contentShape(.rect(cornerRadius: radius, style: .continuous))
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(.snappy(duration: 0.18), value: configuration.isPressed)

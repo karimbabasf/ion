@@ -78,6 +78,14 @@ enum HLHTTP {
         HLParse.leverage(try await post(HLNetwork.current.infoURL, .object(["type": .string("activeAssetData"), "user": .string(user), "coin": .string(coin)])))
     }
 
+    /// Candles for the chart; read only. `interval` is the venue's name ("1m", "15m", "1d").
+    static func candles(coin: String, interval: String, from start: Date, to end: Date) async throws -> [Candle] {
+        let req = MsgValue.object(["coin": .string(coin), "interval": .string(interval),
+                                   "startTime": .int(Int64(start.timeIntervalSince1970 * 1000)),
+                                   "endTime": .int(Int64(end.timeIntervalSince1970 * 1000))])
+        return HLParse.candles(try await post(HLNetwork.current.infoURL, .object(["type": .string("candleSnapshot"), "req": req])))
+    }
+
     static func approvedAgents(user: String) async throws -> [String] {
         HLParse.agentAddresses(try await post(HLNetwork.current.infoURL, .object(["type": .string("extraAgents"), "user": .string(user)])))
     }
