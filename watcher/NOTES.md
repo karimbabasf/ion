@@ -221,7 +221,7 @@ The venue recovered exactly our trade key from the source "a" signature; the sam
 
 - Mainnet image: two clean builds gave the same tar (68fe0d66...) and binary (8ec61ded..., 2,494,808 bytes); an EIF from each on the Nitro host gave the same PCRs, PCR0 `7e0daf43...87fd`. Recorded in `pcrs-mainnet.json` (placeholder config: mainnet MXE null, the image refuses to run; PCR0 changes when the key is baked). Sent to g7-ios.
 - Devnet stays `pcrs.json` (PCR0 `6336f9d5...`, running image from 6a8ce07). This branch's code (coin check, genesis check) reaches devnet only at its next rebuild, which changes PCR0 and needs a re-onboard.
-- Staging: skipped this round on the lead's call (speed). G6's staging MXE key had not landed; no swap window was used, the testnet enclave never stopped.
+- Staging: skipped this round on the lead's call (speed). G6's staging deployment did land (`origin/g6-mainnet-chain` 006eab2, `program/deploy.staging.json`: program BQFxp88SSkbkTQUAL1yvRrga7Eg9FhcCsjjibiWUC27N, MXE `aa6df89093540fc8e0702839c7a77e0eecbd4e02b79bb070ff9418b066b0a838`, coins BTC 0, ETH 1, SOL 5, HYPE 159, epoch 0, Secret empty). No staging image was built and no swap window was used; the testnet enclave never stopped.
 - Tests: 61 unit + 2 fixture pass under `local`, `local,staging`, `local,mainnet`, and 61 + 2 with no features; `staging,mainnet` fails to compile by design.
 
 Follow-ups:
