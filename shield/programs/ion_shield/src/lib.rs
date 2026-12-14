@@ -10,7 +10,14 @@ use arcium_macros::circuit_hash;
 
 mod cctp;
 
+#[cfg(not(feature = "mainnet"))]
 declare_id!("CGARbtNupMSdeCGT1qvULvRcaxmRqZPikhY9H6y6MHDY");
+#[cfg(feature = "mainnet")]
+declare_id!("8e3gX4foSEe8nz3N3TCPU5h6dU2RqDZUyr9yhoPWpooc");
+
+/// The only mint a mainnet pool may hold: Circle's USDC on Solana.
+#[cfg(feature = "mainnet")]
+pub const USDC_MINT: Pubkey = pubkey!("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
 
 const COMP_DEF_OFFSET_DEPOSIT_CREDIT: u32 = comp_def_offset("deposit_credit");
 const COMP_DEF_OFFSET_CLOSE_CREDIT: u32 = comp_def_offset("close_credit");
@@ -79,11 +86,20 @@ pub mod ion_shield {
         );
         require!(batch_interval > 0, ShieldError::BadConfig);
         require!(route == ROUTE_STANDIN || route == ROUTE_CCTP, ShieldError::BadConfig);
+        // Mainnet has no stand-in route and holds only Circle USDC.
+        #[cfg(feature = "mainnet")]
+        {
+            require!(route == ROUTE_CCTP, ShieldError::WrongRoute);
+            require_keys_eq!(ctx.accounts.mint.key(), USDC_MINT, ShieldError::BadMint);
+        }
         let pool = &mut ctx.accounts.shield_pool;
         pool.authority = ctx.accounts.authority.key();
         pool.mint = ctx.accounts.mint.key();
         pool.vault = ctx.accounts.vault.key();
-        pool.mirror = ctx.accounts.mirror.key();
+        #[cfg(not(feature = "mainnet"))]
+        {
+            pool.mirror = ctx.accounts.mirror.key();
+        }
         pool.inbox = ctx.accounts.inbox.key();
         pool.sizes = sizes;
         pool.batch_interval = batch_interval;
@@ -306,12 +322,13 @@ pub mod ion_shield {
         Ok(())
     }
 
-    /// TESTNET STAND-IN, must not ship: the pool authority vouches that funded address
+    /// TESTNET STAND-IN, compiled out of the mainnet build: the pool authority vouches that funded address
     /// `destination` sent `amount` back to the pool treasury on Hyperliquid, and moves that much
     /// from the mirror into the address's return account, where `close_credit` (signed by the
     /// address) can credit it. The authority still decides stand-in amounts (custodial, like the
     /// treasury key); on the CCTP route returns are minted into the return account and this
     /// instruction is refused.
+    #[cfg(not(feature = "mainnet"))]
     pub fn attest_return(ctx: Context<AttestReturn>, destination: [u8; 20], amount: u64) -> Result<()> {
         require!(ctx.accounts.shield_pool.route == ROUTE_STANDIN, ShieldError::WrongRoute);
         require!(amount >= MIN_CREDIT, ShieldError::TooSmall);
@@ -588,10 +605,11 @@ pub mod ion_shield {
         Ok(())
     }
 
-    /// TESTNET STAND-IN, must not ship: releases one approved funding by moving its size from
+    /// TESTNET STAND-IN, compiled out of the mainnet build: releases one approved funding by moving its size from
     /// the vault to the mirror account. The relayer then pays the destination on Hyperliquid
     /// from the pool treasury key it holds (a custody shortcut: nothing on chain forces that
     /// payment). Production uses `release_cctp`.
+    #[cfg(not(feature = "mainnet"))]
     pub fn release_standin(mut ctx: Context<ReleaseStandin>, index: u16, destination: [u8; 20]) -> Result<()> {
         require!(ctx.accounts.shield_pool.route == ROUTE_STANDIN, ShieldError::WrongRoute);
         let size = take_funding(&ctx.accounts.shield_pool, &mut ctx.accounts.batch, index, &destination)?;
@@ -1149,6 +1167,7 @@ pub struct Funded {
 // ---------------------------------------------------------------------------------------------
 // Instruction accounts
 
+#[cfg(not(feature = "mainnet"))]
 #[derive(Accounts)]
 pub struct InitPool<'info> {
     #[account(mut)]
@@ -1160,6 +1179,23 @@ pub struct InitPool<'info> {
     pub vault: Box<Account<'info, TokenAccount>>,
     #[account(init, payer = authority, seeds = [b"mirror", shield_pool.key().as_ref()], bump, token::mint = mint, token::authority = shield_pool)]
     pub mirror: Box<Account<'info, TokenAccount>>,
+    #[account(zero)]
+    pub inbox: AccountLoader<'info, Inbox>,
+    pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
+}
+
+/// Mainnet: no mirror account (the stand-in route does not exist there).
+#[cfg(feature = "mainnet")]
+#[derive(Accounts)]
+pub struct InitPool<'info> {
+    #[account(mut)]
+    pub authority: Signer<'info>,
+    pub mint: Box<Account<'info, Mint>>,
+    #[account(init, payer = authority, space = 8 + Pool::INIT_SPACE, seeds = [b"pool", mint.key().as_ref()], bump)]
+    pub shield_pool: Box<Account<'info, Pool>>,
+    #[account(init, payer = authority, seeds = [b"vault", shield_pool.key().as_ref()], bump, token::mint = mint, token::authority = shield_pool)]
+    pub vault: Box<Account<'info, TokenAccount>>,
     #[account(zero)]
     pub inbox: AccountLoader<'info, Inbox>,
     pub token_program: Program<'info, Token>,
@@ -1357,6 +1393,7 @@ pub struct CloseCreditCallback<'info> {
     pub token_program: Program<'info, Token>,
 }
 
+#[cfg(not(feature = "mainnet"))]
 #[derive(Accounts)]
 #[instruction(destination: [u8; 20])]
 pub struct AttestReturn<'info> {
@@ -1569,6 +1606,7 @@ pub struct WithdrawCallback<'info> {
     pub token_program: Program<'info, Token>,
 }
 
+#[cfg(not(feature = "mainnet"))]
 #[derive(Accounts)]
 #[instruction(index: u16, destination: [u8; 20])]
 pub struct ReleaseStandin<'info> {
@@ -1808,6 +1846,7 @@ pub struct ReleaseEvent {
     pub route: u8,
 }
 
+#[cfg(not(feature = "mainnet"))]
 #[event]
 pub struct ReturnEvent {
     pub destination: [u8; 20],

@@ -4,7 +4,14 @@ target
 node_modules
 test-ledger
 encrypted-ixs/arcis_temp_target
-build
+# Arcium build output; the four files the program macros read stay in git so a clean checkout builds
+# and tests without `arcium build` (which rewrites Anchor.toml and declare_id!).
+!build/
+build/*
+!build/*.arcis
+!build/*.idarc
+!build/*.weight
+!build/*.hash
 encrypted-ixs/src/main.rs
 artifacts/
 relayer/state/

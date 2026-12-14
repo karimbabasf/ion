@@ -116,3 +116,16 @@ Limits to state in the PR: the CCTP return leg into a PDA-owned ATA is not run l
 - iOS e2e (devnet plus HL testnet, bridge from this branch): passed in 276 s, near stop fired, return 98.97 through attest_return and the D-signed close_credit.
 - Self-review found one Important: open `release_cctp` let any payer pick max_fee in (0, 1%]. Circle charges the whole max_fee and a fee under the forwarder's risks funds stuck on HyperEVM, with the entry already RELEASED (no reclaim). Fix: the authority alone for RELEASE_GRACE_WINDOWS (1) after the window, then anyone at exactly the 1% cap. Upgrade `4ByBfjy6...` (extend +10,240), on-chain bytes = local build (745,032, sha256 66be15ba...). Rust 6/6, relayer 9/9; fix-a-check --quick 7/8 (reclaim skipped by --quick) in evidence/fix-a-after-grace.json. The grace gate is not exercised live (no CCTP pool on devnet).
 - Dead end, do not repeat: running fix-a-check while the Shield bridge is up lets the bridge release the check's fundings and pay them on Hyperliquid. It paid 100 testnet USDC from the stand-in treasury to a throwaway D (0x97fadf24...) whose key is gone. Stop the bridge before fix-a-check. The treasury holds 3.73 testnet USDC (perp withdrawable): refill before the next e2e. The quick run left one approved funding (batch 59906831 #1) for reclaim or release.
+
+## G6b: Shield mainnet on the CCTP route (2026-12-14)
+
+Worktree `../ion-g6-shield`, branch `g6-shield` off origin/g6-mainnet-chain 4184cc7. Fork ports 18899/18900/18001/18002-18030.
+
+### Facts gathered
+- Iris mainnet fee quote, `GET https://iris-api.circle.com/v2/burn/USDC/fees/5/19?forward=true&hyperCoreDeposit=true` at 2026-12-14T01:25Z: Fast (1000) minimumFee 1 bps, forwardFee low 225,608, med 236,808, high 248,007 (USDC base units); Standard (2000) 0 bps, same forward fees.
+- Circle forwarding-service doc (fetched 2026-12-14): HyperCore deposit service fee 0.20 USDC plus dynamic gas; excess maxFee goes to priority fee, never refunded (matches CCTP.md: feeExecuted == maxFee); a maxFee below fast fee + forward fee runs as a Standard transfer with forwarding.
+- circlefin/hyperevm-circle-contracts `src/CctpForwarder.sol` `mintAndForward(message, attestation)` is `external` with no role check: a burn Circle does not forward can be finished by anyone holding the attestation and HyperEVM gas. So a too-low fee is "stuck until someone relays on HyperEVM", not lost.
+- Arcium macros read `build/<circuit>.arcis` (existence and byte length, compiled into init_comp_def), `.idarc`, `.weight`, `.hash`. All four must be in git for `cargo test` and the deploy build to work from a clean checkout.
+
+### Plan
+1. `mainnet` cargo feature (push first for g6-deploy). 2. Operator role, fee floor, L1, L3. 3. build/ in git, unit tests. 4. Relayer on config/networks.ts, mainnet CCTP only, return leg. 5. Mainnet fork harness `shield/fork/`. 6. PR after the lead's merge.
