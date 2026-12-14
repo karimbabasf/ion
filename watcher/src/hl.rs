@@ -1,4 +1,5 @@
-//! Hyperliquid testnet: L1 agent signing, the order action, and the price and size wire rules.
+//! Hyperliquid: L1 agent signing for the active profile's venue, the order action, and the price
+//! and size wire rules.
 //!
 //! One value tree builds both the msgpack that is hashed and the JSON that is posted, so the
 //! posted action cannot drift from the signed one (same design as the iPhone signer in
@@ -7,9 +8,9 @@
 use k256::ecdsa::SigningKey;
 use sha3::{Digest, Keccak256};
 
-/// Phantom-agent source for L1 actions on testnet ("a" is mainnet, never used here).
-pub const SOURCE: &str = "b";
-pub const EXCHANGE_HOST: &str = "api.hyperliquid-testnet.xyz";
+/// Phantom-agent source for every L1 action this image signs: the active profile's venue ("b"
+/// testnet for devnet, "a" mainnet for staging and mainnet). Baked, so PCR0 commits to it.
+pub const SOURCE: &str = crate::config::ACTIVE.hl.source();
 
 pub fn keccak(data: &[u8]) -> [u8; 32] {
     Keccak256::digest(data).into()
@@ -279,6 +280,28 @@ pub fn exchange_body(action: &Val, nonce: u64, sig: &Sig) -> String {
     map(vec![("action", action.clone()), ("nonce", Val::Int(nonce as i64)), ("signature", sig.wire())]).json()
 }
 
+/// The venue's perp list from /info `meta`: lot size and asset id per coin name. The asset id is
+/// the coin's index in `universe`; the venue is trusted for both, and the enclave reaches it only
+/// over TLS to the profile's host.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Meta {
+    pub sz_decimals: std::collections::HashMap<String, u32>,
+    pub asset: std::collections::HashMap<String, u32>,
+}
+
+impl Meta {
+    pub fn parse(v: &serde_json::Value) -> Option<Meta> {
+        let uni = v.get("universe")?.as_array()?;
+        let mut m = Meta::default();
+        for (i, a) in uni.iter().enumerate() {
+            let (Some(name), Some(szd)) = (a.get("name").and_then(|n| n.as_str()), a.get("szDecimals").and_then(|d| d.as_u64())) else { continue };
+            m.sz_decimals.insert(name.to_string(), szd as u32);
+            m.asset.insert(name.to_string(), i as u32);
+        }
+        Some(m)
+    }
+}
+
 // ---- wire rules (perps), integer arithmetic in units of 1e-8 ----
 
 const E8: u64 = 100_000_000;
@@ -378,6 +401,10 @@ mod tests {
         SigningKey::from_slice(&hex::decode(SDK_KEY).unwrap()).unwrap()
     }
 
+    fn sign_with(k: &SigningKey, action: &Val, nonce: u64, source: &str) -> Sig {
+        sign_digest(k, &l1_digest(action, nonce, source, None))
+    }
+
     fn e8(s: &str) -> u64 {
         parse_e8(s).unwrap()
     }
@@ -419,13 +446,13 @@ mod tests {
     fn sdk_testnet_signatures() {
         let k = key();
         let gtc = order(1, true, "100", "100", false, "Gtc", None);
-        expect(&sign_l1(&k, &gtc, 0), "0x82b2ba28e76b3d761093aaded1b1cdad4960b3af30212b343fb2e6cdfa4e3d54", "0x6b53878fc99d26047f4d7e8c90eb98955a109f44209163f52d8dc4278cbbd9f5", 27);
+        expect(&sign_with(&k, &gtc, 0, "b"), "0x82b2ba28e76b3d761093aaded1b1cdad4960b3af30212b343fb2e6cdfa4e3d54", "0x6b53878fc99d26047f4d7e8c90eb98955a109f44209163f52d8dc4278cbbd9f5", 27);
         let cloid = order(1, true, "100", "100", false, "Gtc", Some("0x00000000000000000000000000000001"));
-        expect(&sign_l1(&k, &cloid, 0), "0xeba0664bed2676fc4e5a743bf89e5c7501aa6d870bdb9446e122c9466c5cd16d", "0x7f3e74825c9114bc59086f1eebea2928c190fdfbfde144827cb02b85bbe90988", 28);
+        expect(&sign_with(&k, &cloid, 0, "b"), "0xeba0664bed2676fc4e5a743bf89e5c7501aa6d870bdb9446e122c9466c5cd16d", "0x7f3e74825c9114bc59086f1eebea2928c190fdfbfde144827cb02b85bbe90988", 28);
         let dummy = map(vec![("type", s("dummy")), ("num", Val::Int(100_000_000_000))]);
-        expect(&sign_l1(&k, &dummy, 0), "0x542af61ef1f429707e3c76c5293c80d01f74ef853e34b76efffcb57e574f9510", "0x17b8b32f086e8cdede991f1e2c529f5dd5297cbe8128500e00cbaf766204a613", 28);
+        expect(&sign_with(&k, &dummy, 0, "b"), "0x542af61ef1f429707e3c76c5293c80d01f74ef853e34b76efffcb57e574f9510", "0x17b8b32f086e8cdede991f1e2c529f5dd5297cbe8128500e00cbaf766204a613", 28);
         let vault: [u8; 20] = hex::decode("1719884eb866cb12b2287399b15f7db5e7d775ea").unwrap().try_into().unwrap();
-        expect(&sign_digest(&k, &l1_digest(&dummy, 0, SOURCE, Some(vault))), "0xe281d2fb5c6e25ca01601f878e4d69c965bb598b88fac58e475dd1f5e56c362b", "0x7ddad27e9a238d045c035bc606349d075d5c5cd00a6cd1da23ab5c39d4ef0f60", 27);
+        expect(&sign_digest(&k, &l1_digest(&dummy, 0, "b", Some(vault))), "0xe281d2fb5c6e25ca01601f878e4d69c965bb598b88fac58e475dd1f5e56c362b", "0x7ddad27e9a238d045c035bc606349d075d5c5cd00a6cd1da23ab5c39d4ef0f60", 27);
         let tpsl = map(vec![
             ("type", s("order")),
             ("orders", Val::Arr(vec![map(vec![
@@ -434,14 +461,62 @@ mod tests {
             ])])),
             ("grouping", s("na")),
         ]);
-        expect(&sign_l1(&k, &tpsl, 0), "0x971c554d917c44e0e1b6cc45d8f9404f32172a9d3b3566262347d0302896a2e4", "0x206257b104788f80450f8e786c329daa589aa0b32ba96948201ae556d5637eac", 28);
+        expect(&sign_with(&k, &tpsl, 0, "b"), "0x971c554d917c44e0e1b6cc45d8f9404f32172a9d3b3566262347d0302896a2e4", "0x206257b104788f80450f8e786c329daa589aa0b32ba96948201ae556d5637eac", 28);
     }
 
+    /// The SDK's mainnet column (tests/signing_test.py, `signature_mainnet`, is_mainnet=True): the
+    /// same code with source "a" hits every one of them, so the source is the only difference
+    /// between the venues in an L1 signature.
     #[test]
-    fn mainnet_column_differs_only_by_source() {
+    fn sdk_mainnet_signatures() {
         let k = key();
         let gtc = order(1, true, "100", "100", false, "Gtc", None);
-        expect(&sign_digest(&k, &l1_digest(&gtc, 0, "a", None)), "0xd65369825a9df5d80099e513cce430311d7d26ddf477f5b3a33d2806b100d78e", "0x2b54116ff64054968aa237c20ca9ff68000f977c93289157748a3162b6ea940e", 28);
+        expect(&sign_with(&k, &gtc, 0, "a"), "0xd65369825a9df5d80099e513cce430311d7d26ddf477f5b3a33d2806b100d78e", "0x2b54116ff64054968aa237c20ca9ff68000f977c93289157748a3162b6ea940e", 28);
+        let cloid = order(1, true, "100", "100", false, "Gtc", Some("0x00000000000000000000000000000001"));
+        expect(&sign_with(&k, &cloid, 0, "a"), "0x41ae18e8239a56cacbc5dad94d45d0b747e5da11ad564077fcac71277a946e3", "0x3c61f667e747404fe7eea8f90ab0e76cc12ce60270438b2058324681a00116da", 27);
+        let dummy = map(vec![("type", s("dummy")), ("num", Val::Int(100_000_000_000))]);
+        expect(&sign_with(&k, &dummy, 0, "a"), "0x53749d5b30552aeb2fca34b530185976545bb22d0b3ce6f62e31be961a59298", "0x755c40ba9bf05223521753995abb2f73ab3229be8ec921f350cb447e384d8ed8", 27);
+        let vault: [u8; 20] = hex::decode("1719884eb866cb12b2287399b15f7db5e7d775ea").unwrap().try_into().unwrap();
+        expect(&sign_digest(&k, &l1_digest(&dummy, 0, "a", Some(vault))), "0x3c548db75e479f8012acf3000ca3a6b05606bc2ec0c29c50c515066a326239", "0x4d402be7396ce74fbba3795769cda45aec00dc3125a984f2a9f23177b190da2c", 28);
+        let tpsl = map(vec![
+            ("type", s("order")),
+            ("orders", Val::Arr(vec![map(vec![
+                ("a", Val::Int(1)), ("b", Val::Bool(true)), ("p", s("100")), ("s", s("100")), ("r", Val::Bool(false)),
+                ("t", map(vec![("trigger", map(vec![("isMarket", Val::Bool(true)), ("triggerPx", s("103")), ("tpsl", s("sl"))]))])),
+            ])])),
+            ("grouping", s("na")),
+        ]);
+        expect(&sign_with(&k, &tpsl, 0, "a"), "0x98343f2b5ae8e26bb2587daad3863bc70d8792b09af1841b6fdd530a2065a3f9", "0x6b5bb6bb0633b710aa22b721dd9dee6d083646a5f8e581a20b545be6c1feb405", 27);
+    }
+
+    /// Generated with hyperliquid-python-sdk 0.24.1 (`sign_l1_action(..., is_mainnet=True)`, the
+    /// SDK test key): the order a mainnet fire sends (BTC is asset 0 on mainnet), and the testnet
+    /// close's action under the mainnet source. The action hash does not depend on the venue.
+    #[test]
+    fn sdk_generated_mainnet_fire() {
+        let k = key();
+        let fire = order_action(&Order { asset: 0, is_buy: false, px_e8: e8("85500"), sz_e8: e8("0.00123"), reduce_only: true });
+        assert_eq!(hex::encode(action_hash(&fire, 1_733_000_000_000, None)), "64255af6b2cc41de3c6e2ff71c67ad1d38de8772214e107505afedc8126c8403");
+        expect(&sign_with(&k, &fire, 1_733_000_000_000, "a"), "0x3babdb6096e389f0e1e51f28f055989005d6f3fce2b49d4cc4a8b96278997e99", "0x740020a18a41000bf9719ac9371a14474bb79e481611074604166e947fc6330f", 27);
+        let close = order_action(&Order { asset: 3, is_buy: false, px_e8: e8("91234"), sz_e8: e8("0.00123"), reduce_only: true });
+        assert_eq!(hex::encode(action_hash(&close, 1_733_000_000_000, None)), "bd0a5c7298a6321b77ecb76f3ea4567ca99504b63063baceeddd1906b9f8eca7");
+        expect(&sign_with(&k, &close, 1_733_000_000_000, "a"), "0xec90b8f226d3523bbb441557e1378624d54dd89b54cf32ae4a7a4428bcd1b803", "0x2bb7d904ee313d9a2b364bdfa15dd43bf993a1033d854a0ae63fb10a776cc408", 27);
+    }
+
+    /// `sign_l1`, the one signer the fire path uses, signs for the profile the image was built
+    /// for: run under each feature set (none, `staging`, `mainnet`) it lands in that venue's column.
+    #[test]
+    fn sign_l1_signs_for_the_active_venue() {
+        use crate::{config::ACTIVE, network::Hl};
+        let k = key();
+        let gtc = order(1, true, "100", "100", false, "Gtc", None);
+        let (r, s_, v) = match ACTIVE.hl {
+            Hl::Testnet => ("0x82b2ba28e76b3d761093aaded1b1cdad4960b3af30212b343fb2e6cdfa4e3d54", "0x6b53878fc99d26047f4d7e8c90eb98955a109f44209163f52d8dc4278cbbd9f5", 27),
+            Hl::Mainnet => ("0xd65369825a9df5d80099e513cce430311d7d26ddf477f5b3a33d2806b100d78e", "0x2b54116ff64054968aa237c20ca9ff68000f977c93289157748a3162b6ea940e", 28),
+        };
+        expect(&sign_l1(&k, &gtc, 0), r, s_, v);
+        assert_eq!(SOURCE, if ACTIVE.hl == Hl::Mainnet { "a" } else { "b" });
+        assert_eq!(ACTIVE.name == "devnet", ACTIVE.hl == Hl::Testnet, "only devnet signs for testnet");
     }
 
     #[test]
@@ -450,9 +525,9 @@ mod tests {
         // The reduce-only IOC close the watcher's fires look like.
         let close = order_action(&Order { asset: 3, is_buy: false, px_e8: e8("91234"), sz_e8: e8("0.00123"), reduce_only: true });
         assert_eq!(hex::encode(action_hash(&close, 1_733_000_000_000, None)), "bd0a5c7298a6321b77ecb76f3ea4567ca99504b63063baceeddd1906b9f8eca7");
-        expect(&sign_l1(&k, &close, 1_733_000_000_000), "0x58d2af243c13531c615caa22c59aa5f374a964210c7a5aa0a47d6b71e327bf50", "0x51727d452ee25bd46dd3a6653be617eda0cfd810871d45a283f00cea59864abc", 27);
+        expect(&sign_with(&k, &close, 1_733_000_000_000, "b"), "0x58d2af243c13531c615caa22c59aa5f374a964210c7a5aa0a47d6b71e327bf50", "0x51727d452ee25bd46dd3a6653be617eda0cfd810871d45a283f00cea59864abc", 27);
         let cancel = map(vec![("type", s("cancel")), ("cancels", Val::Arr(vec![map(vec![("a", Val::Int(3)), ("o", Val::Int(123_456_789))])]))]);
-        expect(&sign_l1(&k, &cancel, 1_733_000_000_001), "0x788d04e6b1cea307e665cbccf95cfa99ebdf1fc696303d5f14509d025bc87935", "0x782db179a03139fac10d2fb0fa599016f6d466a8bd54add408ef87658a891cbd", 27);
+        expect(&sign_with(&k, &cancel, 1_733_000_000_001, "b"), "0x788d04e6b1cea307e665cbccf95cfa99ebdf1fc696303d5f14509d025bc87935", "0x782db179a03139fac10d2fb0fa599016f6d466a8bd54add408ef87658a891cbd", 27);
     }
 
     #[test]
@@ -527,5 +602,15 @@ mod tests {
         assert_eq!(parse_e8(""), None);
         assert_eq!(parse_e8("-1"), None);
         assert_eq!(parse_e8("1e5"), None);
+    }
+
+    #[test]
+    fn meta_asset_ids_are_universe_indexes() {
+        let v: serde_json::Value = serde_json::from_str(r#"{"universe":[{"name":"BTC","szDecimals":5},{"name":"ETH","szDecimals":4},{"name":"X"},{"name":"SOL","szDecimals":2}]}"#).unwrap();
+        let m = Meta::parse(&v).unwrap();
+        assert_eq!((m.asset["BTC"], m.asset["ETH"], m.asset["SOL"]), (0, 1, 3), "the index counts entries the parser skips");
+        assert_eq!(m.sz_decimals["SOL"], 2);
+        assert!(!m.asset.contains_key("X"));
+        assert!(Meta::parse(&serde_json::json!({})).is_none());
     }
 }

@@ -5,6 +5,9 @@
 use base64::Engine;
 use ion_watcher::{
     accounts::{parse_config, parse_secret, parse_stop, SECRET_STORED, STOP_LIVE},
+    config::ACTIVE,
+    hl::Meta,
+    network::Hl,
     keys::{open_pair, Seed},
     rescue::RescueCipher,
     state::{Core, StopPlain},
@@ -75,10 +78,24 @@ fn devnet_accounts_drive_the_core_to_armed() {
     let cfg = parse_config(&data(&f, "config")).expect("Config layout");
     assert_eq!(cfg.watcher_x25519, h32(&f["test_x25519_pub"]));
     assert_eq!(cfg.coins.first().map(|c| (c.name.as_str(), c.hl_asset)), Some(("BTC", 3)));
+    // The venue's meta as testnet serves it (BTC is asset 3 there).
+    let names: Vec<String> = cfg.coins.iter().map(|c| c.name.clone()).collect();
+    let ids: Vec<u32> = cfg.coins.iter().map(|c| c.hl_asset).collect();
+    core.set_meta(Meta {
+        sz_decimals: names.iter().map(|n| (n.clone(), 5)).collect(),
+        asset: names.into_iter().zip(ids).collect(),
+    });
     core.on_config(cfg);
     core.on_secret(parse_secret(&data(&f, "secret")).unwrap());
     assert_eq!(core.secret_state(), "ready");
     let addr = bs58::decode(f["accounts"]["stop"]["address"].as_str().unwrap()).into_vec().unwrap().try_into().unwrap();
-    assert_eq!(core.on_stop(addr, parse_stop(&data(&f, "stop"))), None);
-    assert_eq!(core.armed(), 1);
+    if ACTIVE.hl == Hl::Testnet {
+        assert_eq!(core.on_stop(addr, parse_stop(&data(&f, "stop"))), None);
+        assert_eq!(core.armed(), 1);
+    } else {
+        // A staging or mainnet image refuses this real devnet Config: its asset ids are testnet's.
+        assert_eq!(core.on_stop(addr, parse_stop(&data(&f, "stop"))), Some("coin refused"));
+        assert_eq!(core.armed(), 0);
+        assert!(core.refused_coins().iter().any(|(c, _)| c == "BTC"));
+    }
 }

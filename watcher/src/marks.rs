@@ -2,7 +2,6 @@
 //! firing over a kept-alive HTTPS connection to POST /exchange.
 
 use std::{
-    collections::HashMap,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -34,14 +33,10 @@ pub struct FiredReport {
     pub err_kind: Option<String>,
 }
 
-/// szDecimals per coin from /info meta (the venue is trusted for its own lot sizes).
-pub async fn load_sz_decimals(http: &mut Http) -> Result<HashMap<String, u32>, String> {
+/// The venue's perp list (lot sizes and asset ids) from /info meta.
+pub async fn load_meta(http: &mut Http) -> Result<hl::Meta, String> {
     let v = http.read_json("/info", json!({"type": "meta"}).to_string(), 4 << 20).await?;
-    let uni = v.get("universe").and_then(Value::as_array).ok_or("meta without universe")?;
-    Ok(uni
-        .iter()
-        .filter_map(|a| Some((a.get("name")?.as_str()?.to_string(), a.get("szDecimals")?.as_u64()? as u32)))
-        .collect())
+    hl::Meta::parse(&v).ok_or_else(|| "meta without universe".to_string())
 }
 
 /// Reads the venue's answer to one order: (ok, oid, err_kind).

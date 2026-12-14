@@ -4,7 +4,7 @@ version = "0.2.0"
 edition = "2021"
 rust-version = "1.85"
 publish = false
-description = "Ion G2 watcher: a Nitro Enclave that holds sealed stops in memory and fires them on Hyperliquid testnet"
+description = "Ion watcher: a Nitro Enclave that holds sealed stops in memory and fires them on Hyperliquid"
 
 [lib]
 path = "src/lib.rs"
@@ -17,6 +17,10 @@ path = "src/main.rs"
 # Dev builds on a Mac: plain TCP instead of vsock and no Nitro Secure Module. The enclave image is
 # built without it (see Dockerfile), so PCR0 never covers these paths.
 local = ["tokio/net"]
+# The network profile baked into the image (src/config.rs, src/network.rs). Neither: devnet
+# (Solana devnet, Hyperliquid testnet). One image serves one profile; both at once do not compile.
+staging = []
+mainnet = []
 
 [dependencies]
 # Rescue (Arcium's cipher) over the curve25519 base field.

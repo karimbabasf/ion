@@ -1,0 +1,32 @@
+{
+  "what": "Measurements of the Ion watcher enclave image for the mainnet profile (Solana mainnet-beta, Hyperliquid mainnet). Non-debug runs only; debug mode reports all-zero PCRs.",
+  "network": "mainnet",
+  "placeholder": true,
+  "placeholder_note": "Built with a placeholder config: the mainnet MXE is not initialized yet (mxe_x25519 null in config/networks.json), so this image refuses to run until the mainnet MXE key is baked. Baking the key changes the binary and therefore PCR0: clients must pin the measurements of that later build, not these.",
+  "program_id": "ASBMKAvf1TUFLTGYreLryBrcr2irVg582y2hqNy2xGtn",
+  "mxe_x25519": null,
+  "source": {
+    "watcher_src_tree": "b7cf564a3db660dbe2390f940c7efa42a61aa489",
+    "cargo_toml_blob": "05359b3aed7e0ab5a3fc4dba5222b6a587720e79",
+    "cargo_lock_blob": "40a8b2733e4a4c7138e39e1ba40560f530c54ada",
+    "dockerfile_blob": "31fadaf5978aa9f4385d3ef7df16e0149b3c2b05",
+    "check": "git rev-parse <commit>:watcher/src (and :watcher/Cargo.toml, :watcher/Cargo.lock, :watcher/Dockerfile) must print these."
+  },
+  "build": [
+    "watcher/scripts/build-image.sh mainnet   (Mac, Docker 29.5.3, buildx v0.34.1: docker buildx build --no-cache --pull=false --platform linux/arm64 --build-arg SOURCE_DATE_EPOCH=0 --build-arg PROFILE=mainnet --output type=docker,name=ion-watcher:mainnet,dest=out/ion-watcher-mainnet-image.tar,rewrite-timestamp=true .)",
+    "watcher/host/build-eif.sh <tar> <eif> ion-watcher:mainnet   (Nitro host, Docker 25.0.14: docker load -i <tar>; nitro-cli build-enclave --docker-uri ion-watcher:mainnet --output-file <eif>)"
+  ],
+  "base_image": "rust@sha256:a41f7740f8b45d45795624eec13a8b42263cc700f19f7e4e86e04d3dda08a479",
+  "image_tar_sha256": "68fe0d66e315e3bd99155e18e5bb73284ddb7cacc6b86a065865a8c00ee2b271",
+  "image_config_digest": "sha256:5fcef34054dc49e4fbfcec0979e59a8a8ac122a043345bcafb302009affb3773",
+  "binary_sha256": "8ec61ded388c94786232c77bb34c2879b7567dceed4f83758d6c464f557557fd",
+  "binary_bytes": 2494808,
+  "nitro_cli": "1.5.4",
+  "reproduced": "Two builds from a clean cache (docker builder prune -af between them) gave the same image tar; an EIF built from each gave the same PCR0, PCR1 and PCR2. Compare PCRs, never EIF file hashes (build time sits in an unmeasured section).",
+  "measurements": {
+    "HashAlgorithm": "Sha384",
+    "PCR0": "7e0daf43b4d66abae7f451bb5fc8b9b307fc7f33e015531f483dfcedf30cd7cbeff5d02c3fbc346de674bffcbba887fd",
+    "PCR1": "3b4a7e1b5f13c5a1000b3ed32ef8995ee13e9876329f9bc72650b918329ef9cf4e2e4d1e1e37375dab0ba56ba0974d03",
+    "PCR2": "1458de9e6f47d6ab785662b800a7106273c058b144db8292c3595b147bc4cbdd0fe9c3ec2a01828f1e5a6ab4f2736bca"
+  }
+}

@@ -3,11 +3,12 @@
   "program_id": "BR8jULqULpPBtWS7gSqQRdBk87LcSYyVYg9QA3ZohauU",
   "mxe_x25519": "d22d581b2b17fa2108f0a24b158610e79b0e29e2a13db9bda3c4e060d9d3587e",
   "source": {
-    "commit": "6cbe1f3",
+    "commit": "6a8ce07",
     "watcher_src_tree": "6422c47138ac8beccbcb40ee14c5a067945abe98",
     "cargo_toml_blob": "7c32d25ea40f93d40baef3c9777e80e7ffc2cead",
     "cargo_lock_blob": "40a8b2733e4a4c7138e39e1ba40560f530c54ada",
-    "check": "git rev-parse HEAD:watcher/src (and :watcher/Cargo.toml, :watcher/Cargo.lock) must print these; the Dockerfile sends only those to the build"
+    "check": "git rev-parse 6a8ce07:watcher/src (and :watcher/Cargo.toml, :watcher/Cargo.lock) must print these; the Dockerfile sends only those to the build. Later commits change watcher/src: this file stays the record of the running devnet image until it is rebuilt.",
+    "note": "Main commit (fix round B squash, sha after the 2026-12-13 history scrub) whose watcher tree, Cargo.toml and Cargo.lock are the hashes above; the build ran from branch commit 6cbe1f3 with the same tree."
   },
   "build": [
     "watcher/scripts/build-image.sh   (Mac, Docker 29.5.3, buildx v0.34.1: docker buildx build --no-cache --pull=false --platform linux/arm64 --build-arg SOURCE_DATE_EPOCH=0 --output type=docker,name=ion-watcher:g2,dest=out/ion-watcher-image.tar,rewrite-timestamp=true .)",
