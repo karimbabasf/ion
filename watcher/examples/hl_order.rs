@@ -75,6 +75,7 @@ async fn mark(coin: &str) -> (u64, u64) {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    assert_eq!(ion_watcher::config::ACTIVE.name, "devnet", "hl_order trades on testnet only: build it without the staging or mainnet feature");
     // 1. The approveAgent signer must reproduce the SDK vector before it touches the network.
     let sdk = SigningKey::from_slice(&hex::decode("0123456789012345678901234567890123456789012345678901234567890123").unwrap()).unwrap();
     let vec_agent: [u8; 20] = hex::decode("5e9ee1089755c3435139848e47e6635505d5a13a").unwrap().try_into().unwrap();
@@ -94,7 +95,7 @@ async fn main() {
     let mxe = StaticSecret::random_from_rng(OsRng);
     let mut core = Core::new(StaticSecret::random_from_rng(OsRng), PublicKey::from(&mxe).to_bytes());
     let mut info = Http::new(&net::HYPERLIQUID);
-    core.set_sz_decimals(marks::load_sz_decimals(&mut info).await.expect("meta"));
+    core.set_meta(marks::load_meta(&mut info).await.expect("meta"));
     let me = core.x25519_pub;
     core.on_config(parse_config(&build::config(me, 1, &[("BTC", 3)])).unwrap());
     core.on_sweep(Instant::now()); // stands in for a chain sweep: fires need fresh chain data

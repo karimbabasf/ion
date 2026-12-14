@@ -31,7 +31,10 @@ fn offer_json(o: &StoreSecretOffer) -> Value {
 }
 
 pub fn hello(core: &Core) -> Value {
-    let mut m = json!({"type": "hello", "x25519": hex::encode(core.x25519_pub), "secret_state": core.secret_state()});
+    // `network` and `hl` name the profile baked into this image, so a relayer for another network
+    // can refuse it on sight (the PCR pin refuses it anyway).
+    let mut m = json!({"type": "hello", "x25519": hex::encode(core.x25519_pub), "secret_state": core.secret_state(),
+        "network": crate::config::ACTIVE.name, "hl": crate::config::ACTIVE.hl.name()});
     if let Some(o) = core.offer() {
         m["store_secret"] = offer_json(o);
     }
@@ -60,11 +63,14 @@ pub fn hello_update(core: &Core, last: &mut Value) -> Option<Value> {
 
 /// `mark_age_ms` is the age of each coin's last applied mark by Hyperliquid's clock, so a host
 /// that delays the stream shows up here instead of hiding behind fresh local receive times.
+/// `refused` names the Config coins whose asset id the image, the program and the venue do not
+/// agree on (`Core::coin_asset`); stops on them never arm. Normally empty.
 pub fn heartbeat(core: &Core, seq: u64, now: u64) -> Value {
     let ages: serde_json::Map<String, Value> = core.mark_ages(now).into_iter().map(|(c, age)| (c, json!(age))).collect();
     let ids: Vec<String> = core.armed_ids().iter().map(hex::encode).collect();
     json!({"type": "hb", "seq": seq, "ts": now, "x25519": hex::encode(core.x25519_pub),
-        "stops": ids.len(), "ids": ids, "secret_state": core.secret_state(), "mark_age_ms": ages})
+        "stops": ids.len(), "ids": ids, "secret_state": core.secret_state(), "mark_age_ms": ages,
+        "refused": core.refused_coins().into_iter().map(|(c, _)| c).collect::<Vec<_>>()})
 }
 
 pub fn fired(r: &FiredReport) -> Value {
@@ -246,6 +252,8 @@ mod tests {
         let c = core();
         let h = hello(&c.lock().unwrap());
         assert_eq!(h["secret_state"], "offered");
+        assert_eq!(h["network"], crate::config::ACTIVE.name);
+        assert_eq!(h["hl"], crate::config::ACTIVE.hl.name());
         assert_eq!(h["store_secret"]["cts"].as_array().unwrap().len(), 2);
         assert_eq!(h["store_secret"]["nonce"].as_str().unwrap().len(), 32);
     }
@@ -280,7 +288,8 @@ mod tests {
         let c = core();
         let hb = heartbeat(&c.lock().unwrap(), 7, 1_700_000_000_000);
         let keys: Vec<&str> = hb.as_object().unwrap().keys().map(|k| k.as_str()).collect();
-        assert_eq!(keys.len(), 8, "{keys:?}");
+        assert_eq!(keys.len(), 9, "{keys:?}");
+        assert_eq!(hb["refused"], json!(["BTC"]), "no venue meta loaded in this test, so BTC is unverified");
         assert_eq!(hb["mark_age_ms"]["BTC"], Value::Null);
         assert_eq!(hb["stops"], 0);
         assert_eq!(hb["ids"], json!([]));

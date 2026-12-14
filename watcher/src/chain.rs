@@ -1,4 +1,4 @@
-//! Solana devnet reads, done by the enclave itself over TLS (never through the relayer, whose
+//! Solana reads (the profile's cluster), done by the enclave itself over TLS (never through the relayer, whose
 //! data would be malleable): getProgramAccounts sweeps plus a programSubscribe stream.
 
 use std::{
@@ -48,6 +48,14 @@ async fn accounts_of(http: &mut Http, name: &str) -> Result<Vec<([u8; 32], Vec<u
         .iter()
         .filter_map(|a| Some((pubkey_bytes(a.get("pubkey")?.as_str()?)?, account_data(a.get("account")?)?)))
         .collect())
+}
+
+/// The cluster's genesis hash (getGenesisHash). Checked against the profile before any account
+/// is read: the same program id can exist on devnet and mainnet.
+pub async fn genesis_hash(http: &mut Http) -> Result<String, String> {
+    let body = json!({"jsonrpc": "2.0", "id": 1, "method": "getGenesisHash"});
+    let v = http.read_json("/", body.to_string(), 4096).await?;
+    v.get("result").and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("rpc error: {}", v.get("error").unwrap_or(&Value::Null)))
 }
 
 /// Stats from the last sweep, for logs and the boot evidence line.

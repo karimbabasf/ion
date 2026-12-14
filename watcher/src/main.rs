@@ -50,7 +50,14 @@ fn check_clock(_: &[u8; 32]) {}
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    log!("boot: ion-watcher {} placeholder_config={} program={}", env!("CARGO_PKG_VERSION"), config::PLACEHOLDER, config::PROGRAM_ID);
+    let p = config::ACTIVE;
+    log!("boot: ion-watcher {} network={} hl={} solana={} program={} placeholder_config={}", env!("CARGO_PKG_VERSION"), p.name, p.hl.name(), p.solana.name(), p.program_id, p.placeholder);
+    if p.placeholder {
+        // A profile whose program is not deployed yet: no key, no hello, nothing signed. The image
+        // exists to be measured, never to run.
+        log!("boot: placeholder config, refusing to run");
+        std::future::pending::<()>().await;
+    }
     let secret = StaticSecret::random_from_rng(OsRng);
     let core = Core::new(secret, config::MXE_X25519);
     let pubkey = core.x25519_pub;
@@ -60,10 +67,10 @@ async fn main() {
 
     let mut info = Http::new(&net::HYPERLIQUID);
     loop {
-        match marks::load_sz_decimals(&mut info).await {
-            Ok(m) if !m.is_empty() => {
-                log!("boot: hyperliquid meta, {} perps", m.len());
-                core.lock().unwrap().set_sz_decimals(m);
+        match marks::load_meta(&mut info).await {
+            Ok(m) if !m.asset.is_empty() => {
+                log!("boot: hyperliquid {} meta, {} perps", p.hl.name(), m.asset.len());
+                core.lock().unwrap().set_meta(m);
                 break;
             }
             Ok(_) => log!("boot: empty hyperliquid meta"),
@@ -74,10 +81,27 @@ async fn main() {
     drop(info);
 
     let mut rpc = Http::new(&net::SOLANA);
+    // The cluster must be the profile's before any account is read (see network::Solana).
+    loop {
+        match chain::genesis_hash(&mut rpc).await {
+            Ok(g) if g == p.solana.genesis_hash() => {
+                log!("boot: solana {} genesis {g}", p.solana.name());
+                break;
+            }
+            Ok(g) => {
+                log!("boot: solana genesis {g} is not {}; refusing to run", p.solana.name());
+                std::future::pending::<()>().await;
+            }
+            Err(e) => log!("boot: getGenesisHash failed: {e}"),
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
     loop {
         match chain::sweep(&mut rpc, &core).await {
             Ok(s) => {
-                log!("boot: getProgramAccounts config={} secret={} stops={} armed={} in {} ms; secret_state={}", s.config, s.secret, s.stops, s.armed, s.ms, core.lock().unwrap().secret_state());
+                let c = core.lock().unwrap();
+                log!("boot: getProgramAccounts config={} secret={} stops={} armed={} in {} ms; secret_state={}; refused coins {:?}", s.config, s.secret, s.stops, s.armed, s.ms, c.secret_state(), c.refused_coins());
+                drop(c);
                 break;
             }
             Err(e) => log!("boot: chain sweep failed: {e}"),

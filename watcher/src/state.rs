@@ -8,6 +8,7 @@ use k256::ecdsa::SigningKey;
 use x25519_dalek::{PublicKey, StaticSecret};
 
 use crate::accounts::{ConfigAccount, SecretAccount, StopAccount, SECRET_EMPTY, SECRET_STORED, STOP_LIVE};
+use crate::config::ACTIVE;
 use crate::hl;
 use crate::keys::{open_pair, Seed, StoreSecretOffer};
 use crate::rescue::RescueCipher;
@@ -127,7 +128,8 @@ pub struct Core {
     confirmed: bool,
     stops: HashMap<[u8; 32], Tracked>,
     fired: HashSet<[u8; 16]>,
-    sz_decimals: HashMap<String, u32>,
+    /// The venue's perp list: lot sizes and asset ids (hl::Meta).
+    meta: hl::Meta,
     last_nonce: u64,
     /// Start of the last sweep that read Config, Secret and every Stop.
     last_sweep: Option<Instant>,
@@ -154,7 +156,7 @@ impl Core {
             confirmed: false,
             stops: HashMap::new(),
             fired: HashSet::new(),
-            sz_decimals: HashMap::new(),
+            meta: hl::Meta::default(),
             last_nonce: 0,
             last_sweep: None,
             clock_ms: None,
@@ -237,8 +239,33 @@ impl Core {
         coins.iter().enumerate().map(|(i, c)| (c.name.clone(), self.mark_ms.get(&i).map(|t| now_ms.saturating_sub(*t)))).collect()
     }
 
-    pub fn set_sz_decimals(&mut self, m: HashMap<String, u32>) {
-        self.sz_decimals = m;
+    pub fn set_meta(&mut self, m: hl::Meta) {
+        self.meta = m;
+    }
+
+    /// The Hyperliquid asset a stop on Config coin `idx` trades, once three sources agree: the
+    /// program's Config (name and hl_asset), the coin this image's profile pins at that index, and
+    /// the venue's own meta. Asset ids differ between the venues (BTC is 3 on testnet, 0 on
+    /// mainnet), so a disagreement means a deployment for another network or a reordered coin
+    /// list; the coin then never arms and never fires, because the order would land on another
+    /// market.
+    pub fn coin_asset(&self, idx: usize) -> Result<u32, &'static str> {
+        let c = self.config.as_ref().and_then(|cfg| cfg.coins.get(idx)).ok_or("coin not in config")?;
+        let pin = ACTIVE.coin(idx as u8).ok_or("coin not pinned in this image")?;
+        if pin.name != c.name || pin.hl_asset != c.hl_asset {
+            return Err("config differs from the image's coin pins");
+        }
+        match self.meta.asset.get(&c.name) {
+            Some(a) if *a == c.hl_asset => Ok(*a),
+            Some(_) => Err("asset id differs from the venue's"),
+            None => Err("venue does not list the coin"),
+        }
+    }
+
+    /// Config coins this image refuses to trade, with the reason (logs and heartbeat `refused`).
+    pub fn refused_coins(&self) -> Vec<(String, &'static str)> {
+        let coins = self.config.as_ref().map(|c| c.coins.as_slice()).unwrap_or_default();
+        coins.iter().enumerate().filter_map(|(i, c)| self.coin_asset(i).err().map(|e| (c.name.clone(), e))).collect()
     }
 
     pub fn on_config(&mut self, c: ConfigAccount) {
@@ -343,6 +370,10 @@ impl Core {
             self.stops.remove(&addr);
             return Some("not reduce-only");
         }
+        if self.coin_asset(plain.coin as usize).is_err() {
+            self.stops.remove(&addr);
+            return Some("coin refused");
+        }
         let signer = self.seed().map(|s| s.trade_key(plain.key_id));
         let not_before_ms = (a.created_at.max(0) as u64 + 1).saturating_mul(1000);
         self.stops.insert(addr, Tracked { id: a.id, epoch: a.sealed_epoch, sealed, plain, signer, not_before_ms });
@@ -366,7 +397,7 @@ impl Core {
         }
         let Some(cfg) = &self.config else { return vec![] };
         let Some(idx) = cfg.coins.iter().position(|c| c.name == coin) else { return vec![] };
-        let asset = cfg.coins[idx].hl_asset;
+        let Ok(asset) = self.coin_asset(idx) else { return vec![] };
         // A delayed stream (stale date) or a lagging server after a reconnect (older than a mark
         // already applied) is not acted on.
         if now_ms.saturating_sub(mark_ms) > MARK_MAX_AGE_MS || self.mark_ms.get(&idx).is_some_and(|t| mark_ms < *t) {
@@ -379,7 +410,7 @@ impl Core {
             .filter(|(_, t)| t.signer.is_some() && t.plain.coin as usize == idx && mark_ms >= t.not_before_ms && t.plain.crossed(mark_e8))
             .map(|(a, _)| *a)
             .collect();
-        let szd = self.sz_decimals.get(coin).copied();
+        let szd = self.meta.sz_decimals.get(coin).copied();
         let mut out = Vec::new();
         for addr in hits {
             let t = self.stops.remove(&addr).unwrap();
@@ -441,12 +472,26 @@ mod tests {
         StopPlain { key_id: 77, coin: 0, is_buy: false, above: false, reduce_only: true, trigger: 90_000 * 100_000_000, size: 123_456 }
     }
 
+    /// The active profile's asset id for Config coin `index` (BTC 0, ETH 1), so every test runs
+    /// unchanged under each feature set.
+    fn asset(index: u8) -> u32 {
+        ACTIVE.coin(index).unwrap().hl_asset
+    }
+
+    /// The venue's meta as the enclave reads it: lot sizes, and BTC and ETH at their pinned ids.
+    fn meta(btc: u32, eth: u32) -> hl::Meta {
+        hl::Meta {
+            sz_decimals: [("BTC".to_string(), 5), ("ETH".to_string(), 4)].into(),
+            asset: [("BTC".to_string(), btc), ("ETH".to_string(), eth)].into(),
+        }
+    }
+
     fn setup() -> (Core, Mxe) {
         let mxe = Mxe::new();
         let mut core = Core::new(StaticSecret::from([0x11; 32]), mxe.public);
-        core.set_sz_decimals([("BTC".to_string(), 5), ("ETH".to_string(), 4)].into());
+        core.set_meta(meta(asset(0), asset(1)));
         let me = core.x25519_pub;
-        core.on_config(parse_config(&build::config(me, 3, &[("BTC", 3), ("ETH", 4)])).unwrap());
+        core.on_config(parse_config(&build::config(me, 3, &[("BTC", asset(0)), ("ETH", asset(1))])).unwrap());
         core.on_sweep(Instant::now());
         (core, mxe)
     }
@@ -649,8 +694,10 @@ mod tests {
         assert!(body.contains(r#""nonce":1700000000000"#));
         // The signature recovers to the trade key the seed derives for key_id 77.
         let v: serde_json::Value = serde_json::from_str(body).unwrap();
-        let action = crate::hl::order_action(&crate::hl::Order { asset: 3, is_buy: false, px_e8: 85_500 * 100_000_000, sz_e8: 123_000, reduce_only: true });
-        let digest = crate::hl::l1_digest(&action, 1_700_000_000_000, "b", None);
+        let action = crate::hl::order_action(&crate::hl::Order { asset: asset(0), is_buy: false, px_e8: 85_500 * 100_000_000, sz_e8: 123_000, reduce_only: true });
+        assert!(body.contains(&format!(r#""a":{},"#, asset(0))), "the profile's BTC asset id: {body}");
+        // Signed for the image's venue: source "b" on devnet, "a" on staging and mainnet.
+        let digest = crate::hl::l1_digest(&action, 1_700_000_000_000, crate::hl::SOURCE, None);
         let sig = k256::ecdsa::Signature::from_slice(&[hex::decode(&v["signature"]["r"].as_str().unwrap()[2..]).unwrap(), hex::decode(&v["signature"]["s"].as_str().unwrap()[2..]).unwrap()].concat()).unwrap();
         let recid = k256::ecdsa::RecoveryId::from_byte(v["signature"]["v"].as_u64().unwrap() as u8 - 27).unwrap();
         let vk = k256::ecdsa::VerifyingKey::recover_from_prehash(&digest, &sig, recid).unwrap();
@@ -790,5 +837,47 @@ mod tests {
         let f = core.on_mark("BTC", 1, NOW, NOW);
         assert_eq!(f[0].body.as_ref().err(), Some(&"size_rounds_to_zero"));
         assert!(core.on_mark("BTC", 1, NOW, NOW).is_empty());
+    }
+
+    /// Mainnet blocker 8 (check hl_asset against the venue's meta), and the mixed-network case it
+    /// stands for: a Config written for the other venue (BTC 3 is testnet's id; on mainnet it is
+    /// another market), a venue whose meta disagrees, or a reordered coin list. The coin is
+    /// refused: its stops never arm and a crossing mark sends nothing. The other coin still works.
+    #[test]
+    fn a_coin_whose_asset_id_disagrees_never_arms_or_fires() {
+        let other_venue = if asset(0) == 3 { 0 } else { 3 };
+        for (case, cfg_btc, venue_btc) in [("config from the other venue", other_venue, asset(0)), ("venue meta disagrees", asset(0), other_venue)] {
+            let (mut core, mxe) = setup();
+            core.set_meta(meta(venue_btc, asset(1)));
+            let me = core.x25519_pub;
+            core.on_config(parse_config(&build::config(me, 3, &[("BTC", cfg_btc), ("ETH", asset(1))])).unwrap());
+            ready(&mut core, &mxe);
+            assert!(core.coin_asset(0).is_err(), "{case}");
+            assert_eq!(core.refused_coins().len(), 1, "{case}: only BTC");
+            assert_eq!(core.refused_coins()[0].0, "BTC", "{case}");
+            assert_eq!(core.on_stop([1; 32], Some(stop_account(&core, &mxe, 1, &btc_stop(), 555, 0))), Some("coin refused"), "{case}");
+            assert!(core.on_mark("BTC", 1, NOW, NOW).is_empty(), "{case}: nothing sent");
+            let eth = StopPlain { coin: 1, ..btc_stop() };
+            assert_eq!(core.on_stop([2; 32], Some(stop_account(&core, &mxe, 2, &eth, 556, 0))), None, "{case}: ETH still arms");
+            assert_eq!(core.on_mark("ETH", 1, NOW, NOW).len(), 1, "{case}");
+        }
+        // Coins swapped in Config: both names sit at the wrong index for this image's pins.
+        let (mut core, _) = setup();
+        let me = core.x25519_pub;
+        core.on_config(parse_config(&build::config(me, 3, &[("ETH", asset(1)), ("BTC", asset(0))])).unwrap());
+        assert_eq!(core.refused_coins().len(), 2);
+        // No meta loaded yet: nothing is verified, nothing trades.
+        let (mut core, _) = setup();
+        core.set_meta(hl::Meta::default());
+        assert_eq!(core.refused_coins().len(), 2);
+    }
+
+    #[test]
+    fn a_matching_deployment_refuses_no_coin() {
+        let (core, _) = setup();
+        assert!(core.refused_coins().is_empty());
+        assert_eq!(core.coin_asset(0), Ok(asset(0)));
+        assert_eq!(core.coin_asset(1), Ok(asset(1)));
+        assert!(core.coin_asset(2).is_err(), "not in this Config");
     }
 }

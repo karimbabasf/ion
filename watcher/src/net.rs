@@ -12,6 +12,8 @@ use hyper_util::rt::TokioIo;
 use rustls::pki_types::ServerName;
 use tokio_rustls::{client::TlsStream, TlsConnector};
 
+use crate::config::ACTIVE;
+
 pub struct Endpoint {
     /// TLS server name and HTTP Host.
     pub host: &'static str,
@@ -19,10 +21,13 @@ pub struct Endpoint {
     pub vsock_port: u32,
 }
 
-pub const HYPERLIQUID: Endpoint = Endpoint { host: "api.hyperliquid-testnet.xyz", vsock_port: 8443 };
-pub const SOLANA: Endpoint = Endpoint { host: "api.devnet.solana.com", vsock_port: 8899 };
-/// The relayer's control listener, through the parent's vsock-proxy to 127.0.0.1:7000.
-pub const CONTROL_VSOCK_PORT: u32 = 7000;
+/// The active profile's Hyperliquid venue (config::ACTIVE): testnet for devnet, mainnet otherwise.
+pub const HYPERLIQUID: Endpoint = Endpoint { host: ACTIVE.hl.host(), vsock_port: ACTIVE.hl.vsock_port() };
+/// The active profile's Solana cluster.
+pub const SOLANA: Endpoint = Endpoint { host: ACTIVE.solana.host(), vsock_port: ACTIVE.solana.vsock_port() };
+/// The relayer's control listener for this profile, through the parent's vsock-proxy to
+/// 127.0.0.1 on the same port.
+pub const CONTROL_VSOCK_PORT: u32 = ACTIVE.control_port;
 pub const PARENT_CID: u32 = 3;
 
 #[cfg(not(feature = "local"))]
@@ -43,7 +48,7 @@ async fn dial_raw(_port: u32, host: &str, tcp_port: u16) -> io::Result<Raw> {
 }
 
 pub async fn dial_control() -> io::Result<Raw> {
-    dial_raw(CONTROL_VSOCK_PORT, "127.0.0.1", 7000).await
+    dial_raw(CONTROL_VSOCK_PORT, "127.0.0.1", CONTROL_VSOCK_PORT as u16).await
 }
 
 // ring is deprecated in recent rustls for lacking post-quantum key exchange. What crosses these
