@@ -114,6 +114,11 @@ route("POST", "/backstop", async (b) => {
 });
 
 await listen(API_PORT);
-record("relayer_started", { relayer: chain.payer.toBase58(), api_port: API_PORT, control: process.env.ION_CONTROL === "1", coins: feeds.length });
+record("relayer_started", {
+  relayer: chain.payer.toBase58(), network: process.env.ION_NETWORK ?? "devnet", api_port: API_PORT,
+  control: process.env.ION_CONTROL === "1", coins: feeds.length,
+  // Operator only means set_watcher and store_secret wait for the offline admin (scripts/admin.ts).
+  role: (await chain.isAdmin()) ? "admin and operator" : "operator only",
+});
 
 process.on("unhandledRejection", (e) => record("unhandled", { err: errText(e) }));

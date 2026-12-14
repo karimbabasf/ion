@@ -82,8 +82,26 @@ export class Watcher {
     emit("hb", { seq: m.seq, x25519: m.x25519, attested: ours, stops: m.ids ?? null, n_stops: m.stops, secret_state: m.secret_state, clock_offset_ms: this.clockOffsetMs });
     // Healthy means armed: the attested key with its seed in hand (secret_state "ready"). An
     // enclave that lost its seed cannot fire, so its heartbeats leave the backstop to take over.
-    if (ours) { if (m.secret_state === "ready") this.#backstop.heartbeat(); }
-    else this.#maybeOnboard(m.x25519);
+    if (ours) {
+      if (m.secret_state === "ready") this.#backstop.heartbeat();
+      else this.#maybeSealSecret();
+    } else this.#maybeOnboard(m.x25519);
+  }
+
+  #sealTriedAt = 0;
+
+  /** A seed the admin stored after a reset (operator-only relayer): seal it to this epoch. */
+  #maybeSealSecret(): void {
+    if (this.#onboarding || Date.now() - this.#sealTriedAt < 15_000) return;
+    this.#sealTriedAt = Date.now();
+    this.#onboarding = (async () => {
+      const st = await this.#chain.watcherState();
+      if (st.x25519 !== this.attestedKey || st.secret !== "stored" || st.secretSealedEpoch === st.epoch) return;
+      const ss = await this.#chain.sealSecret();
+      record("secret_resealed", { x25519: st.x25519, epoch: st.epoch, sig: ss.callback_sig ?? "" });
+    })()
+      .catch((e) => record("seal_secret_error", { err: errText(e) }))
+      .finally(() => { this.#onboarding = undefined; });
   }
 
   fired(m: Fired): void {
@@ -132,6 +150,9 @@ export class Watcher {
   async #reseed(m: Hello): Promise<void> {
     const st = await this.#chain.watcherState();
     if (st.secret !== "empty" || st.x25519 !== m.x25519) { record("reseed_skipped", { secret: st.secret }); return; }
+    // Operator only: the admin stores the re-offered seed (scripts/admin.ts onboard); the
+    // heartbeat path seals it once it is stored.
+    if (!(await this.#chain.isAdmin())) { record("reseed_wait", { x25519: m.x25519, reason: "admin store_secret" }); return; }
     const t0 = Date.now();
     const { offer, doc } = await this.#attestedOffer(m.x25519);
     const store = await this.#storeOffer(m.x25519, offer, doc);
@@ -161,10 +182,51 @@ export class Watcher {
       });
   }
 
+  #awaiting: string | undefined;
+
+  /**
+   * Operator-only relayer (staging, mainnet): the offline admin attests the enclave itself, then
+   * runs set_watcher and store_secret (scripts/admin.ts onboard). This side waits until the chain
+   * names the key with a stored seed, attests it again, and does the operator part: seal_secret
+   * and reseal. Waiting is not a failure: every heartbeat looks again (two account reads).
+   */
+  async #onboardAsOperator(x25519: string, before: Awaited<ReturnType<Chain["watcherState"]>>): Promise<void> {
+    if (!this.control) throw new Error("no control channel");
+    if (before.x25519 !== x25519 || before.secret !== "stored") {
+      if (this.#awaiting !== x25519) {
+        this.#awaiting = x25519;
+        record("onboard_wait", { x25519, reason: "admin", chain_x25519: before.x25519, secret: before.secret });
+        emit("watcher", { onboarded: false, awaiting_admin: true, x25519 });
+      }
+      return;
+    }
+    const t0 = Date.now();
+    const nonce = randomBytes(32).toString("hex");
+    const resp = await this.control.request<{ doc: string }>("attest", { nonce });
+    const v = await this.#verify(resp.doc, nonce, x25519);
+    if (v.publicKey !== x25519) throw new Error("attested public key differs from the enclave's key");
+    this.lastDoc = resp.doc;
+    this.lastPcr0 = v.pcr0;
+    this.epoch = before.epoch;
+    const ss = before.secretSealedEpoch === before.epoch ? undefined : await this.#chain.sealSecret();
+    const live = (await this.#chain.stops()).filter((s) => s.status === "live" && s.sealedEpoch !== before.epoch && !this.#skip(s.id)).map((s) => s.id);
+    const rs = live.length ? await this.#chain.reseal(live) : [];
+    this.attestedKey = x25519;
+    this.#awaiting = undefined;
+    const row = {
+      x25519, epoch: this.epoch, pcr0: v.pcr0, mode: "operator", seal_secret_sig: ss?.callback_sig ?? "",
+      live_resealed: live.length, reseal_sigs: rs.map((r) => r.callback_sig ?? ""), total_ms: Date.now() - t0,
+    };
+    record("watcher_onboarded", row);
+    emit("watcher", { onboarded: true, ...row, live_ids: live });
+    this.#backstop.heartbeat();
+  }
+
   async #onboard(x25519: string, hello?: Hello): Promise<void> {
     if (!this.control) throw new Error("no control channel");
     const t0 = Date.now();
     const before = await this.#chain.watcherState();
+    if (!(await this.#chain.isAdmin())) return this.#onboardAsOperator(x25519, before);
     // Fresh Secret: the enclave's hello carries the seed to store. A heartbeat can arrive first
     // (relayer restart); wait for the hello without counting it as a failure.
     if (before.secret === "empty" && !hello?.store_secret) { record("onboard_wait", { x25519, reason: "hello with store_secret" }); return; }

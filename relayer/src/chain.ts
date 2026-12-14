@@ -164,6 +164,12 @@ export class Chain {
     return { x25519: hex(c.watcherX25519), epoch: c.watcherEpoch, liveStops: c.liveStops, secret: SECRET_STATUS[s.status], secretSealedEpoch: s.sealedEpoch };
   }
 
+  /** True when this relayer's key holds the admin role (devnet). On staging and mainnet the admin
+   * is an offline key: set_watcher, store_secret and reset_secret come from scripts/admin.ts. */
+  async isAdmin(): Promise<boolean> {
+    return (await this.ion.config()).admin.equals(this.payer);
+  }
+
   async setWatcher(x25519: string, attestationSha256: string, pcr0: string) {
     return this.plain("set_watcher", {}, this.ion.program.methods
       .setWatcher(unhex(x25519, 32), unhex(attestationSha256, 32), unhex(pcr0, 48)).accountsPartial({ admin: this.payer, config: this.ion.configPda }));

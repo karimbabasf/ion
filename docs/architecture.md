@@ -36,7 +36,8 @@ The Hyperliquid order book is public and matched in plaintext, so an order is pu
 | Fast key | Phone Keychain | Trade only (Hyperliquid agent key) | Once per session |
 | Watcher trade key | Inside the enclave, derived per user from one seed (HKDF of the seed and the user's secret key id) | Trade only (Hyperliquid agent key) | Never leaves the enclave; the seed is kept in the MXE (`store_secret`) and sealed to each new attested watcher (`seal_secret`), so approved trade keys survive a restart |
 | Watcher X25519 key | Inside the enclave | Decrypts stops sealed to it | Never leaves the enclave |
-| Relayer Solana key | Relayer host, file mode 600, generated on the host | Pays Solana fees; program operator and admin in G2 | Always on |
+| Relayer Solana key | Relayer host, file mode 600, generated on the host | Pays Solana fees; program operator (and admin on devnet only) | Always on |
+| Admin key (staging, mainnet) | Mac Keychain, never on a server | `set_watcher`, `store_secret`, `reset_secret`, `set_roles`, comp defs, Arcium MXE authority; Shield pool authority | Run by hand (`relayer/scripts/admin.ts`) |
 | Relayer Arbitrum gas key | Relayer | Pays gas for permit deposits | Always on |
 | MXE key | Secret-shared across Arx nodes | Decrypts only as a group | n/a |
 

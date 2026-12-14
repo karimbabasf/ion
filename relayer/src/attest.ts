@@ -6,6 +6,10 @@
 // offer (storeSecretBinding): the only offer the relayer may store. Loaded lazily so the relayer
 // starts where the watcher files are absent.
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { network } from "../../config/networks.ts";
+
+/** PCR pins per deployment: watcher/pcrs.json on devnet, watcher/pcrs-<network>.json elsewhere. */
+export const PCRS_FILE = network().name === "devnet" ? "pcrs.json" : `pcrs-${network().name}.json`;
 
 export interface Verified { publicKey: string; pcr0: string }
 /** A store_secret offer as the enclave sends it (hex; nonce = the 16 little-endian bytes). */
@@ -22,7 +26,7 @@ const ZERO = /^0+$/;
 export async function verifyAttestation(docB64: string, nonceHex: string, expectX25519: string, offer?: StoreSecret): Promise<Verified> {
   const dir = watcherDir();
   const v = await import(new URL("verify/attestation.ts", dir).href);
-  const pcrs = v.loadPcrs(fileURLToPath(new URL("pcrs.json", dir)));
+  const pcrs = v.loadPcrs(fileURLToPath(new URL(PCRS_FILE, dir)));
   for (const k of ["PCR0", "PCR1", "PCR2"]) {
     if (!/^[0-9a-f]{96}$/i.test(pcrs[k] ?? "") || ZERO.test(pcrs[k])) throw new Error(`pinned ${k} is missing or zero (debug)`);
   }

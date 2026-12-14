@@ -5,10 +5,10 @@
 //   node scripts/claim.ts [signature_limit]
 import os from "node:os";
 import * as arc from "@arcium-hq/client";
-import { appendResult, BN, CLUSTER_OFFSET, Ion, keychain, loadKeypair, PROGRAM_ID } from "../src/ion.ts";
+import { appendResult, BN, CLUSTER_OFFSET, Ion, loadKeypair, PROGRAM_ID, rpcUrl } from "../src/ion.ts";
 
 const QUEUE_IXS = new Set(["addStop", "sealStop", "reseal", "check", "cancelStop", "storeSecret", "sealSecret"]);
-const ion = new Ion(keychain("ion-solana-devnet-rpc"), loadKeypair(`${os.homedir()}/.config/solana/ion-g2.json`));
+const ion = new Ion(rpcUrl(), loadKeypair(`${os.homedir()}/.config/solana/ion-g2.json`));
 const limit = Number(process.argv[2] || 200);
 
 const sigs = await ion.connection.getSignaturesForAddress(PROGRAM_ID, { limit }, "confirmed");

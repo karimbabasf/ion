@@ -3,13 +3,17 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { checkRpcUrl, network } from "../../config/networks.ts";
+
+/** ION_NETWORK picks the deployment (config/networks.json); the unit file sets it per instance. */
+const NET = network();
 
 export const ION_HOME = process.env.ION_HOME ?? join(homedir(), "ion-relayer");
 export const ENV_FILE = join(ION_HOME, "relayer.env");
 export const KEYPAIR_FILE = join(ION_HOME, "keys", "relayer.json");
 export const STORE_FILE = join(ION_HOME, "data", "relayer.jsonl");
-export const API_PORT = Number(process.env.ION_API_PORT ?? 8787);
-export const CONTROL_PORT = Number(process.env.ION_CONTROL_PORT ?? 7000);
+export const API_PORT = Number(process.env.ION_API_PORT ?? NET.relayer.api_port);
+export const CONTROL_PORT = Number(process.env.ION_CONTROL_PORT ?? NET.relayer.control_port);
 
 function requirePrivate(path: string): void {
   const mode = statSync(path).mode & 0o777;
@@ -23,7 +27,7 @@ export function loadSecrets(): { rpcUrl: string; pythKey: string } {
   const rpcUrl = process.env.SOLANA_RPC_URL;
   const pythKey = process.env.PYTH_API_KEY;
   if (!rpcUrl || !pythKey) throw new Error("relayer.env needs SOLANA_RPC_URL and PYTH_API_KEY");
-  if (!/devnet/.test(rpcUrl)) throw new Error("SOLANA_RPC_URL must be a devnet endpoint");
+  checkRpcUrl(rpcUrl, NET);
   return { rpcUrl, pythKey };
 }
 

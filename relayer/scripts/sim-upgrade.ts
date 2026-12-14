@@ -3,8 +3,8 @@
 import os from "node:os";
 import { randomBytes } from "node:crypto";
 import { ComputeBudgetProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
-import { appendResult, BN, encryptForMxe, fromLE, Ion, keychain, loadKeypair, PROGRAM_ID, stopValues } from "../src/ion.ts";
-const ion = new Ion(keychain("ion-solana-devnet-rpc"), loadKeypair(`${os.homedir()}/.config/solana/ion-g2.json`));
+import { appendResult, BN, encryptForMxe, fromLE, Ion, loadKeypair, PROGRAM_ID, stopValues, rpcUrl } from "../src/ion.ts";
+const ion = new Ion(rpcUrl(), loadKeypair(`${os.homedir()}/.config/solana/ion-g2.json`));
 const cfg = await ion.config();
 const op = cfg.operator;
 const mxePub = await ion.mxePublicKey();
