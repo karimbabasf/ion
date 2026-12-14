@@ -56,9 +56,22 @@ pub const FUNDING_RECLAIMED: u8 = 3;
 /// Windows after a batch's own window during which only a release can spend its fundings; after
 /// that, the destination of a funding nobody released can reclaim it (300 s windows: 50 minutes).
 pub const RECLAIM_WINDOWS: u64 = 10;
-/// Windows after a batch's own window during which only the pool authority may `release_cctp`
-/// (it picks the fee from Circle's fee API); after that anyone may, at the full fee cap.
+/// Windows after a batch's own window during which only the pool's operator may `release_cctp`
+/// (it picks the fee from Circle's fee API, inside the pool's bounds); after that anyone may, at
+/// exactly the fee cap.
 pub const RELEASE_GRACE_WINDOWS: u64 = 1;
+
+/// Circle's forwarding-service fee for a HyperCore deposit (0.20 USDC, Circle docs, 2026-12-14).
+/// Circle forwards nothing below it, so no pool may set a lower fee floor.
+pub const MIN_FORWARD_FEE: u64 = 200_000;
+/// Default forwarding part of the fee floor. Iris mainnet quote for Solana to HyperCore
+/// (`/v2/burn/USDC/fees/5/19?forward=true&hyperCoreDeposit=true`, 2026-12-14T01:25Z): forwardFee
+/// low 225,608, med 236,808, high 248,007. 250,000 sits 11% over low and just over high.
+pub const DEFAULT_FORWARD_FEE_FLOOR: u64 = 250_000;
+/// Default Fast Transfer fee (Iris `minimumFee` for finality 1000 on the same date).
+pub const DEFAULT_FAST_FEE_BPS: u16 = 1;
+/// A release may carry at most this many times its fee floor, and never more than 1% of the size.
+pub const FEE_CAP_MULTIPLE: u64 = 4;
 
 /// Native secp256k1 signature-verify program (Ethereum-style addresses).
 pub const SECP256K1_PROGRAM_ID: Pubkey = pubkey!("KeccakSecp256k11111111111111111111111111111");
@@ -78,6 +91,7 @@ pub mod ion_shield {
         sizes: [u64; 3],
         batch_interval: i64,
         route: u8,
+        operator: Pubkey,
     ) -> Result<()> {
         require!(ctx.accounts.mint.decimals == 6, ShieldError::BadMint);
         require!(
@@ -105,8 +119,33 @@ pub mod ion_shield {
         pool.batch_interval = batch_interval;
         pool.route = route;
         pool.bump = ctx.bumps.shield_pool;
+        let roles = &mut ctx.accounts.roles;
+        roles.operator = operator;
+        roles.forward_fee_floor = DEFAULT_FORWARD_FEE_FLOOR;
+        roles.fast_fee_bps = DEFAULT_FAST_FEE_BPS;
+        roles.bump = ctx.bumps.roles;
+        require!(route != ROUTE_CCTP || fees_fit(roles, sizes[0]), ShieldError::BadConfig);
         let mut inbox = ctx.accounts.inbox.load_init()?;
-        inbox.pool = pool.key();
+        inbox.pool = ctx.accounts.shield_pool.key();
+        Ok(())
+    }
+
+    /// Sets the operator (the online key that may release CCTP fundings during the grace window)
+    /// and the CCTP fee bounds. Pool authority only; a rare, offline action. No fund path needs it:
+    /// releases open to anyone after the grace window and reclaims need only the funded address.
+    pub fn set_roles(
+        ctx: Context<SetRoles>,
+        operator: Pubkey,
+        forward_fee_floor: u64,
+        fast_fee_bps: u16,
+    ) -> Result<()> {
+        require!(forward_fee_floor >= MIN_FORWARD_FEE, ShieldError::BadConfig);
+        let roles = &mut ctx.accounts.roles;
+        roles.operator = operator;
+        roles.forward_fee_floor = forward_fee_floor;
+        roles.fast_fee_bps = fast_fee_bps;
+        require!(fees_fit(roles, ctx.accounts.shield_pool.sizes[0]), ShieldError::BadConfig);
+        emit!(RolesEvent { operator, forward_fee_floor, fast_fee_bps });
         Ok(())
     }
 
@@ -222,12 +261,8 @@ pub mod ion_shield {
         if ctx.accounts.op.state != STATE_PENDING {
             return Ok(());
         }
-        let result = match output
-            .verify_output(&ctx.accounts.cluster_account, &ctx.accounts.computation_account)
-        {
-            Ok(DepositCreditOutput { field_0 }) => Some((field_0.nonce, field_0.ciphertexts[0])),
-            Err(_) => None,
-        };
+        let result = verified(output, &ctx.accounts.cluster_account, &ctx.accounts.computation_account)?
+            .map(|DepositCreditOutput { field_0 }| (field_0.nonce, field_0.ciphertexts[0]));
         let a = &mut ctx.accounts;
         finish_credit(
             result,
@@ -346,12 +381,8 @@ pub mod ion_shield {
         if ctx.accounts.op.state != STATE_PENDING {
             return Ok(());
         }
-        let result = match output
-            .verify_output(&ctx.accounts.cluster_account, &ctx.accounts.computation_account)
-        {
-            Ok(CloseCreditOutput { field_0 }) => Some((field_0.nonce, field_0.ciphertexts[0])),
-            Err(_) => None,
-        };
+        let result = verified(output, &ctx.accounts.cluster_account, &ctx.accounts.computation_account)?
+            .map(|CloseCreditOutput { field_0 }| (field_0.nonce, field_0.ciphertexts[0]));
         let a = &mut ctx.accounts;
         finish_credit(
             result,
@@ -407,12 +438,8 @@ pub mod ion_shield {
         if !callback_applies(&ctx.accounts.op, &ctx.accounts.slot) {
             return Ok(());
         }
-        let result = match output
-            .verify_output(&ctx.accounts.cluster_account, &ctx.accounts.computation_account)
-        {
-            Ok(AbsorbOutput { field_0 }) => Some((field_0.nonce, field_0.ciphertexts[0])),
-            Err(_) => None,
-        };
+        let result = verified(output, &ctx.accounts.cluster_account, &ctx.accounts.computation_account)?
+            .map(|AbsorbOutput { field_0 }| (field_0.nonce, field_0.ciphertexts[0]));
         let a = &mut ctx.accounts;
         finish_slot(result, &mut a.op, &mut a.slot);
         emit!(SlotEvent { slot: a.slot.key(), kind: OP_ABSORB, ok: result.is_some(), approved: false });
@@ -496,15 +523,14 @@ pub mod ion_shield {
         if !callback_applies(&ctx.accounts.op, &ctx.accounts.slot) {
             return Ok(());
         }
-        let (result, approved) = match output
-            .verify_output(&ctx.accounts.cluster_account, &ctx.accounts.computation_account)
-        {
-            Ok(FundRequestOutput { field_0 }) => (
-                Some((field_0.field_0.nonce, field_0.field_0.ciphertexts[0])),
-                field_0.field_1,
-            ),
-            Err(_) => (None, false),
-        };
+        let (result, approved) =
+            match verified(output, &ctx.accounts.cluster_account, &ctx.accounts.computation_account)? {
+                Some(FundRequestOutput { field_0 }) => (
+                    Some((field_0.field_0.nonce, field_0.field_0.ciphertexts[0])),
+                    field_0.field_1,
+                ),
+                None => (None, false),
+            };
         let a = &mut ctx.accounts;
         finish_slot(result, &mut a.op, &mut a.slot);
         let batch = &mut a.batch;
@@ -583,15 +609,14 @@ pub mod ion_shield {
         if !callback_applies(&ctx.accounts.op, &ctx.accounts.slot) {
             return Ok(());
         }
-        let (result, approved) = match output
-            .verify_output(&ctx.accounts.cluster_account, &ctx.accounts.computation_account)
-        {
-            Ok(WithdrawOutput { field_0 }) => (
-                Some((field_0.field_0.nonce, field_0.field_0.ciphertexts[0])),
-                field_0.field_1,
-            ),
-            Err(_) => (None, false),
-        };
+        let (result, approved) =
+            match verified(output, &ctx.accounts.cluster_account, &ctx.accounts.computation_account)? {
+                Some(WithdrawOutput { field_0 }) => (
+                    Some((field_0.field_0.nonce, field_0.field_0.ciphertexts[0])),
+                    field_0.field_1,
+                ),
+                None => (None, false),
+            };
         let a = &mut ctx.accounts;
         finish_slot(result, &mut a.op, &mut a.slot);
         if approved {
@@ -628,31 +653,31 @@ pub mod ion_shield {
     }
 
     /// Production route: burns one approved funding from the vault through CCTP V2
-    /// `deposit_for_burn_with_hook` to the HyperCore forwarder. The pool authority may submit it
-    /// once the batch window has closed, with the fee it read from Circle's fee API; anyone may
-    /// submit it RELEASE_GRACE_WINDOWS later, at the full fee cap, so a stalled relayer cannot
-    /// freeze a funding and a stranger cannot pick a fee too low to forward. The destination must
-    /// equal the batch entry, and the CPI target, forwarder and hook are fixed, so the submitter
-    /// cannot redirect the funds.
+    /// `deposit_for_burn_with_hook` to the HyperCore forwarder. The pool's operator (an online
+    /// key) may submit it once the batch window has closed, with a fee it read from Circle's fee
+    /// API inside [floor, cap]; anyone may submit it RELEASE_GRACE_WINDOWS later at exactly the
+    /// cap, so a stalled operator cannot freeze a funding and nobody can pick a fee too low to
+    /// forward. The destination must equal the batch entry, and the CPI target, forwarder and hook
+    /// are fixed, so the submitter cannot redirect the funds.
     pub fn release_cctp<'info>(
-        mut ctx: Context<'info, ReleaseCctp<'info>>,
+        ctx: Context<'info, ReleaseCctp<'info>>,
         index: u16,
         max_fee: u64,
         destination: [u8; 20],
     ) -> Result<()> {
         require!(ctx.accounts.shield_pool.route == ROUTE_CCTP, ShieldError::WrongRoute);
-        let by_authority = ctx.accounts.payer.key() == ctx.accounts.shield_pool.authority;
+        let by_operator = ctx.accounts.payer.key() == ctx.accounts.roles.operator;
         let now_batch = current_batch(&ctx.accounts.shield_pool)?;
         require!(
-            by_authority || public_release_open(ctx.accounts.batch.batch_id, now_batch),
+            by_operator || public_release_open(ctx.accounts.batch.batch_id, now_batch),
             ShieldError::ReleaseTooEarly
         );
         let size = take_funding(&ctx.accounts.shield_pool, &mut ctx.accounts.batch, index, &destination)?;
+        // Circle charges the whole max_fee (CCTP.md section 2), so the cap bounds what a release
+        // can waste; the floor keeps every burn above what Circle's forwarder needs.
+        let floor = fee_floor(ctx.accounts.roles.forward_fee_floor, ctx.accounts.roles.fast_fee_bps, size);
+        require!(release_fee_ok(by_operator, max_fee, floor, size), ShieldError::FeeOutOfBounds);
         mark_funded(&mut ctx.accounts.funded, ctx.bumps.funded, size)?;
-        // Circle has charged the whole max_fee on every leg run (CCTP.md section 2), and a fee
-        // below the forwarder's risks funds stuck on HyperEVM. 1% covers the Fast fee (1 bp) and
-        // the forwarder's gas (about 0.25 USDC) on the 100 size, so a stranger pays exactly that.
-        require!(release_fee_ok(by_authority, max_fee, size), ShieldError::BadConfig);
         cctp::burn_to_hypercore(&ctx, size, max_fee, destination)?;
         book_release(&mut ctx.accounts.shield_pool, size)?;
         emit!(ReleaseEvent {
@@ -834,11 +859,45 @@ pub fn public_release_open(batch_id: u64, now_batch: u64) -> bool {
     now_batch > batch_id.saturating_add(RELEASE_GRACE_WINDOWS)
 }
 
-/// The CCTP fee cap is 1% of the size; the authority may pick any fee up to it, anyone else pays
-/// the cap exactly.
-pub fn release_fee_ok(by_authority: bool, max_fee: u64, size: u64) -> bool {
-    let cap = size / 100;
-    if by_authority { max_fee > 0 && max_fee <= cap } else { max_fee > 0 && max_fee == cap }
+/// Lowest `max_fee` for a release of `size`: the forwarding floor plus the Fast fee, rounded up.
+pub fn fee_floor(forward_fee_floor: u64, fast_fee_bps: u16, size: u64) -> u64 {
+    let fast = (size as u128 * fast_fee_bps as u128).div_ceil(10_000);
+    forward_fee_floor.saturating_add(fast.min(u64::MAX as u128) as u64)
+}
+
+/// Highest `max_fee`: FEE_CAP_MULTIPLE times the floor, never over 1% of the size.
+pub fn fee_cap(floor: u64, size: u64) -> u64 {
+    (size / 100).min(floor.saturating_mul(FEE_CAP_MULTIPLE))
+}
+
+/// The operator picks a fee in [floor, cap]; anyone else pays exactly the cap, so a stranger can
+/// neither starve the forwarder nor choose how much of the funding goes to fees.
+pub fn release_fee_ok(by_operator: bool, max_fee: u64, floor: u64, size: u64) -> bool {
+    let cap = fee_cap(floor, size);
+    if by_operator { floor <= max_fee && max_fee <= cap } else { max_fee == cap }
+}
+
+/// Every set size can be released: the floor of the smallest one is at most 1% of it (the floor
+/// falls relative to the size as the size grows, and the cap is never under the floor then).
+pub fn fees_fit(roles: &Roles, smallest_size: u64) -> bool {
+    fee_floor(roles.forward_fee_floor, roles.fast_fee_bps, smallest_size) <= smallest_size / 100
+}
+
+/// `Some(output)` for a verified success, `None` for an aborted computation. A bad output
+/// signature is an error (L3): the callback fails and changes nothing, so a forged callback
+/// cannot decide the op and the honest one can still land.
+fn verified<O: HasSize + AnchorDeserialize + AnchorSerialize>(
+    output: SignedComputationOutputs<O>,
+    cluster: &Cluster,
+    computation: &UncheckedAccount,
+) -> Result<Option<O>> {
+    match output {
+        SignedComputationOutputs::Failure(_) => {
+            msg!("computation aborted");
+            Ok(None)
+        }
+        other => other.verify_output(cluster, computation).map(Some),
+    }
 }
 
 /// A batch entry that can no longer leave the pool again.
@@ -1164,14 +1223,34 @@ pub struct Funded {
     pub bump: u8,
 }
 
+/// PDA `["roles", pool]`: the online operator and the CCTP fee bounds. A separate account so the
+/// devnet pool's layout, which the same relayer reads, stays as it is.
+#[account]
+#[derive(InitSpace)]
+pub struct Roles {
+    /// Online key (the Shield relayer's fee payer) that may release CCTP fundings during the
+    /// grace window. It cannot deny, allow or change roles.
+    pub operator: Pubkey,
+    /// Forwarding part of the lowest `max_fee` a release may carry, USDC base units.
+    pub forward_fee_floor: u64,
+    /// Fast Transfer part of the floor, basis points of the size.
+    pub fast_fee_bps: u16,
+    pub bump: u8,
+}
+
 // ---------------------------------------------------------------------------------------------
 // Instruction accounts
 
 #[cfg(not(feature = "mainnet"))]
 #[derive(Accounts)]
 pub struct InitPool<'info> {
+    /// Must be the program's upgrade authority (L1); it becomes the pool authority.
     #[account(mut)]
     pub authority: Signer<'info>,
+    #[account(constraint = program.programdata_address()? == Some(program_data.key()) @ ShieldError::NotUpgradeAuthority)]
+    pub program: Program<'info, crate::program::IonShield>,
+    #[account(constraint = program_data.upgrade_authority_address == Some(authority.key()) @ ShieldError::NotUpgradeAuthority)]
+    pub program_data: Box<Account<'info, ProgramData>>,
     pub mint: Box<Account<'info, Mint>>,
     #[account(init, payer = authority, space = 8 + Pool::INIT_SPACE, seeds = [b"pool", mint.key().as_ref()], bump)]
     pub shield_pool: Box<Account<'info, Pool>>,
@@ -1179,6 +1258,8 @@ pub struct InitPool<'info> {
     pub vault: Box<Account<'info, TokenAccount>>,
     #[account(init, payer = authority, seeds = [b"mirror", shield_pool.key().as_ref()], bump, token::mint = mint, token::authority = shield_pool)]
     pub mirror: Box<Account<'info, TokenAccount>>,
+    #[account(init, payer = authority, space = 8 + Roles::INIT_SPACE, seeds = [b"roles", shield_pool.key().as_ref()], bump)]
+    pub roles: Box<Account<'info, Roles>>,
     #[account(zero)]
     pub inbox: AccountLoader<'info, Inbox>,
     pub token_program: Program<'info, Token>,
@@ -1189,13 +1270,20 @@ pub struct InitPool<'info> {
 #[cfg(feature = "mainnet")]
 #[derive(Accounts)]
 pub struct InitPool<'info> {
+    /// Must be the program's upgrade authority (L1); it becomes the pool authority.
     #[account(mut)]
     pub authority: Signer<'info>,
+    #[account(constraint = program.programdata_address()? == Some(program_data.key()) @ ShieldError::NotUpgradeAuthority)]
+    pub program: Program<'info, crate::program::IonShield>,
+    #[account(constraint = program_data.upgrade_authority_address == Some(authority.key()) @ ShieldError::NotUpgradeAuthority)]
+    pub program_data: Box<Account<'info, ProgramData>>,
     pub mint: Box<Account<'info, Mint>>,
     #[account(init, payer = authority, space = 8 + Pool::INIT_SPACE, seeds = [b"pool", mint.key().as_ref()], bump)]
     pub shield_pool: Box<Account<'info, Pool>>,
     #[account(init, payer = authority, seeds = [b"vault", shield_pool.key().as_ref()], bump, token::mint = mint, token::authority = shield_pool)]
     pub vault: Box<Account<'info, TokenAccount>>,
+    #[account(init, payer = authority, space = 8 + Roles::INIT_SPACE, seeds = [b"roles", shield_pool.key().as_ref()], bump)]
+    pub roles: Box<Account<'info, Roles>>,
     #[account(zero)]
     pub inbox: AccountLoader<'info, Inbox>,
     pub token_program: Program<'info, Token>,
@@ -1223,6 +1311,15 @@ pub struct Allow<'info> {
     pub shield_pool: Box<Account<'info, Pool>>,
     #[account(mut, close = authority, seeds = [b"deny", shield_pool.key().as_ref(), address.as_ref()], bump)]
     pub denied: Account<'info, Denied>,
+}
+
+#[derive(Accounts)]
+pub struct SetRoles<'info> {
+    pub authority: Signer<'info>,
+    #[account(has_one = authority)]
+    pub shield_pool: Box<Account<'info, Pool>>,
+    #[account(mut, seeds = [b"roles", shield_pool.key().as_ref()], bump = roles.bump)]
+    pub roles: Box<Account<'info, Roles>>,
 }
 
 #[derive(Accounts)]
@@ -1631,12 +1728,15 @@ pub struct ReleaseStandin<'info> {
 #[derive(Accounts)]
 #[instruction(index: u16, max_fee: u64, destination: [u8; 20])]
 pub struct ReleaseCctp<'info> {
-    /// Anyone. It pays the MessageSent rent and the funded marker, and picks `max_fee` (at most
-    /// 1% of the size) from Circle's fee API; it cannot change the destination or the size.
+    /// The operator during the grace window, anyone after it. It pays the MessageSent rent and the
+    /// funded marker and names `max_fee` inside the pool's bounds; it cannot change the
+    /// destination or the size.
     #[account(mut)]
     pub payer: Signer<'info>,
     #[account(mut)]
     pub shield_pool: Box<Account<'info, Pool>>,
+    #[account(seeds = [b"roles", shield_pool.key().as_ref()], bump = roles.bump)]
+    pub roles: Box<Account<'info, Roles>>,
     #[account(mut, constraint = batch.pool == shield_pool.key() @ ShieldError::MissingAccount)]
     pub batch: Box<Account<'info, Batch>>,
     #[account(mut, address = shield_pool.vault)]
@@ -1712,6 +1812,9 @@ pub struct CloseOp<'info> {
 pub struct InitDepositCreditCompDef<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
+    /// The pool authority initializes the circuits (L1): `init_pool` already required the upgrade authority.
+    #[account(constraint = shield_pool.authority == payer.key() @ ShieldError::NotAuthority)]
+    pub shield_pool: Box<Account<'info, Pool>>,
     #[account(mut, address = derive_mxe_pda!())]
     pub mxe_account: Box<Account<'info, MXEAccount>>,
     #[account(mut)]
@@ -1732,6 +1835,9 @@ pub struct InitDepositCreditCompDef<'info> {
 pub struct InitCloseCreditCompDef<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
+    /// The pool authority initializes the circuits (L1): `init_pool` already required the upgrade authority.
+    #[account(constraint = shield_pool.authority == payer.key() @ ShieldError::NotAuthority)]
+    pub shield_pool: Box<Account<'info, Pool>>,
     #[account(mut, address = derive_mxe_pda!())]
     pub mxe_account: Box<Account<'info, MXEAccount>>,
     #[account(mut)]
@@ -1752,6 +1858,9 @@ pub struct InitCloseCreditCompDef<'info> {
 pub struct InitAbsorbCompDef<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
+    /// The pool authority initializes the circuits (L1): `init_pool` already required the upgrade authority.
+    #[account(constraint = shield_pool.authority == payer.key() @ ShieldError::NotAuthority)]
+    pub shield_pool: Box<Account<'info, Pool>>,
     #[account(mut, address = derive_mxe_pda!())]
     pub mxe_account: Box<Account<'info, MXEAccount>>,
     #[account(mut)]
@@ -1772,6 +1881,9 @@ pub struct InitAbsorbCompDef<'info> {
 pub struct InitFundRequestCompDef<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
+    /// The pool authority initializes the circuits (L1): `init_pool` already required the upgrade authority.
+    #[account(constraint = shield_pool.authority == payer.key() @ ShieldError::NotAuthority)]
+    pub shield_pool: Box<Account<'info, Pool>>,
     #[account(mut, address = derive_mxe_pda!())]
     pub mxe_account: Box<Account<'info, MXEAccount>>,
     #[account(mut)]
@@ -1792,6 +1904,9 @@ pub struct InitFundRequestCompDef<'info> {
 pub struct InitWithdrawCompDef<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
+    /// The pool authority initializes the circuits (L1): `init_pool` already required the upgrade authority.
+    #[account(constraint = shield_pool.authority == payer.key() @ ShieldError::NotAuthority)]
+    pub shield_pool: Box<Account<'info, Pool>>,
     #[account(mut, address = derive_mxe_pda!())]
     pub mxe_account: Box<Account<'info, MXEAccount>>,
     #[account(mut)]
@@ -1863,6 +1978,13 @@ pub struct ReclaimEvent {
 }
 
 #[event]
+pub struct RolesEvent {
+    pub operator: Pubkey,
+    pub forward_fee_floor: u64,
+    pub fast_fee_bps: u16,
+}
+
+#[event]
 pub struct DenyEvent {
     pub address: Pubkey,
     pub denied: bool,
@@ -1920,8 +2042,14 @@ pub enum ShieldError {
     BadReturnSignature,
     #[msg("This funding can be reclaimed only after its batch has waited RECLAIM_WINDOWS windows")]
     ReclaimTooEarly,
-    #[msg("Only the pool authority may release this funding until RELEASE_GRACE_WINDOWS windows have passed")]
+    #[msg("Only the pool's operator may release this funding until RELEASE_GRACE_WINDOWS windows have passed")]
     ReleaseTooEarly,
+    #[msg("max_fee is outside the pool's CCTP fee bounds")]
+    FeeOutOfBounds,
+    #[msg("Signer is not the program's upgrade authority")]
+    NotUpgradeAuthority,
+    #[msg("Signer is not the pool authority")]
+    NotAuthority,
 }
 
 #[cfg(test)]
@@ -1996,16 +2124,66 @@ mod tests {
     }
 
     #[test]
-    fn strangers_release_only_after_the_grace_and_at_the_fee_cap() {
+    fn strangers_release_only_after_the_grace() {
         assert!(!public_release_open(100, 101));
         assert!(public_release_open(100, 101 + RELEASE_GRACE_WINDOWS));
         assert!(!public_release_open(u64::MAX, u64::MAX));
         assert!(RELEASE_GRACE_WINDOWS < RECLAIM_WINDOWS);
-        let size = 100_000_000;
-        assert!(release_fee_ok(true, 300_000, size));
-        assert!(!release_fee_ok(true, 0, size) && !release_fee_ok(true, 1_000_001, size));
-        assert!(release_fee_ok(false, 1_000_000, size));
-        assert!(!release_fee_ok(false, 1, size) && !release_fee_ok(false, 300_000, size));
+    }
+
+    /// The mainnet sizes with the default bounds (Iris quote of 2026-12-14). The operator's usual
+    /// fee is Circle's formula, ceil(1.2 x bps part) + forwardFee.high.
+    #[test]
+    fn fee_bounds_with_mainnet_numbers() {
+        let usdc = |n: u64| n * 1_000_000;
+        let floor = |size| fee_floor(DEFAULT_FORWARD_FEE_FLOOR, DEFAULT_FAST_FEE_BPS, size);
+        assert_eq!(floor(usdc(100)), 260_000);
+        assert_eq!(floor(usdc(1_000)), 350_000);
+        assert_eq!(floor(usdc(10_000)), 1_250_000);
+        assert_eq!(fee_cap(floor(usdc(100)), usdc(100)), 1_000_000); // 1% binds
+        assert_eq!(fee_cap(floor(usdc(1_000)), usdc(1_000)), 1_400_000); // 4x floor binds
+        assert_eq!(fee_cap(floor(usdc(10_000)), usdc(10_000)), 5_000_000);
+        for (size, quote) in [(usdc(100), 12_000 + 248_007), (usdc(1_000), 120_000 + 248_007), (usdc(10_000), 1_200_000 + 248_007)] {
+            assert!(release_fee_ok(true, quote, floor(size), size), "operator quote {quote} for {size}");
+        }
+        let size = usdc(100);
+        let (f, cap) = (floor(size), fee_cap(floor(size), size));
+        assert!(!release_fee_ok(true, f - 1, f, size)); // under the floor
+        assert!(!release_fee_ok(true, cap + 1, f, size)); // over the cap
+        assert!(!release_fee_ok(true, 1, f, size));
+        assert!(release_fee_ok(false, cap, f, size)); // a stranger pays exactly the cap
+        assert!(!release_fee_ok(false, f, f, size) && !release_fee_ok(false, cap - 1, f, size));
+        // Rounding up: 1 bps of 100.000001 USDC is 10,000.0001 base units.
+        assert_eq!(fee_floor(0, 1, 100_000_001), 10_001);
+        assert_eq!(fee_floor(u64::MAX, u16::MAX, u64::MAX), u64::MAX);
+    }
+
+    #[test]
+    fn fee_bounds_must_fit_the_smallest_size() {
+        let roles = |floor, bps| Roles { operator: Pubkey::default(), forward_fee_floor: floor, fast_fee_bps: bps, bump: 0 };
+        assert!(fees_fit(&roles(DEFAULT_FORWARD_FEE_FLOOR, DEFAULT_FAST_FEE_BPS), 100_000_000));
+        // 260,000 > 1% of 25 USDC: a 25 USDC size could never be released.
+        assert!(!fees_fit(&roles(DEFAULT_FORWARD_FEE_FLOOR, DEFAULT_FAST_FEE_BPS), 25_000_000));
+        assert!(!fees_fit(&roles(1_000_000, 1), 100_000_000));
+        assert!(MIN_FORWARD_FEE <= DEFAULT_FORWARD_FEE_FLOOR);
+    }
+
+    /// The forwarder bytes are the network's CctpForwarder address (shield/CCTP.md section 1).
+    #[test]
+    fn forwarder_is_the_networks_cctp_forwarder() {
+        let hex: String = cctp::FORWARDER[12..].iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(cctp::FORWARDER[..12], [0u8; 12]);
+        #[cfg(feature = "mainnet")]
+        {
+            assert_eq!(hex, "b21d281dedb17ae5b501f6aa8256fe38c4e45757");
+            assert_eq!(Pubkey::new_from_array(cctp::FORWARDER).to_string(), "1111111111113UvWyKptkHdpktZLvNRGvmiUS41t");
+            assert_eq!(crate::ID.to_string(), "8e3gX4foSEe8nz3N3TCPU5h6dU2RqDZUyr9yhoPWpooc");
+        }
+        #[cfg(not(feature = "mainnet"))]
+        {
+            assert_eq!(hex, "02e39ecb8368b41bf68ff99ff351ac9864e5e2a2");
+            assert_eq!(Pubkey::new_from_array(cctp::FORWARDER).to_string(), "1111111111113LQNmHLyj16TmRqzebDcxaEAWGH");
+        }
     }
 
     #[test]
