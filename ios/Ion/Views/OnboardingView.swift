@@ -4,6 +4,8 @@ struct OnboardingView: View {
     @Environment(AppModel.self) private var model
     @State private var creating = false
     @State private var error: String?
+    /// Mac only: Touch ID was not usable, so the login password is offered, never chosen for you.
+    @State private var offerPassword = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -20,16 +22,16 @@ struct OnboardingView: View {
                 .font(Typeface.sans(64, .semibold, relativeTo: .largeTitle))
                 .tracking(-2)
                 .foregroundStyle(Theme.text)
-            Text("Fast perps on Hyperliquid.\nYour key never leaves this phone.")
+            Text("Fast perps on Hyperliquid.\nYour key never leaves this \(ThisDevice.name).")
                 .font(Typeface.sans(20, .regular, relativeTo: .title3))
                 .foregroundStyle(Theme.secondary)
                 .padding(.top, 8)
 
             VStack(alignment: .leading, spacing: 14) {
-                fact("lock.shield", "Vault key", "Made here, sealed by the Secure Enclave. Face ID on every use.")
-                fact("bolt", "Trading key", "Approved once by the vault. Trades in one tap, cannot withdraw.")
+                fact("lock.shield", "Vault key", "Made here, sealed by the Secure Enclave. \(ThisDevice.biometry) on every use.")
+                fact("bolt", "Trading key", "Approved once by the vault. Trades in one \(ThisDevice.tap), cannot withdraw.")
                 if model.network.isMainnet {
-                    fact("exclamationmark.triangle", "Real money", "Orders trade real USDC on Hyperliquid. There is no backup yet: if this phone is lost or Face ID is reset, the funds on this wallet are gone.")
+                    fact("exclamationmark.triangle", "Real money", "Orders trade real USDC on Hyperliquid. There is no backup yet: if this \(ThisDevice.name) is lost or \(ThisDevice.biometry) is reset, the funds on this wallet are gone.")
                 } else {
                     fact("testtube.2", "Testnet only", "No real money until the security review.")
                 }
@@ -53,7 +55,20 @@ struct OnboardingView: View {
             .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 60, radius: 20))
             .disabled(creating)
             .accessibilityIdentifier("createWallet")
-            .padding(.bottom, 16)
+            .padding(.bottom, offerPassword ? 8 : 16)
+            #if os(macOS)
+            if offerPassword {
+                Button {
+                    Task { await create(passwordFallback: true) }
+                } label: {
+                    Text("Use my login password instead")
+                }
+                .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 52, radius: 16))
+                .disabled(creating)
+                .accessibilityIdentifier("createWithPassword")
+                .padding(.bottom, 16)
+            }
+            #endif
         }
         .padding(.horizontal, 24)
     }
@@ -72,13 +87,16 @@ struct OnboardingView: View {
         }
     }
 
-    private func create() async {
+    private func create(passwordFallback: Bool = false) async {
         creating = true
         defer { creating = false }
         do {
-            try await model.createWallet()
+            try await model.createWallet(passwordFallback: passwordFallback)
+        } catch VaultError.biometryUnavailable {
+            self.error = VaultError.biometryUnavailable.errorDescription
+            offerPassword = true
         } catch {
-            self.error = "Couldn't create your wallet. Check that Face ID and a passcode are set up, then try again. (\(error.localizedDescription))"
+            self.error = "Couldn't create your wallet. Check that \(ThisDevice.biometry) and a \(ThisDevice.secret) are set up, then try again. (\(error.localizedDescription))"
         }
     }
 }

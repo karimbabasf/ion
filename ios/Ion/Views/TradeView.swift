@@ -8,29 +8,13 @@ struct TradeView: View {
     @Environment(StopsModel.self) private var stops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var isLimit = false
-    /// Open from the private balance, on a fresh address, instead of the vault account.
-    @State private var isPrivate = false
-    @State private var funding: Decimal = NetworkProfile.current.shield.sizes[0]
-    @State private var notionalText = "100"
-    @State private var limitText = ""
-    @State private var stopOn = false
-    @State private var stopText = ""
-    @State private var stopNote: StopNote?
+    /// What is typed and the work behind Long and Short, shared with the Mac's order panel.
+    @Environment(OrderTicket.self) private var ticket
     @State private var showPicker = false
     @State private var showLeverage = false
-    @State private var pendingSide: Bool?
-    @State private var taps = 0
-    @State private var approveError: String?
-    @State private var formError: String?
     @FocusState private var focused: Bool
 
-    /// What happened to the hidden stop sent with the last order.
-    enum StopNote: Equatable {
-        case working(String), done(String), failed(String)
-    }
-
-    private static let fractions = [25, 50, 75, 100]
+    private static let fractions = OrderTicket.fractions
 
     var body: some View {
         ScrollViewReader { scroller in
@@ -38,7 +22,7 @@ struct TradeView: View {
                 content
             }
             // The stop's price field opens under the pinned buttons: bring it up.
-            .onChange(of: stopOn) { _, on in
+            .onChange(of: ticket.stopOn) { _, on in
                 guard on else { return }
                 withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { scroller.scrollTo("orderStop", anchor: .center) }
             }
@@ -58,7 +42,7 @@ struct TradeView: View {
         .background(Theme.ground)
         .sheet(isPresented: $showPicker) { MarketPicker().presentationDetents([.large]) }
         .sheet(isPresented: $showLeverage) { leverageSheet }
-        .sensoryFeedback(.impact(weight: .medium), trigger: taps)
+        .sensoryFeedback(.impact(weight: .medium), trigger: ticket.taps)
         .sensoryFeedback(trigger: model.lastReceipt?.id) { _, _ in
             guard let receipt = model.lastReceipt else { return nil }
             if case .success(.filled) = receipt.outcome { return .success }
@@ -71,18 +55,8 @@ struct TradeView: View {
                 Button("Done") { focused = false }.font(Typeface.sans(16, .semibold))
             }
         }
-        .onChange(of: model.selectedCoin) { limitText = ""; stopText = ""; stopNote = nil }
-        .onChange(of: formError) { _, error in
-            // The refusal shows in the action bar; say it to VoiceOver too.
-            if let error { AccessibilityNotification.Announcement(error).post() }
-        }
-        .sensoryFeedback(.error, trigger: formError) { _, new in new != nil }
-        .onChange(of: limitText) { formError = nil }
-        .onChange(of: stopText) { formError = nil }
-        .onChange(of: stopOn) { formError = nil }
-        .onChange(of: isLimit) { formError = nil }
-        .onChange(of: isPrivate) { if isPrivate { isLimit = false }; formError = nil }
-        .onChange(of: stopUnavailable) { if stopUnavailable != nil { stopOn = false } }
+        .modifier(OrderTicketRules(ticket: ticket))
+        .sensoryFeedback(.error, trigger: ticket.formError) { _, new in new != nil }
     }
 
     private var content: some View {
@@ -99,27 +73,20 @@ struct TradeView: View {
 
     // MARK: market
 
-    private var market: Market? { model.selectedMarket }
-    private var mid: Decimal? { model.mids[model.selectedCoin] }
-    private var szDecimals: Int { market?.szDecimals ?? 0 }
-    private var lev: LeverageSetting? { model.leverage[model.selectedCoin] }
+    private var market: Market? { ticket.market }
+    private var mid: Decimal? { ticket.mid }
+    private var szDecimals: Int { ticket.szDecimals }
+    private var lev: LeverageSetting? { ticket.lev }
+    private var isLimit: Bool { ticket.isLimit }
+    private var isPrivate: Bool { ticket.isPrivate }
+    private var stopOn: Bool { ticket.stopOn }
+    private var funding: Decimal { ticket.funding }
+    private var stopNote: OrderTicket.StopNote? { ticket.stopNote }
+    private var pendingSide: Bool? { ticket.pendingSide }
+    private var formError: String? { ticket.formError }
+    private var approveError: String? { ticket.approveError }
 
-    /// Your entry, your hidden stops and the stop on the order being set up, drawn on the chart.
-    private var chartLines: [ChartLine] {
-        let coin = model.selectedCoin
-        var lines: [ChartLine] = []
-        if let position = model.shownPosition(coin) {
-            lines.append(ChartLine(id: "entry", kind: .entry, price: position.entryPx, label: "Entry"))
-        }
-        for stop in stops.shownStops(for: .main, coin: coin, mids: model.mids) where stop.phase != .fired && stop.phase != .failed {
-            lines.append(ChartLine(id: stop.id, kind: .hiddenStop, price: stop.trigger,
-                                   label: stop.kind == .stopLoss ? "Hidden stop" : "Hidden take-profit"))
-        }
-        if stopOn, let trigger = AddStopSheet.parse(stopText), trigger > 0 {
-            lines.append(ChartLine(id: "pending", kind: .pendingStop, price: trigger, label: "Stop on this order"))
-        }
-        return lines
-    }
+    private var chartLines: [ChartLine] { ticket.chartLines }
 
     /// Your position in this coin, closable without leaving the screen.
     private func positionStrip(_ position: Position) -> some View {
@@ -139,7 +106,7 @@ struct TradeView: View {
             Spacer(minLength: 8)
             Button {
                 let tappedAt = ContinuousClock.now
-                taps += 1
+                ticket.taps += 1
                 Task { await model.close(position, tappedAt: tappedAt) }
             } label: {
                 BusyLabel(text: "Close", busy: model.inFlight.contains(AppModel.closeKey(position.coin, .main)))
@@ -166,7 +133,7 @@ struct TradeView: View {
             }
             Spacer(minLength: 8)
             Button {
-                Task { approveError = await model.approveTrading() }
+                Task { await ticket.approve() }
             } label: {
                 BusyLabel(text: "Approve", busy: model.inFlight.contains("approve"), tint: Theme.accent)
             }
@@ -180,8 +147,8 @@ struct TradeView: View {
 
     // MARK: order ticket
 
-    private var notional: Decimal? { AddStopSheet.parse(notionalText) }
-    private var limitPrice: Decimal? { AddStopSheet.parse(limitText) }
+    private var notional: Decimal? { ticket.notional }
+    private var limitPrice: Decimal? { ticket.limitPrice }
 
     private var orderCard: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -193,7 +160,7 @@ struct TradeView: View {
             sizeField
             fractionChips
             facts
-            OrderStopRow(isOn: $stopOn, priceText: $stopText, focused: $focused,
+            OrderStopRow(isOn: Bindable(ticket).stopOn, priceText: Bindable(ticket).stopText, focused: $focused,
                          reference: isLimit ? limitPrice : mid, unavailable: stopUnavailable)
                 .id("orderStop")
             privateRow
@@ -208,8 +175,8 @@ struct TradeView: View {
 
     private var segmented: some View {
         HStack(spacing: 4) {
-            SegmentButton(title: "Market", selected: !isLimit) { isLimit = false }
-            SegmentButton(title: "Limit", selected: isLimit, enabled: !isPrivate) { isLimit = true }
+            SegmentButton(title: "Market", selected: !isLimit) { ticket.isLimit = false }
+            SegmentButton(title: "Limit", selected: isLimit, enabled: !isPrivate) { ticket.isLimit = true }
         }
         .padding(4)
         .background(Theme.well, in: .rect(cornerRadius: Theme.controlRadius, style: .continuous))
@@ -239,7 +206,7 @@ struct TradeView: View {
 
     private var limitRow: some View {
         HStack(spacing: 8) {
-            TextField("Limit price", text: $limitText)
+            TextField("Limit price", text: Bindable(ticket).limitText)
                 .font(Typeface.mono(20, .medium))
                 .foregroundStyle(Theme.text)
                 .keyboardType(.decimalPad)
@@ -248,9 +215,7 @@ struct TradeView: View {
                 .frame(minHeight: 48)
                 .background(Theme.well, in: .rect(cornerRadius: Theme.controlRadius, style: .continuous))
                 .accessibilityLabel("Limit price")
-            Button("Mid") {
-                if let mid { limitText = HLWire.string(HLWire.validPrice(mid, szDecimals: szDecimals, isBuy: true)) }
-            }
+            Button("Mid") { ticket.useMid() }
             .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 48, radius: Theme.controlRadius))
             .frame(minWidth: 72).fixedSize(horizontal: true, vertical: false)
         }
@@ -261,7 +226,7 @@ struct TradeView: View {
         let px = isLimit ? limitPrice : mid
         return HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text("$").font(Typeface.mono(24, .medium)).foregroundStyle(Theme.tertiary)
-            TextField("0", text: $notionalText)
+            TextField("0", text: Bindable(ticket).notionalText)
                 .font(Typeface.mono(24, .medium, relativeTo: .title2))
                 .foregroundStyle(Theme.text)
                 .keyboardType(.decimalPad)
@@ -281,18 +246,9 @@ struct TradeView: View {
         .background(Theme.well, in: .rect(cornerRadius: Theme.controlRadius, style: .continuous))
     }
 
-    /// What 100% buys: the vault's free margin times this coin's leverage, or the private funding.
-    private var buyingPower: Decimal? {
-        if isPrivate { return funding }
-        guard let free = model.shownAccount?.withdrawable else { return nil }
-        return free * Decimal(lev?.value ?? 1)
-    }
+    private var buyingPower: Decimal? { ticket.buyingPower }
 
-    private func fractionValue(_ percent: Int) -> Decimal? {
-        guard let base = buyingPower else { return nil }
-        let value = HLWire.round(base * Decimal(percent) / 100, scale: 2, mode: .down)
-        return value > 0 ? value : nil
-    }
+    private func fractionValue(_ percent: Int) -> Decimal? { ticket.fractionValue(percent) }
 
     private var fractionChips: some View {
         HStack(spacing: 8) {
@@ -300,7 +256,7 @@ struct TradeView: View {
                 let value = fractionValue(percent)
                 let selected = value != nil && notional == value
                 Button {
-                    if let value { notionalText = HLWire.string(value); focused = false }
+                    if let value { ticket.notionalText = HLWire.string(value); focused = false }
                 } label: {
                     Text("\(percent)%").font(Typeface.mono(14, .medium))
                 }
@@ -324,7 +280,7 @@ struct TradeView: View {
             } else {
                 fact("Available", Fmt.usd(model.shownAccount?.withdrawable ?? (model.connected ? 0 : nil)))
                 Spacer(minLength: 8)
-                fact("Margin", notional.flatMap { n in lev.map { Fmt.usd(n / Decimal($0.value)) } } ?? Fmt.pending)
+                fact("Margin", ticket.margin)
                 Spacer(minLength: 8)
                 fact("Buying power", Fmt.usd(buyingPower))
             }
@@ -343,7 +299,7 @@ struct TradeView: View {
     /// The private switch and, when on, the funding size. Sizes above the private balance are off.
     private var privateRow: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: $isPrivate) {
+            Toggle(isOn: Bindable(ticket).isPrivate) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Private").font(Typeface.sans(15, .medium)).foregroundStyle(Theme.text)
                     Text(!shield.isAvailable ? "Not live on mainnet yet"
@@ -367,7 +323,7 @@ struct TradeView: View {
                     HStack(spacing: 8) {
                         ForEach(NetworkProfile.current.shield.sizes, id: \.self) { size in
                             let selected = funding == size
-                            Button { funding = size } label: {
+                            Button { ticket.funding = size } label: {
                                 Text(Self.fundingLabel(size)).font(Typeface.mono(15, .medium))
                             }
                             .buttonStyle(FillButtonStyle(fill: selected ? Theme.raised : Theme.well,
@@ -384,9 +340,7 @@ struct TradeView: View {
         }
     }
 
-    private static func fundingLabel(_ size: Decimal) -> String {
-        "$" + size.formatted(.number.grouping(.automatic).locale(Fmt.display))
-    }
+    private static func fundingLabel(_ size: Decimal) -> String { OrderTicket.fundingLabel(size) }
 
     @ViewBuilder
     private var leverageSheet: some View {
@@ -473,230 +427,9 @@ struct TradeView: View {
         // The clock starts here, at the committed tap.
         let tappedAt = ContinuousClock.now
         focused = false
-        if isLimit && limitPrice == nil {
-            formError = "Enter a limit price, or tap Mid."
-            return
-        }
-        let stop: PendingStop?
-        switch checkedStop(isBuy: isBuy) {
-        case .invalid: return
-        case .off: stop = nil
-        case .trigger(let trigger):
-            // Named now: the note can land after you have moved to another coin.
-            stop = PendingStop(trigger: trigger, name: "\(model.selectedCoin) hidden stop at \(Fmt.price(trigger, szDecimals: szDecimals))")
-        }
-        stopNote = nil
-        if isPrivate {
-            openPrivate(isBuy: isBuy, stop: stop)
-            return
-        }
-        formError = nil
-        taps += 1
-        pendingSide = isBuy
-        let (coin, amount, limit) = (model.selectedCoin, notional ?? 0, isLimit ? limitPrice : nil)
-        Task {
-            await model.placeOrder(isBuy: isBuy, notional: amount, limitPrice: limit, tappedAt: tappedAt, coin: coin)
-            pendingSide = nil
-            if let stop { await armAfterFill(stop, coin: coin, isBuy: isBuy) }
-        }
-    }
-
-    private struct PendingStop {
-        let trigger: Decimal
-        /// "BTC hidden stop at 47,077", for the note under the receipt.
-        let name: String
+        ticket.send(isBuy: isBuy, tappedAt: tappedAt)
     }
 
     /// Why the hidden stop cannot be used on this market, or nil.
-    private var stopUnavailable: String? {
-        if !stops.isAvailable { return StopsModel.offMessage }
-        if IonConfig.Stops.coinIndex[model.selectedCoin] == nil { return "Hidden stops cover BTC, ETH, SOL and HYPE for now." }
-        return nil
-    }
-
-    private enum StopCheck { case off, trigger(Decimal), invalid }
-
-    /// The hidden stop's trigger, checked before the order goes out so a bad stop never leaves a
-    /// position unguarded. `.invalid` puts the reason on screen.
-    private func checkedStop(isBuy: Bool) -> StopCheck {
-        guard stopOn else { return .off }
-        if let stopUnavailable { formError = stopUnavailable; return .invalid }
-        guard let trigger = AddStopSheet.parse(stopText), trigger > 0 else {
-            formError = "Enter a hidden stop price, or turn it off."
-            return .invalid
-        }
-        guard let reference = isLimit ? limitPrice : mid else {
-            formError = "No \(model.selectedCoin) price yet. Wait a moment, then tap again."
-            return .invalid
-        }
-        if isBuy && trigger >= reference {
-            formError = "A long's stop goes below the price. Lower it, or tap Short."
-            return .invalid
-        }
-        if !isBuy && trigger <= reference {
-            formError = "A short's stop goes above the price. Raise it, or tap Long."
-            return .invalid
-        }
-        return .trigger(trigger)
-    }
-
-    /// Funds a fresh address from the private balance, then opens there at market. The size check
-    /// runs first so a too-small order never spends a funding round trip.
-    private func openPrivate(isBuy: Bool, stop: PendingStop?) {
-        guard let notional, notional >= HLWire.minimumNotional else {
-            formError = HLWireError.belowMinimumNotional.errorDescription
-            return
-        }
-        guard funding <= (shield.balance ?? 0) else {
-            formError = "Your private balance is below \(Self.fundingLabel(funding)). Deposit on the Wallet tab."
-            return
-        }
-        formError = nil
-        taps += 1
-        pendingSide = isBuy
-        let (coin, size, started) = (model.selectedCoin, funding, Date.now)
-        Task {
-            await shield.openPrivate(coin: coin, isBuy: isBuy, notional: notional, funding: size)
-            pendingSide = nil
-            if let stop { await armAfterPrivateOpen(stop, coin: coin, isBuy: isBuy, since: started) }
-        }
-    }
-
-    /// After a vault fill: waits for the position on the account feed, then seals the stop over
-    /// the whole position. A resting limit has nothing to guard yet.
-    private func armAfterFill(_ stop: PendingStop, coin: String, isBuy: Bool) async {
-        guard let receipt = model.lastReceipt, receipt.coin == coin, receipt.kind != .close else { return }
-        switch receipt.outcome {
-        case .success(.filled): break
-        case .success(.resting):
-            stopNote = .failed("The order is resting, so the \(stop.name) is not set. Add it from Positions once it fills.")
-            return
-        default:
-            return // the receipt already says why
-        }
-        stopNote = .working("Sealing the \(stop.name)")
-        var position: Position?
-        for _ in 0..<40 {
-            if let live = model.position(coin), live.isLong == isBuy { position = live; break }
-            try? await Task.sleep(for: .milliseconds(250))
-        }
-        guard let position else {
-            // The fill can shrink or close a position on the other side: then there is nothing to guard.
-            if let other = model.position(coin) {
-                stopNote = .failed("That fill reduced your \(coin) \(other.isLong ? "long" : "short"), so the \(stop.name) is not set.")
-            } else {
-                stopNote = .failed("No open \(coin) position showed up, so the \(stop.name) is not set. Add it from Positions.")
-            }
-            return
-        }
-        await seal(stop, on: position, account: .main)
-    }
-
-    private func armAfterPrivateOpen(_ stop: PendingStop, coin: String, isBuy: Bool, since: Date) async {
-        // A failed funding leaves no open position; the status line already says why.
-        guard let item = shield.positions.first(where: { $0.coin == coin && $0.isLong == isBuy && $0.createdAt >= since && $0.stage == .open })
-        else { return }
-        stopNote = .working("Sealing the \(stop.name)")
-        var position: Position?
-        for _ in 0..<40 {
-            if let live = shield.live[item.id], live.isLong == isBuy { position = live; break }
-            try? await Task.sleep(for: .milliseconds(250))
-        }
-        guard let position else {
-            stopNote = .failed("The private \(coin) position has not shown yet, so the \(stop.name) is not set. Add it from Positions.")
-            return
-        }
-        await seal(stop, on: position, account: .shielded(item.id))
-    }
-
-    private func seal(_ stop: PendingStop, on position: Position, account: TradingAccount) async {
-        if let error = await stops.add(position: position, account: account, kind: .stopLoss, trigger: stop.trigger, size: abs(position.size)) {
-            stopNote = .failed("The \(stop.name) is not set: \(error)")
-        } else {
-            stopNote = .done("The \(stop.name) is set. Positions shows its state.")
-        }
-    }
-}
-
-/// One line under the receipt for the hidden stop sent with the last order.
-struct StopNoteLine: View {
-    let note: TradeView.StopNote
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            switch note {
-            case .working(let text):
-                ProgressView().controlSize(.mini).tint(Theme.secondary)
-                Text(text).foregroundStyle(Theme.secondary)
-            case .done(let text):
-                Image(systemName: "lock.fill").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
-                Text(text)
-            case .failed(let text):
-                Image(systemName: "exclamationmark.circle").font(.system(size: 13, weight: .semibold)).accessibilityHidden(true)
-                Text(text).foregroundStyle(Theme.error)
-            }
-        }
-        .font(Typeface.sans(13, .medium))
-        .foregroundStyle(Theme.text)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 4)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("stopNote")
-    }
-}
-
-struct ReceiptRow: View {
-    @Environment(AppModel.self) private var model
-    let receipt: OrderReceipt
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(color)
-                .accessibilityHidden(true)
-            Text(text)
-                .font(Typeface.sans(14, .medium))
-                .foregroundStyle(Theme.secondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Text("\(receipt.latencyMs) ms")
-                .font(Typeface.mono(14, .medium))
-                .foregroundStyle(Theme.text)
-        }
-        .padding(.horizontal, 4)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("receipt")
-    }
-
-    private var side: String { receipt.isBuy ? "Long" : "Short" }
-
-    private var text: String {
-        let what = receipt.kind == .close ? "Closed" : side
-        switch receipt.outcome {
-        case .success(.filled(let size, let px, _)): return "\(what) \(size) \(receipt.coin) at \(px)"
-        case .success(.resting): return "\(side) \(receipt.coin) resting"
-        case .success(.accepted): return "\(receipt.kind.rawValue) done"
-        case .success(.rejected(let message)): return model.friendly(message)
-        case .failure(let error): return error.message
-        }
-    }
-
-    private var symbol: String {
-        switch receipt.outcome {
-        case .success(.filled), .success(.accepted): "checkmark"
-        case .success(.resting): "clock"
-        case .success(.rejected): "xmark"
-        case .failure(let error): error.ambiguous ? "exclamationmark.triangle" : "xmark"
-        }
-    }
-
-    private var color: Color {
-        switch receipt.outcome {
-        case .success(.filled), .success(.accepted), .success(.resting): Theme.text
-        case .success(.rejected): Theme.error
-        case .failure(let error): error.ambiguous ? Theme.warning : Theme.error
-        }
-    }
+    private var stopUnavailable: String? { ticket.stopUnavailable }
 }

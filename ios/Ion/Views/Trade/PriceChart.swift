@@ -8,6 +8,8 @@ struct PriceChart: View {
     let szDecimals: Int
     let mid: Decimal?
     let lines: [ChartLine]
+    /// Nil fills the space it is given (the Mac's chart panel); the phone gives it a fixed height.
+    var height: CGFloat? = 196
 
     @AppStorage("chartInterval") private var interval: ChartInterval = .m15
     @State private var feed = CandleFeed()
@@ -34,7 +36,7 @@ struct PriceChart: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 196)
+            .frame(minHeight: height ?? 160, maxHeight: height ?? .infinity)
         }
         .task(id: "\(coin)/\(interval.rawValue)") { await feed.run(coin: coin, interval: interval) }
     }

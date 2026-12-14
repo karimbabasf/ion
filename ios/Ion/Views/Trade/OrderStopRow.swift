@@ -27,6 +27,8 @@ struct OrderStopRow: View {
                         .foregroundStyle(Theme.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                // The Mac's switch hugs its label; full width puts it on the trailing edge, as on iOS.
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .tint(Theme.accent)
             .disabled(unavailable != nil)
@@ -39,7 +41,9 @@ struct OrderStopRow: View {
                         TextField("Stop price", text: $priceText)
                             .font(Typeface.mono(20, .medium, relativeTo: .title3))
                             .foregroundStyle(Theme.text)
+                            #if os(iOS)
                             .keyboardType(.decimalPad)
+                            #endif
                             .focused(focused)
                             .accessibilityLabel("Hidden stop price")
                             .accessibilityIdentifier("orderStopPrice")
@@ -48,7 +52,7 @@ struct OrderStopRow: View {
                         }
                     }
                     .padding(.horizontal, 14)
-                    .frame(minHeight: 48)
+                    .frame(minHeight: Theme.control(48))
                     .background(Theme.well, in: .rect(cornerRadius: Theme.controlRadius, style: .continuous))
                     Text("Below the price for a long, above it for a short.")
                         .font(Typeface.sans(12))

@@ -7,6 +7,19 @@ struct Market: Identifiable, Hashable, Sendable {
     let szDecimals: Int
     let maxLeverage: Int
     var id: String { name }
+
+    /// The markets people trade most, listed first in every market list.
+    static let pinned = ["BTC", "ETH", "SOL", "HYPE"]
+}
+
+extension [Market] {
+    /// The pinned majors first, then the rest by name; only names containing `query` when it is set.
+    func pickerRows(matching query: String) -> [Market] {
+        let filtered = query.isEmpty ? self : filter { $0.name.localizedCaseInsensitiveContains(query) }
+        let pinned = Market.pinned.compactMap { name in filtered.first { $0.name == name } }
+        let rest = filtered.filter { !Market.pinned.contains($0.name) }.sorted { $0.name < $1.name }
+        return pinned + rest
+    }
 }
 
 struct Position: Identifiable, Hashable, Sendable {

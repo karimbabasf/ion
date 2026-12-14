@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.karimbabasf
   deploymentTarget:
     iOS: "26.0"
+    macOS: "26.0"
   createIntermediateGroups: true
 packages:
   # libsecp256k1 (bitcoin-core) wrapped for Swift; P256K.Recovery gives the recoverable ECDSA
@@ -48,6 +49,55 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
+  # The Mac app: the same wallet, models and crypto as the phone (every non-view file is shared),
+  # with a desktop trading window. Its keys are its own: a separate Keychain access group, never
+  # imported from or exported to the phone.
+  IonMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: Ion
+        excludes:
+          - Info.plist
+          - App/IonApp.swift
+          - Views/TradeView.swift
+          - Views/PositionsView.swift
+          - Views/WalletView.swift
+          - Views/MarketPicker.swift
+          - Resources/Assets.xcassets
+      - path: IonMac
+    dependencies:
+      - package: swift-secp256k1
+        product: P256K
+    entitlements:
+      path: IonMac/IonMac.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        # Its own group: the Mac never reads the phone's keys, and the data protection keychain
+        # (the one with access control) needs a group.
+        keychain-access-groups: [$(AppIdentifierPrefix)com.karimbabasf.ion.mac]
+    info:
+      path: IonMac/Info.plist
+      properties:
+        CFBundleDisplayName: Ion
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.finance
+        # http to 127.0.0.1 only: the relayer tunnel and the Shield bridge on this Mac (test setup).
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSFaceIDUsageDescription: Touch ID unlocks your vault key, which approves trading keys and withdrawals.
+        ATSApplicationFontsPath: .
+        NSHumanReadableCopyright: FSL-1.1-MIT
+    settings:
+      base:
+        PRODUCT_NAME: Ion
+        PRODUCT_BUNDLE_IDENTIFIER: com.karimbabasf.ion.mac
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: true
+        CODE_SIGN_IDENTITY: Apple Development
   IonTests:
     type: bundle.unit-test
     platform: iOS
@@ -72,6 +122,14 @@ targets:
         GENERATE_INFOPLIST_FILE: true
         TEST_TARGET_NAME: Ion
 schemes:
+  IonMac:
+    build:
+      targets:
+        IonMac: all
+    run:
+      config: Debug
+    archive:
+      config: Release
   Ion:
     build:
       targets:

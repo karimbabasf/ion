@@ -5,13 +5,7 @@ struct LeverageView: View {
     @Environment(AppModel.self) private var model
     @State private var query = ""
 
-    private static let pinned = ["BTC", "ETH", "SOL", "HYPE"]
-
-    private var rows: [Market] {
-        let filtered = query.isEmpty ? model.markets : model.markets.filter { $0.name.localizedCaseInsensitiveContains(query) }
-        let pinned = Self.pinned.compactMap { name in filtered.first { $0.name == name } }
-        return pinned + filtered.filter { !Self.pinned.contains($0.name) }.sorted { $0.name < $1.name }
-    }
+    private var rows: [Market] { model.markets.pickerRows(matching: query) }
 
     var body: some View {
         List(rows) { market in
@@ -23,7 +17,7 @@ struct LeverageView: View {
                         .font(Typeface.mono(14))
                         .foregroundStyle(Theme.secondary)
                 }
-                .frame(minHeight: 44)
+                .frame(minHeight: Theme.control(44))
             }
             .listRowBackground(Theme.surface)
             .listRowSeparator(.hidden)
@@ -32,11 +26,15 @@ struct LeverageView: View {
         .background(Theme.ground)
         .searchable(text: $query, prompt: "Search markets")
         .navigationTitle("Leverage")
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
+        #if os(iOS)
         .toolbar(.visible, for: .navigationBar)
+        #endif
         .task {
             // The pinned rows are the ones people change; the rest load when opened.
-            for coin in Self.pinned where model.leverage[coin] == nil { await model.refreshLeverage(coin: coin) }
+            for coin in Market.pinned where model.leverage[coin] == nil { await model.refreshLeverage(coin: coin) }
         }
     }
 }
@@ -63,7 +61,9 @@ struct LeverageEditor: View {
         }
         .background(Theme.ground)
         .navigationTitle("Leverage")
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
         .task { await load() }
     }
 
@@ -144,7 +144,7 @@ struct LeverageEditor: View {
             Text(title)
                 .font(Typeface.sans(15, .medium))
                 .foregroundStyle(selected ? Theme.text : Theme.secondary)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: Theme.control(44))
                 .background(selected ? Theme.raised : .clear, in: .rect(cornerRadius: 12, style: .continuous))
                 .contentShape(.rect)
         }
