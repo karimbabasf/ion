@@ -267,3 +267,20 @@ Brief: a native macOS app (SwiftUI, Apple silicon, macOS 26) that does everythin
 - Vault key, first launch: this MacBook was docked with the lid closed, so LocalAuthentication answered `canEvaluatePolicy` with -4, "Touch ID is not available in closed lid mode". Create refused with `VaultError.biometryUnavailable` (log `shots: create failed: Touch ID is not available right now...`), as designed. With the password chosen (`-ionShot createpw`), the Secure Enclave key was made under `.userPresence` (`needs biometry: false`).
 - Reading the vault key: Approve logged `evaluatePolicy:2 ... "approve this Mac's trading key"` and macOS showed its prompt "Ion is trying to approve this Mac's trading key." asking for the login password (screenshot `screenshots/mac/14-password-prompt.png`, account name blacked out). The run was then closed, so nothing was signed or sent.
 - Not verified: the Touch ID path itself (`.biometryCurrentSet` key and the Touch ID sheet). It needs the lid open or a Touch ID keyboard. The screenshot run's test keys were deleted afterwards (`-ionShot reset`), so the first real launch makes its own vault key, under Touch ID when Touch ID is available.
+
+## Reviews (2026-12-14)
+
+Code review (fresh reviewer, read-only): iOS parity confirmed line by line. Taken: the silent password-only vault key (above); Add Hidden Stop from the menu now switches to Positions; the wallet's sheets moved to the window so the menu opens them with the column closed; menu items disabled where the control is (private order, stops off). Dropped: 6 nits.
+
+Interface review (fresh reviewer, better-interface, on the shots): 3 HIGH, 7 MEDIUM, 9 dropped. Taken (7): table cells say their column to VoiceOver; concentric corners (8 pt controls in 16 pt panels, `FillButtonStyle` uses the control radius on the Mac); Close moved 14 pt from Add stop; one Approve button in the window (the order panel's); a Limit price label; the safety stop stepper on the trailing edge; the speed card says Median and Slow (p95).
+Not taken, and why:
+- A confirm step before Close at market: the phone closes in one tap by decision (G4 review), and speed is the product.
+- Estimated liquidation price, fee and slippage rows on the ticket: new logic the phone does not have; a later gate for both.
+- Mac-native sheet buttons (Seal as the confirmation action) and removing the backup stub's disabled button: shared views, the phone's layout; left for a pass over both.
+- Thousands separators while typing a price: the field shows what was typed; the chart and tables format.
+
+## Left
+
+- Touch ID itself is unproven on this Mac (lid closed during the run); the password path is proven.
+- First window frame: a window that macOS restored smaller keeps its size; the default (1600 by 940) applies to a fresh window.
+- No UI test target for the Mac: shots come from `-ionShot`, and the Mac's flows reuse the phone's model code, which the 118 tests cover.
