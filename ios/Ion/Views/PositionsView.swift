@@ -5,6 +5,8 @@ struct PositionsView: View {
     @Environment(ShieldModel.self) private var shield
     @Environment(StopsModel.self) private var stops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Moves to another tab: the empty state's next step.
+    var open: (MainTabs.Section) -> Void = { _ in }
 
     var body: some View {
         let positions = model.shownPositions
@@ -70,7 +72,7 @@ struct PositionsView: View {
     private func accountStrip(_ positions: [Position]) -> some View {
         let account = model.shownAccount
         let pnl = positions.isEmpty ? nil : positions.reduce(Decimal(0)) { $0 + $1.unrealizedPnl }
-        return HStack(alignment: .top) {
+        return FactRow {
             stat("Equity", Fmt.usd(account?.accountValue), color: Theme.text)
             Spacer()
             stat("Unrealized PnL", pnl.map { Fmt.usd($0, signed: true) } ?? Fmt.usd(0),
@@ -78,6 +80,7 @@ struct PositionsView: View {
             Spacer()
             stat("Margin used", Fmt.usd(account?.marginUsed), color: Theme.text)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .card()
     }
 
@@ -112,6 +115,10 @@ struct PositionsView: View {
                 .font(Typeface.sans(15))
                 .foregroundStyle(Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Button(unfunded ? "Open Wallet" : "Start a trade") { open(unfunded ? .wallet : .trade) }
+                .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 48, radius: 12))
+                .padding(.top, 8)
+                .accessibilityIdentifier("emptyNextStep")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(padding: 20)
@@ -163,7 +170,7 @@ struct PositionCard: View {
                 .accessibilityLabel("Unrealized PnL")
                 .accessibilityValue("\(Fmt.usd(position.unrealizedPnl, signed: true)), \(returnOnMargin.map { Fmt.percent($0) } ?? "")")
             }
-            HStack(spacing: 0) {
+            FactRow {
                 fact("Size", Fmt.size(abs(position.size), szDecimals: szDecimals))
                 Spacer(minLength: 6)
                 fact("Entry", Fmt.price(position.entryPx, szDecimals: szDecimals))
@@ -192,7 +199,8 @@ struct PositionCard: View {
             HStack(spacing: 8) {
                 if stops.isAvailable {
                     Button { addingStop = true } label: { Text("Add hidden stop") }
-                        .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 44, radius: Theme.controlRadius))
+                        .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 44, radius: 12))
+                        .accessibilityLabel("Add hidden stop to \(position.coin)")
                         .accessibilityIdentifier("addStop")
                 }
                 closeButton
@@ -218,8 +226,9 @@ struct PositionCard: View {
             } label: {
                 BusyLabel(text: "Close and return", busy: returning)
             }
-            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: Theme.controlRadius))
+            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: 12))
             .disabled(shield.progress != nil)
+            .accessibilityLabel("Close \(position.coin) and return the funds")
             .accessibilityIdentifier("closePrivate")
         } else {
             Button {
@@ -228,7 +237,8 @@ struct PositionCard: View {
             } label: {
                 BusyLabel(text: "Close at market", busy: model.inFlight.contains(AppModel.closeKey(position.coin, .main)))
             }
-            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: Theme.controlRadius))
+            .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: 12))
+            .accessibilityLabel("Close \(position.coin) at market")
             .accessibilityIdentifier("close-\(position.coin)")
         }
     }
@@ -266,11 +276,12 @@ struct OrderRow: View {
                 BusyLabel(text: "Cancel", busy: model.inFlight.contains("cancel:\(order.oid)"))
             }
             .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: 12))
-            .frame(width: 96)
+            .frame(minWidth: 96).fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel("Cancel \(order.coin) \(order.isBuy ? "buy" : "sell") limit")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(Theme.surface, in: .rect(cornerRadius: 20, style: .continuous))
+        .background(Theme.surface, in: .rect(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 
     private func labeled(_ label: String, _ value: String) -> some View {

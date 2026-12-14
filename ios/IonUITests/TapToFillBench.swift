@@ -59,7 +59,7 @@ final class TapToFillBench: XCTestCase {
         app.buttons["Market"].tap()
 
         // Market picker.
-        app.buttons["Market BTC. Change market"].tap()
+        app.buttons["marketPicker"].tap()
         XCTAssertTrue(app.navigationBars["Markets"].waitForExistence(timeout: 5))
         shot("05-market-picker")
         app.buttons["Done"].tap()

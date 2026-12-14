@@ -53,7 +53,7 @@ final class RedesignShots: XCTestCase {
         app.swipeDown()
         app.buttons["Market"].tap()
 
-        app.buttons["Market BTC. Change market"].tap()
+        app.buttons["marketPicker"].tap()
         XCTAssertTrue(app.navigationBars["Markets"].waitForExistence(timeout: 5))
         shot("07-market-picker")
         app.buttons["Done"].tap()
@@ -92,6 +92,26 @@ final class RedesignShots: XCTestCase {
         app.buttons["Close"].tap()
         tab("Wallet")
         shot("15-wallet-funded")
+    }
+
+    /// The funded screens at an accessibility text size: fact rows stack instead of cutting off.
+    func testLargeText() throws {
+        continueAfterFailure = false
+        app.launchArguments = ["-ionNetwork", "testnet", "-ionFixtures",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        let create = app.buttons["createWallet"]
+        XCTAssertTrue(create.waitForExistence(timeout: 15), "expected a fresh install with no wallet")
+        create.tap()
+        _ = waitForPrice()
+        waitForChart()
+        shot("16-large-text-trade")
+        app.swipeUp()
+        shot("17-large-text-trade-ticket")
+        tab("Positions")
+        shot("18-large-text-positions")
+        tab("Wallet")
+        shot("19-large-text-wallet")
     }
 
     /// Waits for a live BTC price and returns it.

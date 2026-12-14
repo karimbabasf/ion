@@ -7,6 +7,7 @@ struct TradeView: View {
     @Environment(ShieldModel.self) private var shield
     @Environment(StopsModel.self) private var stops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isLimit = false
     /// Open from the private balance, on a fresh address, instead of the vault account.
     @State private var isPrivate = false
@@ -43,12 +44,15 @@ struct TradeView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        // Pair and price stay on screen while the ticket scrolls, as on every perps app.
+        // Pair and price stay on screen while the ticket scrolls, as on every perps app. At
+        // accessibility text sizes the header is too tall to pin, so it scrolls with the rest.
         .safeAreaInset(edge: .top, spacing: 0) {
-            MarketBar { showPicker = true }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 4)
-                .background(Theme.ground)
+            if !typeSize.isAccessibilitySize {
+                MarketBar { showPicker = true }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 4)
+                    .background(Theme.ground)
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { actionBar }
         .background(Theme.ground)
@@ -68,6 +72,11 @@ struct TradeView: View {
             }
         }
         .onChange(of: model.selectedCoin) { limitText = ""; stopText = ""; stopNote = nil }
+        .onChange(of: formError) { _, error in
+            // The refusal shows in the action bar; say it to VoiceOver too.
+            if let error { AccessibilityNotification.Announcement(error).post() }
+        }
+        .sensoryFeedback(.error, trigger: formError) { _, new in new != nil }
         .onChange(of: limitText) { formError = nil }
         .onChange(of: stopText) { formError = nil }
         .onChange(of: stopOn) { formError = nil }
@@ -78,6 +87,7 @@ struct TradeView: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if typeSize.isAccessibilitySize { MarketBar { showPicker = true }.padding(.bottom, 8) }
             PriceChart(coin: model.selectedCoin, szDecimals: szDecimals, mid: mid, lines: chartLines)
             if let position = model.shownPosition(model.selectedCoin) { positionStrip(position).padding(.top, 10) }
             if !model.agentApproved && !isPrivate { approvalNotice.padding(.top, 10) }
@@ -135,11 +145,11 @@ struct TradeView: View {
                 BusyLabel(text: "Close", busy: model.inFlight.contains(AppModel.closeKey(position.coin, .main)))
             }
             .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: 12))
-            .frame(width: 88)
+            .frame(minWidth: 88).fixedSize(horizontal: true, vertical: false)
             .accessibilityIdentifier("closeHere")
         }
         .padding(12)
-        .background(Theme.surface, in: .rect(cornerRadius: 20, style: .continuous))
+        .background(Theme.surface, in: .rect(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 
     // MARK: approval
@@ -161,11 +171,11 @@ struct TradeView: View {
                 BusyLabel(text: "Approve", busy: model.inFlight.contains("approve"), tint: Theme.accent)
             }
             .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 44, radius: 12))
-            .frame(width: 104)
+            .frame(minWidth: 104).fixedSize(horizontal: true, vertical: false)
             .accessibilityIdentifier("approve")
         }
         .padding(12)
-        .background(Theme.surface, in: .rect(cornerRadius: 20, style: .continuous))
+        .background(Theme.surface, in: .rect(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 
     // MARK: order ticket
@@ -220,7 +230,7 @@ struct TradeView: View {
             }
         }
         .buttonStyle(FillButtonStyle(fill: Theme.well, label: Theme.text, height: 52, radius: Theme.controlRadius))
-        .frame(width: 132)
+        .frame(minWidth: 132).fixedSize(horizontal: true, vertical: false)
         .disabled(isPrivate || market == nil)
         .accessibilityLabel(lev.map { "Leverage \($0.value)x \($0.isCross ? "cross" : "isolated")" } ?? "Leverage")
         .accessibilityHint("Change leverage for \(model.selectedCoin)")
@@ -242,7 +252,7 @@ struct TradeView: View {
                 if let mid { limitText = HLWire.string(HLWire.validPrice(mid, szDecimals: szDecimals, isBuy: true)) }
             }
             .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 48, radius: Theme.controlRadius))
-            .frame(width: 72)
+            .frame(minWidth: 72).fixedSize(horizontal: true, vertical: false)
         }
         .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
     }
@@ -306,7 +316,7 @@ struct TradeView: View {
     }
 
     private var facts: some View {
-        HStack(spacing: 0) {
+        FactRow {
             if isPrivate {
                 fact("Funding", Self.fundingLabel(funding))
                 Spacer(minLength: 8)
@@ -467,15 +477,17 @@ struct TradeView: View {
             formError = "Enter a limit price, or tap Mid."
             return
         }
-        let trigger: Decimal?
+        let stop: PendingStop?
         switch checkedStop(isBuy: isBuy) {
         case .invalid: return
-        case .off: trigger = nil
-        case .trigger(let value): trigger = value
+        case .off: stop = nil
+        case .trigger(let trigger):
+            // Named now: the note can land after you have moved to another coin.
+            stop = PendingStop(trigger: trigger, name: "\(model.selectedCoin) hidden stop at \(Fmt.price(trigger, szDecimals: szDecimals))")
         }
         stopNote = nil
         if isPrivate {
-            openPrivate(isBuy: isBuy, trigger: trigger)
+            openPrivate(isBuy: isBuy, stop: stop)
             return
         }
         formError = nil
@@ -485,8 +497,14 @@ struct TradeView: View {
         Task {
             await model.placeOrder(isBuy: isBuy, notional: amount, limitPrice: limit, tappedAt: tappedAt, coin: coin)
             pendingSide = nil
-            if let trigger { await armAfterFill(trigger: trigger, coin: coin, isBuy: isBuy) }
+            if let stop { await armAfterFill(stop, coin: coin, isBuy: isBuy) }
         }
+    }
+
+    private struct PendingStop {
+        let trigger: Decimal
+        /// "BTC hidden stop at 47,077", for the note under the receipt.
+        let name: String
     }
 
     /// Why the hidden stop cannot be used on this market, or nil.
@@ -508,7 +526,7 @@ struct TradeView: View {
             return .invalid
         }
         guard let reference = isLimit ? limitPrice : mid else {
-            formError = "No \(model.selectedCoin) price yet."
+            formError = "No \(model.selectedCoin) price yet. Wait a moment, then tap again."
             return .invalid
         }
         if isBuy && trigger >= reference {
@@ -524,7 +542,7 @@ struct TradeView: View {
 
     /// Funds a fresh address from the private balance, then opens there at market. The size check
     /// runs first so a too-small order never spends a funding round trip.
-    private func openPrivate(isBuy: Bool, trigger: Decimal?) {
+    private func openPrivate(isBuy: Bool, stop: PendingStop?) {
         guard let notional, notional >= HLWire.minimumNotional else {
             formError = HLWireError.belowMinimumNotional.errorDescription
             return
@@ -540,58 +558,62 @@ struct TradeView: View {
         Task {
             await shield.openPrivate(coin: coin, isBuy: isBuy, notional: notional, funding: size)
             pendingSide = nil
-            if let trigger { await armAfterPrivateOpen(trigger: trigger, coin: coin, isBuy: isBuy, since: started) }
+            if let stop { await armAfterPrivateOpen(stop, coin: coin, isBuy: isBuy, since: started) }
         }
     }
 
     /// After a vault fill: waits for the position on the account feed, then seals the stop over
     /// the whole position. A resting limit has nothing to guard yet.
-    private func armAfterFill(trigger: Decimal, coin: String, isBuy: Bool) async {
+    private func armAfterFill(_ stop: PendingStop, coin: String, isBuy: Bool) async {
         guard let receipt = model.lastReceipt, receipt.coin == coin, receipt.kind != .close else { return }
         switch receipt.outcome {
         case .success(.filled): break
         case .success(.resting):
-            stopNote = .failed("The order is resting. Add the hidden stop from Positions once it fills.")
+            stopNote = .failed("The order is resting, so the \(stop.name) is not set. Add it from Positions once it fills.")
             return
         default:
             return // the receipt already says why
         }
-        stopNote = .working("Sealing the hidden stop at \(Fmt.price(trigger, szDecimals: szDecimals))")
+        stopNote = .working("Sealing the \(stop.name)")
         var position: Position?
         for _ in 0..<40 {
             if let live = model.position(coin), live.isLong == isBuy { position = live; break }
             try? await Task.sleep(for: .milliseconds(250))
         }
         guard let position else {
-            stopNote = .failed("Filled, but the position has not shown yet. Add the hidden stop from Positions.")
+            // The fill can shrink or close a position on the other side: then there is nothing to guard.
+            if let other = model.position(coin) {
+                stopNote = .failed("That fill reduced your \(coin) \(other.isLong ? "long" : "short"), so the \(stop.name) is not set.")
+            } else {
+                stopNote = .failed("No open \(coin) position showed up, so the \(stop.name) is not set. Add it from Positions.")
+            }
             return
         }
-        await seal(position, account: .main, trigger: trigger)
+        await seal(stop, on: position, account: .main)
     }
 
-    private func armAfterPrivateOpen(trigger: Decimal, coin: String, isBuy: Bool, since: Date) async {
+    private func armAfterPrivateOpen(_ stop: PendingStop, coin: String, isBuy: Bool, since: Date) async {
         // A failed funding leaves no open position; the status line already says why.
         guard let item = shield.positions.first(where: { $0.coin == coin && $0.isLong == isBuy && $0.createdAt >= since && $0.stage == .open })
         else { return }
-        stopNote = .working("Sealing the hidden stop at \(Fmt.price(trigger, szDecimals: szDecimals))")
+        stopNote = .working("Sealing the \(stop.name)")
         var position: Position?
         for _ in 0..<40 {
             if let live = shield.live[item.id], live.isLong == isBuy { position = live; break }
             try? await Task.sleep(for: .milliseconds(250))
         }
         guard let position else {
-            stopNote = .failed("The private position has not shown yet. Add the hidden stop from Positions.")
+            stopNote = .failed("The private \(coin) position has not shown yet, so the \(stop.name) is not set. Add it from Positions.")
             return
         }
-        await seal(position, account: .shielded(item.id), trigger: trigger)
+        await seal(stop, on: position, account: .shielded(item.id))
     }
 
-    private func seal(_ position: Position, account: TradingAccount, trigger: Decimal) async {
-        let price = Fmt.price(trigger, szDecimals: szDecimals)
-        if let error = await stops.add(position: position, account: account, kind: .stopLoss, trigger: trigger, size: abs(position.size)) {
-            stopNote = .failed("Hidden stop not set: \(error)")
+    private func seal(_ stop: PendingStop, on position: Position, account: TradingAccount) async {
+        if let error = await stops.add(position: position, account: account, kind: .stopLoss, trigger: stop.trigger, size: abs(position.size)) {
+            stopNote = .failed("The \(stop.name) is not set: \(error)")
         } else {
-            stopNote = .done("Hidden stop at \(price) is set. Positions shows its state.")
+            stopNote = .done("The \(stop.name) is set. Positions shows its state.")
         }
     }
 }
@@ -672,7 +694,7 @@ struct ReceiptRow: View {
 
     private var color: Color {
         switch receipt.outcome {
-        case .success(.filled), .success(.accepted), .success(.resting): Theme.long
+        case .success(.filled), .success(.accepted), .success(.resting): Theme.text
         case .success(.rejected): Theme.error
         case .failure(let error): error.ambiguous ? Theme.warning : Theme.error
         }

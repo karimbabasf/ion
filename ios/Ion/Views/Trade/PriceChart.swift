@@ -73,7 +73,7 @@ struct PriceChart: View {
                     .foregroundStyle(Theme.tertiary)
                     .annotation(position: .overlay, alignment: .trailing) {
                         Text(Fmt.price(last.close, szDecimals: szDecimals))
-                            .font(Typeface.mono(10, .medium))
+                            .font(Typeface.mono(11, .medium))
                             .foregroundStyle(Theme.ground)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 2)
@@ -88,7 +88,7 @@ struct PriceChart: View {
                 AxisValueLabel {
                     if let i = value.as(Int.self), candles.indices.contains(i) {
                         Text(timeLabel(candles[i].start))
-                            .font(Typeface.mono(10))
+                            .font(Typeface.mono(11))
                             .foregroundStyle(Theme.tertiary)
                     }
                 }
@@ -100,7 +100,7 @@ struct PriceChart: View {
                 AxisValueLabel {
                     if let y = value.as(Double.self) {
                         Text(Fmt.price(Decimal(y), szDecimals: szDecimals))
-                            .font(Typeface.mono(10))
+                            .font(Typeface.mono(11))
                             .foregroundStyle(Theme.tertiary)
                     }
                 }
@@ -119,7 +119,7 @@ struct PriceChart: View {
                 Image(systemName: "lock.fill").font(.system(size: 8, weight: .semibold)).accessibilityHidden(true)
             }
             Text("\(line.label) \(Fmt.price(line.price, szDecimals: szDecimals))")
-                .font(Typeface.mono(10, .medium))
+                .font(Typeface.mono(11, .medium))
         }
         .foregroundStyle(Self.color(line.kind))
         .padding(.horizontal, 4)
@@ -134,7 +134,8 @@ struct PriceChart: View {
 
     private func summary(_ candles: [Candle]) -> String {
         guard let last = candles.last, let high = candles.map(\.high).max(), let low = candles.map(\.low).min() else { return "" }
-        return "Last \(Fmt.price(last.close, szDecimals: szDecimals)), high \(Fmt.price(high, szDecimals: szDecimals)), low \(Fmt.price(low, szDecimals: szDecimals))"
+        let levels = lines.map { ", \($0.label) \(Fmt.price($0.price, szDecimals: szDecimals))" }.joined()
+        return "Last \(Fmt.price(last.close, szDecimals: szDecimals)), high \(Fmt.price(high, szDecimals: szDecimals)), low \(Fmt.price(low, szDecimals: szDecimals))\(levels)"
     }
 
     /// The candles' range, stretched to take in a level that sits near it, plus a margin. A level

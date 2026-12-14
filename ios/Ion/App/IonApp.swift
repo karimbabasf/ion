@@ -68,7 +68,7 @@ struct MainTabs: View {
     var body: some View {
         TabView(selection: $section) {
             Tab("Trade", systemImage: "chart.line.uptrend.xyaxis", value: .trade) { TradeView().networkBanner() }
-            Tab("Positions", systemImage: "list.bullet.rectangle", value: .positions) { PositionsView().networkBanner() }
+            Tab("Positions", systemImage: "list.bullet.rectangle", value: .positions) { PositionsView { section = $0 }.networkBanner() }
             Tab("Wallet", systemImage: "wallet.bifold", value: .wallet) { WalletView().networkBanner() }
         }
     }

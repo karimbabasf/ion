@@ -59,7 +59,7 @@ struct WalletView: View {
                 .accessibilityLabel("Equity")
                 .accessibilityValue(Fmt.usd(account?.accountValue))
                 .accessibilityIdentifier("equity")
-            HStack(alignment: .top) {
+            FactRow {
                 stat("Available", Fmt.usd(account?.withdrawable), size: 15)
                 Spacer()
                 stat("Margin used", Fmt.usd(account?.marginUsed), size: 15)
@@ -76,7 +76,7 @@ struct WalletView: View {
         let mainnet = model.network.isMainnet
         return VStack(alignment: .leading, spacing: 10) {
             label("Deposit address")
-            addressLine(model.vaultAddress, id: "vault", name: "vault address")
+            addressLine(model.vaultAddress, id: "vault", name: "deposit address", full: true)
             Text(mainnet
                  ? "Send USDC on Hyperliquid to this address from an account you control. This is real money, and this wallet has no backup yet."
                  : "Send testnet USDC on Hyperliquid to this address. The faucet only pays addresses that deposited on mainnet, so claim it there and send it here with a USDC transfer.")
@@ -115,7 +115,7 @@ struct WalletView: View {
                 Spacer()
                 Text(model.agentApproved ? "Approved" : "Not approved")
                     .font(Typeface.sans(13, .medium))
-                    .foregroundStyle(model.agentApproved ? Theme.long : Theme.warning)
+                    .foregroundStyle(model.agentApproved ? Theme.secondary : Theme.warning)
             }
             addressLine(model.fastAddress, id: "fast", name: "trading key address")
             Text("Trades only. Hyperliquid will not let it withdraw or approve other keys. Unlocked once per session.")
@@ -167,11 +167,13 @@ struct WalletView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func addressLine(_ address: String?, id: String, name: String) -> some View {
+    /// `full` shows every character: a deposit address is checked by eye before money is sent.
+    private func addressLine(_ address: String?, id: String, name: String, full: Bool = false) -> some View {
         HStack {
-            Text(Fmt.shortAddress(address))
-                .font(Typeface.mono(17, .medium))
+            Text(full ? (address ?? Fmt.pending) : Fmt.shortAddress(address))
+                .font(Typeface.mono(full ? 15 : 17, .medium))
                 .foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             Spacer()
             Button {
@@ -182,7 +184,7 @@ struct WalletView: View {
                 Text(copied == id ? "Copied" : "Copy").font(Typeface.sans(14, .medium))
             }
             .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 44, radius: 12))
-            .frame(width: 84)
+            .frame(minWidth: 84).fixedSize(horizontal: true, vertical: false)
             .accessibilityLabel(copied == id ? "Copied" : "Copy \(name)")
             .disabled(address == nil)
         }

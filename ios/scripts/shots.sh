@@ -18,7 +18,7 @@ xcrun simctl bootstatus "$udid" -b >/dev/null
 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
 # A fresh wallet per test: the simulator keychain survives app reinstalls, and a relaunch would
 # stop at the trading key's passcode sheet.
-for test in testEveryScreen testFundedScreens; do
+for test in ${=TESTS:-testEveryScreen testFundedScreens testLargeText}; do
   xcrun simctl uninstall "$udid" com.karimbabasf.ion 2>/dev/null || true
   xcrun simctl keychain "$udid" reset
   TEST_RUNNER_SHOTS_DIR="$out" xcodebuild test \

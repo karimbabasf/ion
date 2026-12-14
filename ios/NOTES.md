@@ -192,3 +192,39 @@ Brief: make the app mainnet-ready behind a network setting, prove Hyperliquid MA
 | `IonNetwork` (testnet, mainnet), testnet the default, read once per process (`static let current`) from the launch argument `-ionNetwork` or the stored preference `ion.network` | One process can never mix networks: every signing input, host and store name hangs off one value fixed at launch. An unknown value reads as testnet, the side with no money. |
 | Every per-network value lives in `Ion/Network/IonNetwork.swift` (`NetworkProfile.testnet`, `.mainnet`) | One file to review for real-money values; a test fails if the mainnet Hyperliquid host appears in any other Swift file. |
 | Hidden stops and Shield are modelled as deployments whose MXE key (and for stops the watcher PCR pins) can be absent; absent means off | networks.json has `mxe_x25519` and `shield_mxe_x25519` null on mainnet and no mainnet watcher image exists. Off is checked in the models, not only hidden in the views, so no code path can reach a devnet value from mainnet. |
+
+# Redesign 2026-12
+
+Brief: put the screens in the layout of a familiar perps app (Hyperliquid, Bybit, Binance Futures) so a trader knows where everything is on first open. Same features and logic, new UI. Screens: `ios/screenshots/redesign/` (run `ios/scripts/shots.sh <udid> <dir>`).
+
+## Decisions
+
+| Decision | Why |
+|---|---|
+| Tabs Trade, Positions, Wallet (`chart.line.uptrend.xyaxis`, `list.bullet.rectangle`, `wallet.bifold`), selection an enum | The brief's tab set. No count badge on Positions: the system badge is red, and red means short here. |
+| Trade: pair header (pair picker, mid, 24h change, mark, funding, open interest, volume) pinned on top with `safeAreaInset(edge: .top)`; Long and Short pinned above the tab bar with `safeAreaInset(edge: .bottom)`; chart and ticket scroll between | Every perps app keeps the price and the buttons on screen while the ticket scrolls. The first screenshot pass scrolled the price away under the status bar. |
+| Chart: Swift Charts candles from `candleSnapshot` (72 candles, 1m to 1d), reloaded on a timer (10 s at 1m, up to 60 s at 1d), the live mid folded into the newest candle between loads (`CandleFeed.live`) | No socket change: the chart is a read-only view feature, so the only non-view code is one info call (`HLHTTP.candles`), one parser (`HLParse.candles`) and the `Candle` struct. |
+| Your levels on the chart: entry (solid, secondary), live hidden stops (dashed), the stop on the order being set up (fine dash), labeled with a lock | Exchanges draw entry and TP/SL on the chart. Hidden stops are drawn only on this phone, which is the point of them. A level more than one candle range outside the candles is left off so it cannot flatten them. |
+| No order book or trade strip | The brief made it optional "only if it fits without crowding"; at 440 pt with the ticket below it would crowd. |
+| Ticket: Market/Limit segments with the leverage chip beside them (opens the existing `LeverageEditor` as a medium sheet), `$` size field with the coin size at its trailing edge, 25/50/75/100% chips, then Available, Margin, Buying power | Bybit and Hyperliquid order. 100% = withdrawable times this coin's leverage; on a private order, the funding size (the fresh address's own leverage is not known). The $10/50/100/500 presets are gone; the ticket still opens at $100. |
+| Hidden stop on the ticket: toggle, price field, distance from the price, armed after the fill with `StopsModel.add` over the whole position | View-side orchestration of existing model calls, no model change. The stop is checked before the order goes out (covered coin, below the price for a long, above for a short), so a bad stop never leaves a fresh position unguarded. A resting limit has nothing to guard yet: the note says to add it from Positions once it fills. On a private order it arms once the private position is open. |
+| Disabled % chips keep the well fill (`FillButtonStyle.disabledFill`) | The shared disabled look (surface on surface) made them read as loose text inside the card. |
+| Positions rows: coin, side and leverage badge (direction text on direction fill, words carry the side), Cross/Isolated, PnL with return on margin (PnL over entry value / leverage), Size, Entry, Mark, Liq. price, hidden-stop state ("No hidden stop" or the stop rows), Add hidden stop and Close at market | Bybit's position row. Section headers carry counts ("Open 2", "Open orders 1") instead of a tab badge. |
+| Wallet: balance card first (equity, available, margin used, private), then the deposit address (the vault address, with the funding instructions that used to show only when unfunded), trading key, private balance, Settings | An exchange wallet opens on the balance. |
+| `-ionFixtures` (DEBUG only) swaps in sample positions, an order and a sealing stop through `AppModel.shownPositions` and friends (`Views/ShownData.swift`) | The testnet vault is unfunded (G1 blocker), so "Positions with positions" could not be shown with real data. Release builds compile none of it; the order and stop logic always read the real feed. |
+| UI test `RedesignShots` and scheme `IonShots`, one fresh install per test | A relaunch stops at the trading key's passcode sheet (`.userPresence`). Sends no order: the one Short tap is refused by the stop check. |
+
+## Interface review (fresh read-only reviewer, better-interface, 2026-12-13)
+
+4 HIGH, 6 MEDIUM, 4 LOW, 4 dropped as settled. Taken (12): fixed button widths became `minWidth` plus `fixedSize` (Close, Approve, leverage chip, Mid, Copy, order Cancel) so labels grow with Dynamic Type; fact rows stack at accessibility sizes (`FactRow`); the filled-order receipt icon and the trading key's "Approved" left green (green means long or profit); "No BTC price yet" says what to do; the stop check's refusal is announced to VoiceOver with an error haptic; card buttons name their coin for VoiceOver; the pair picker's spoken name is its visible text ("BTC-USD", identifier `marketPicker`; UI tests updated); the deposit address shows in full; concentric radii on position cards, strips and order rows; the Positions empty state has one next step (Open Wallet, or Start a trade); chart labels 10 to 11 pt; the chart's VoiceOver value reads the drawn levels.
+Not taken: "Mid" to "Use mid" (the exchange convention, and the button is the one next to a price field); a hard scroll edge under the pinned header (the opaque header already cuts cleanly; taste).
+Found by the large-text screenshots the reviewer could not run: at accessibility sizes the pinned header's stacked vitals grew to fill the screen and hid the chart and ticket. The header now lays out explicitly (no Spacer when stacked) and scrolls with the content at accessibility sizes (shots 16 to 19).
+
+## Dead ends
+
+- Relaunching the app inside one UI test for the fixture pass: the keychain's passcode sheet for the trading key blocks it. Two tests, each after `simctl keychain reset`, instead.
+
+## Left
+
+- "Edit" a hidden stop is cancel plus add, as before; the model has no edit call and this gate changes no model.
+- Funded fills are still unmeasured on this screen (G1 blocker), so the ticket's hidden stop has armed only in code paths that tests cannot reach without a funded account.

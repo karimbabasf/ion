@@ -5,6 +5,7 @@ import SwiftUI
 struct MarketBar: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     let pick: () -> Void
 
     private var coin: String { model.selectedCoin }
@@ -25,7 +26,9 @@ struct MarketBar: View {
                     .frame(minHeight: 44)
                     .contentShape(.rect)
                 }
-                .accessibilityLabel("Market \(coin). Change market")
+                .accessibilityLabel("\(coin)-USD")
+                .accessibilityHint("Change market")
+                .accessibilityIdentifier("marketPicker")
                 if let market {
                     Text("Perp \(market.maxLeverage)x")
                         .font(Typeface.sans(13, .medium))
@@ -37,26 +40,39 @@ struct MarketBar: View {
                 }
             }
 
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Fmt.price(mid, szDecimals: szDecimals))
-                        .font(Typeface.mono(30, .medium, relativeTo: .largeTitle))
-                        .tracking(-1)
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .contentTransition(reduceMotion ? .identity : .numericText(value: mid?.double ?? 0))
-                        .animation(.snappy(duration: 0.25), value: mid)
-                        .accessibilityLabel("\(coin) price")
-                        .accessibilityValue(Fmt.price(mid, szDecimals: szDecimals))
-                        .accessibilityIdentifier("price")
-                    change
+            // Side by side; stacked at accessibility sizes. No Spacer in the stacked form: in the
+            // pinned header it would grow to fill the screen.
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    priceBlock
+                    vitals
                 }
-                .layoutPriority(1)
-                Spacer(minLength: 0)
-                vitals
+            } else {
+                HStack(alignment: .top, spacing: 12) {
+                    priceBlock
+                    Spacer(minLength: 0)
+                    vitals
+                }
             }
         }
+    }
+
+    private var priceBlock: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(Fmt.price(mid, szDecimals: szDecimals))
+                .font(Typeface.mono(30, .medium, relativeTo: .largeTitle))
+                .tracking(-1)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(reduceMotion ? .identity : .numericText(value: mid?.double ?? 0))
+                .animation(.snappy(duration: 0.25), value: mid)
+                .accessibilityLabel("\(coin) price")
+                .accessibilityValue(Fmt.price(mid, szDecimals: szDecimals))
+                .accessibilityIdentifier("price")
+            change
+        }
+        .layoutPriority(1)
     }
 
     @ViewBuilder
