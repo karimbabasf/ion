@@ -48,11 +48,12 @@ Signing tests pin every signature to the Hyperliquid Python SDK's vectors. Notes
 
 ```sh
 cd program
-arcium build --skip-program        # circuits (plain `arcium build` would build the program as SBPF v0, which devnet refuses)
-PATH="<agave-4.4.2>/bin:$PATH" cargo-build-sbf --manifest-path programs/ion/Cargo.toml --sbf-out-dir target/deploy
+cargo test -p ion --lib            # layout, price scaling and price-age rules (circuit hash files are in build/)
+PATH="<agave-4.4.2>/bin:$PATH" cargo-build-sbf --manifest-path programs/ion/Cargo.toml --sbf-out-dir target/deploy [--features mainnet|staging]
+arcium build --skip-program        # only after a circuit change (plain `arcium build` builds the program as SBPF v0, which devnet refuses)
 ```
 
-The program is tested on devnet through the relayer's smoke test (below), which runs every instruction. Devnet addresses are in `program/deploy.json`. Notes and deploy history: `program/NOTES.md`.
+One setting picks the deployment everywhere: `ION_NETWORK=devnet|staging|mainnet` (default devnet) reads `config/networks.json`. The program is tested on devnet through the relayer's smoke test (below), which runs every instruction. Deploy records: `program/deploy.json` (devnet), `program/deploy.<network>.json`. Notes and deploy history: `program/NOTES.md`; mainnet: `docs/mainnet.md`.
 
 ### Relayer and end-to-end client
 
