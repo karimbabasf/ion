@@ -1,6 +1,6 @@
 # G0 findings: Pyth on Solana devnet (Q6) and Arcium Blackthorn (Q7)
 
-Draft, 2026-12-12 (UTC run 2026-12-13T03:12Z). Script: `/Users/karimbaba/Developer/Apps/ion/spikes/g0/pyth/poll-feeds.mjs` (no dependencies, read-only `getMultipleAccounts` against https://api.devnet.solana.com). Raw output: `/Users/karimbaba/Developer/Apps/ion/spikes/g0/pyth/poll-output-2026-12-12.txt`. Rerun: `node poll-feeds.mjs 180 1500`.
+Draft, 2026-12-12 (UTC run 2026-12-13T03:12Z). Script: `spikes/g0/pyth/poll-feeds.mjs` (no dependencies, read-only `getMultipleAccounts` against https://api.devnet.solana.com). Raw output: `spikes/g0/pyth/poll-output-2026-12-12.txt`. Rerun: `node poll-feeds.mjs 180 1500`.
 
 Tags: [measured] = devnet RPC this run. [docs] = page named. [unknown] = not found.
 

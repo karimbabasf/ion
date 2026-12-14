@@ -97,7 +97,7 @@ Exact next steps:
 8. Commit, push, PR to main, harsh self-review posted with `gh pr review --comment`, fix, `gh pr merge --squash --delete-branch`.
 
 Tools and paths:
-- Agave 4.4.2 CLI (build and deploy for SBPF v3): /private/tmp/claude-501/-Users-karimbaba/45480430-2fb0-4b19-8783-a591c133df44/scratchpad/agave-4.4.2/solana-release/bin (download again from https://release.anza.xyz/v4.4.2/solana-release-aarch64-apple-darwin.tar.bz2 if the scratchpad is gone). Build: `PATH="<that bin>:$HOME/.cargo/bin:$PATH" cargo-build-sbf --manifest-path programs/ion_spike/Cargo.toml --sbf-out-dir target/deploy`. Circuits: `arcium build --skip-program`. Do not run plain `arcium build` before a deploy: it rebuilds the program as SBPF v0.
+- Agave 4.4.2 CLI (build and deploy for SBPF v3): a local `agave-4.4.2/solana-release/bin` (download from https://release.anza.xyz/v4.4.2/solana-release-aarch64-apple-darwin.tar.bz2). Build: `PATH="<that bin>:$HOME/.cargo/bin:$PATH" cargo-build-sbf --manifest-path programs/ion_spike/Cargo.toml --sbf-out-dir target/deploy`. Circuits: `arcium build --skip-program`. Do not run plain `arcium build` before a deploy: it rebuilds the program as SBPF v0.
 - Program regeneration: `python3 gen_program.py > programs/ion_spike/src/lib.rs`.
 - Circuit hosting: public repo karimbabasf/ion-circuits, release `g0`, README lists SHA-256 per file. Keep it (coordinator: production needs it).
 - RPC: public devnet 429s under bursts ("Too many requests from your IP"); wait a minute and retry. https://solana-devnet.api.onfinality.io/public works at low rate.

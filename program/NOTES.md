@@ -25,7 +25,7 @@ Gate owner log. The contract is `docs/g2-design.md`; this file holds the why, th
 
 - Host i-047aff760308b6dbd (35.74.239.95), aarch64, Nitro CLI 1.5.4, allocator 1 vCPU / 2048 MiB, so the parent keeps 1 vCPU and about 1.3 GB free. No node, rustc, git or socat on the host; `vsock-proxy` present. Clock: Amazon Time Sync, 0.4 us offset.
 - From the host: api.hyperliquid-testnet.xyz TCP 5 ms, TLS done at 14 ms. api.devnet.solana.com TLS done at 147 ms.
-- Agave 4.4.2 binaries (SBPF v3 build and deploy): `/private/tmp/claude-501/-Users-karimbaba/45480430-2fb0-4b19-8783-a591c133df44/scratchpad/agave-4.4.2/solana-release/bin`. Solana 3.1.10 CLI: `~/.local/share/solana/install/active_release/bin`.
+- Agave 4.4.2 binaries (SBPF v3 build and deploy): a local Agave 4.4.2 `solana-release/bin` (not on PATH). Solana 3.1.10 CLI: `~/.local/share/solana/install/active_release/bin`.
 
 ## State
 
