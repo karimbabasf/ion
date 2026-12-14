@@ -8,12 +8,14 @@ enum KeychainError: Error, Equatable {
 }
 
 /// Generic-password items for this app. Every item is this-device-only and never syncs to iCloud:
-/// key material must not leave the phone through a backup.
+/// key material must not leave the phone through a backup. Each network has its own service
+/// (IonStorage), so a mainnet item can never be read as a testnet one or the other way round.
 enum Keychain {
-    static let service = "com.karimbabasf.ion"
+    /// The service of the process's network. `service:` parameters exist for the isolation tests.
+    static var service: String { IonStorage.current.keychainService }
 
-    static func set(_ data: Data, account: String, accessControl: SecAccessControl? = nil) throws {
-        delete(account)
+    static func set(_ data: Data, account: String, accessControl: SecAccessControl? = nil, service: String = Keychain.service) throws {
+        delete(account, service: service)
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -32,7 +34,7 @@ enum Keychain {
 
     /// Reads an item. `context` carries an authentication the caller already evaluated, so an item
     /// with an access control does not prompt a second time.
-    static func get(_ account: String, context: LAContext? = nil) throws -> Data? {
+    static func get(_ account: String, context: LAContext? = nil, service: String = Keychain.service) throws -> Data? {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -48,7 +50,7 @@ enum Keychain {
         return result as? Data
     }
 
-    static func delete(_ account: String) {
+    static func delete(_ account: String, service: String = Keychain.service) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

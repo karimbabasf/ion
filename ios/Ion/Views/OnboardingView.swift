@@ -7,11 +7,12 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("TESTNET")
+            Text(model.network.isMainnet ? "MAINNET, real money" : "TESTNET")
                 .font(Typeface.mono(12, .medium))
                 .tracking(1.5)
                 .foregroundStyle(Theme.warning)
                 .padding(.top, 24)
+                .accessibilityIdentifier("networkLabel")
 
             Spacer()
 
@@ -27,7 +28,11 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 14) {
                 fact("lock.shield", "Vault key", "Made here, sealed by the Secure Enclave. Face ID on every use.")
                 fact("bolt", "Trading key", "Approved once by the vault. Trades in one tap, cannot withdraw.")
-                fact("testtube.2", "Testnet only", "No real money until the security review.")
+                if model.network.isMainnet {
+                    fact("exclamationmark.triangle", "Real money", "Orders trade real USDC on Hyperliquid. There is no backup yet: if this phone is lost or Face ID is reset, the funds on this wallet are gone.")
+                } else {
+                    fact("testtube.2", "Testnet only", "No real money until the security review.")
+                }
             }
             .padding(.top, 40)
 

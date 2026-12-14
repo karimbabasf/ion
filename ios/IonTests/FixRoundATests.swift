@@ -8,6 +8,8 @@ struct SlotOwnershipTests {
     let v: [String: Any]
     let owner: Data
     let slotId: UInt128
+    /// The vectors come from the devnet relayer, so they pin the testnet deployment.
+    let shield = NetworkProfile.testnet.shield.live!
 
     init() throws {
         v = try VectorFiles.json("shield-tx")
@@ -19,12 +21,12 @@ struct SlotOwnershipTests {
         let o = v["open_slot"] as! [String: Any]
         return try ShieldModel.openSlotExpectation(owner: owner, slotId: slotId, viewPub: try Data(hex: o["view_pub"] as! String),
                                                    nonce: UInt128(o["nonce"] as! String)!, zero: try Data(hex: o["zero_ct"] as! String),
-                                                   cursor: UInt32(o["cursor"] as! Int))
+                                                   cursor: UInt32(o["cursor"] as! Int), in: shield)
     }
 
     @Test func pinsMatchTheRelayersAddresses() throws {
-        #expect(try ShieldModel.slotAddress(slotId) == (try Data(hex: v["slot"] as! String)))
-        #expect(try Base58.decode(IonConfig.Shield.pool) == (try Data(hex: v["pool"] as! String)))
+        #expect(try ShieldModel.slotAddress(slotId, in: shield) == (try Data(hex: v["slot"] as! String)))
+        #expect(try Base58.decode(shield.pool) == (try Data(hex: v["pool"] as! String)))
     }
 
     @Test func signsItsOwnOpenSlot() throws {
@@ -44,7 +46,7 @@ struct SlotOwnershipTests {
     @Test func refusesAFundingFromASlotTheBridgeOwns() throws {
         let f = v["fund_request"] as! [String: Any]
         let expect = try ShieldModel.fundExpectation(owner: owner, slotId: slotId, size: UInt64(f["size"] as! String)!,
-                                                     destination: try Data(hex: f["destination"] as! String))
+                                                     destination: try Data(hex: f["destination"] as! String), in: shield)
         try ShieldTxCheck.verify(try Data(hex: f["message"] as! String), signer: owner, expect: expect)
         #expect(throws: ShieldTxCheck.Refused.self) {
             try ShieldTxCheck.verify(try Data(hex: v["fund_request_owned_by_bridge"] as! String), signer: owner, expect: expect)
@@ -65,7 +67,7 @@ struct SlotOwnershipTests {
     }
 
     @Test func slotOnChainMustCarryThisPhonesOwnerAndViewKey() throws {
-        let pool = try Base58.decode(IonConfig.Shield.pool)
+        let pool = try Base58.decode(shield.pool)
         let view = Data(repeating: 0x22, count: 32)
         let mine = try ShieldModel.SlotAccount.parse(slotAccount(owner: owner, viewKey: view, pool: pool, slotId: slotId))
         #expect(mine.cursor == 5 && mine.nonce == 77 && mine.balanceCt == Data(repeating: 0xcc, count: 32))

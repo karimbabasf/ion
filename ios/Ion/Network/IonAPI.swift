@@ -147,15 +147,20 @@ enum RelayerAPI {
 /// The Shield bridge (test stand-in for the Shield relayer's API). It builds and fee-pays
 /// transactions; the phone checks and signs them.
 enum ShieldAPI {
-    static var base: URL { IonConfig.shieldBridgeURL }
+    /// This network's bridge; a network without one has no Shield, so every call fails before it
+    /// leaves the phone.
+    static func base() throws -> URL {
+        guard let url = IonConfig.shieldBridgeURL else { throw APIError(message: ShieldModel.offMessage) }
+        return url
+    }
 
     struct Prepared: Sendable { let txId: String; let message: Data }
 
-    static func info() async throws -> [String: Any] { try await JSONHTTP.get(base, "info") }
-    static func faucet(_ owner: Data) async throws { _ = try await JSONHTTP.post(base, "faucet", ["owner": owner.hexString]) }
+    static func info() async throws -> [String: Any] { try await JSONHTTP.get(try base(), "info") }
+    static func faucet(_ owner: Data) async throws { _ = try await JSONHTTP.post(try base(), "faucet", ["owner": owner.hexString]) }
 
     static func prepare(_ kind: String, _ body: [String: Any]) async throws -> Prepared {
-        let r = try await JSONHTTP.post(base, "prepare/\(kind)", body)
+        let r = try await JSONHTTP.post(try base(), "prepare/\(kind)", body)
         guard let id = r["tx_id"] as? String, let hex = r["message"] as? String, let message = try? Data(hex: hex) else {
             throw APIError(message: "The Shield relayer sent no transaction.")
         }
@@ -163,15 +168,16 @@ enum ShieldAPI {
     }
 
     static func submit(_ prepared: Prepared, signature: Data) async throws -> [String: Any] {
-        try await JSONHTTP.post(base, "submit", ["tx_id": prepared.txId, "signature": signature.hexString])
+        try await JSONHTTP.post(try base(), "submit", ["tx_id": prepared.txId, "signature": signature.hexString])
     }
 
     static func closeCredit(_ body: [String: Any]) async throws -> [String: Any] {
-        try await JSONHTTP.post(base, "close_credit", body)
+        try await JSONHTTP.post(try base(), "close_credit", body)
     }
 }
 
-/// Reads accounts straight from devnet, for facts the relayer must not be trusted to report.
+/// Reads accounts straight from this network's Solana cluster, for facts the relayer must not be
+/// trusted to report.
 enum SolanaRPC {
     static func account(_ address: String) async throws -> Data? {
         try await accountInfo(address)?.data
@@ -189,11 +195,11 @@ enum SolanaRPC {
         ])
         let (data, _) = try await JSONHTTP.session.data(for: req)
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let result = obj["result"] as? [String: Any] else { throw APIError(message: "Solana devnet did not answer.") }
+              let result = obj["result"] as? [String: Any] else { throw APIError(message: "Solana \(NetworkProfile.current.solanaCluster) did not answer.") }
         guard let value = result["value"] as? [String: Any] else { return nil }
         guard let pair = value["data"] as? [Any], let b64 = pair.first as? String, let raw = Data(base64Encoded: b64),
               let owner = value["owner"] as? String else {
-            throw APIError(message: "Solana devnet sent an unreadable account.")
+            throw APIError(message: "Solana \(NetworkProfile.current.solanaCluster) sent an unreadable account.")
         }
         return (raw, owner)
     }

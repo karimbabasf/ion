@@ -23,8 +23,8 @@ enum FastKeyStore {
     /// Whether the vault approved the current fast key. A cache of what Hyperliquid says; the app
     /// re-reads the venue's agent list on launch.
     static var isApproved: Bool {
-        get { UserDefaults.standard.string(forKey: approvedKey) == address && address != nil }
-        set { UserDefaults.standard.set(newValue ? address : nil, forKey: approvedKey) }
+        get { IonStorage.current.string(approvedKey) == address && address != nil }
+        set { IonStorage.current.set(newValue ? address : nil, for: approvedKey) }
     }
 
     /// Makes and stores a new fast key. The caller keeps the returned key in memory for this
@@ -41,7 +41,7 @@ enum FastKeyStore {
     static func store(_ key: SecpKey) throws {
         try Keychain.set(key.rawRepresentation, account: keyAccount, accessControl: try accessControl())
         try Keychain.set(Data(key.address.utf8), account: addressAccount)
-        UserDefaults.standard.removeObject(forKey: approvedKey)
+        IonStorage.current.remove(approvedKey)
     }
 
     /// Reads the key once for this session. Face ID or passcode on a device.
@@ -60,8 +60,8 @@ enum FastKeyStore {
     }
 
     static func deleteAll() {
-        [keyAccount, addressAccount].forEach(Keychain.delete)
-        UserDefaults.standard.removeObject(forKey: approvedKey)
+        [keyAccount, addressAccount].forEach { Keychain.delete($0) }
+        IonStorage.current.remove(approvedKey)
     }
 
     private static func accessControl() throws -> SecAccessControl? {

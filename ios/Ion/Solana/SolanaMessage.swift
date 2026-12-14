@@ -80,13 +80,16 @@ enum ShieldTxCheck {
         var errorDescription: String? { "Ion refused to sign: \(reason)" }
     }
 
-    static func verify(_ raw: Data, signer: Data, expect: ShieldTxExpectation) throws {
+    /// `program` is the Shield program the one instruction must call; the app passes its live
+    /// deployment's id.
+    static func verify(_ raw: Data, signer: Data, expect: ShieldTxExpectation,
+                       program: String = NetworkProfile.current.shield.programId) throws {
         let msg: SolanaMessage
         do { msg = try SolanaMessage(raw) } catch { throw Refused(reason: "the transaction could not be read.") }
         guard let signerIndex = msg.staticKeys.firstIndex(of: signer), signerIndex > 0, signerIndex < msg.requiredSignatures else {
             throw Refused(reason: "this phone's key is not a co-signer, or would pay the fees.")
         }
-        let shield = try Base58.decode(IonConfig.Shield.programId)
+        let shield = try Base58.decode(program)
         let budget = try Base58.decode(IonConfig.Solana.computeBudgetProgram)
         var found: SolanaMessage.Instruction?
         for ix in msg.instructions {

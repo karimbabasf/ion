@@ -71,6 +71,9 @@
                <Test
                   Identifier = "G4Recover">
                </Test>
+               <Test
+                  Identifier = "G7MainnetProof">
+               </Test>
             </SkippedTests>
          </TestableReference>
       </Testables>

@@ -95,7 +95,7 @@ struct PositionsView: View {
                 .font(Typeface.sans(17, .medium))
                 .foregroundStyle(Theme.text)
             Text(unfunded
-                 ? "Send testnet USDC to your vault address on the Wallet tab, then approve your trading key."
+                 ? "Send \(model.network.isMainnet ? "" : "testnet ")USDC to your vault address on the Wallet tab, then approve your trading key."
                  : "Fills show up here the moment they happen.")
                 .font(Typeface.sans(15))
                 .foregroundStyle(Theme.secondary)
@@ -109,6 +109,7 @@ struct PositionsView: View {
 struct PositionCard: View {
     @Environment(AppModel.self) private var model
     @Environment(ShieldModel.self) private var shield
+    @Environment(StopsModel.self) private var stops
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let position: Position
     var account: TradingAccount = .main
@@ -143,10 +144,18 @@ struct PositionCard: View {
                 fact("Liq.", position.liquidationPx.map { Fmt.price($0, szDecimals: szDecimals) } ?? "None")
             }
             HStack(spacing: 8) {
-                Button { addingStop = true } label: { Text("Add hidden stop") }
-                    .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 44, radius: Theme.controlRadius))
-                    .accessibilityIdentifier("addStop")
+                if stops.isAvailable {
+                    Button { addingStop = true } label: { Text("Add hidden stop") }
+                        .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 44, radius: Theme.controlRadius))
+                        .accessibilityIdentifier("addStop")
+                }
                 closeButton
+            }
+            if !stops.isAvailable {
+                Text(StopsModel.offMessage)
+                    .font(Typeface.sans(13))
+                    .foregroundStyle(Theme.tertiary)
+                    .accessibilityIdentifier("stopsOff")
             }
             HiddenStopList(account: account, coin: position.coin)
             if let receipt = model.receipts.first(where: { $0.coin == position.coin && $0.kind == .close }),

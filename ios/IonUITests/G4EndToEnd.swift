@@ -17,7 +17,7 @@ final class G4EndToEnd: XCTestCase {
 
     func testPrivateBalanceHiddenStopsAndPrivatePosition() throws {
         continueAfterFailure = false
-        app.launchArguments = ["-ionRelayer", "http://127.0.0.1:8787", "-ionShieldBridge", "http://127.0.0.1:8788"]
+        app.launchArguments = ["-ionNetwork", "testnet", "-ionRelayer", "http://127.0.0.1:8787", "-ionShieldBridge", "http://127.0.0.1:8788"]
         app.launch()
 
         let create = app.buttons["createWallet"]
@@ -308,7 +308,7 @@ enum G4Recovery {
 final class G4Recover: XCTestCase {
     func testReturnEveryPrivatePosition() {
         let app = XCUIApplication()
-        app.launchArguments = ["-ionRelayer", "http://127.0.0.1:8787", "-ionShieldBridge", "http://127.0.0.1:8788"]
+        app.launchArguments = ["-ionNetwork", "testnet", "-ionRelayer", "http://127.0.0.1:8787", "-ionShieldBridge", "http://127.0.0.1:8788"]
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["Positions"].waitForExistence(timeout: 15))
         Thread.sleep(forTimeInterval: 5)

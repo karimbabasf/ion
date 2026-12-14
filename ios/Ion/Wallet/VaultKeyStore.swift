@@ -76,7 +76,7 @@ enum VaultKeyStore {
     }
 
     static func deleteAll() {
-        [enclaveAccount, wrappedAccount, addressAccount].forEach(Keychain.delete)
+        [enclaveAccount, wrappedAccount, addressAccount].forEach { Keychain.delete($0) }
     }
 
     // MARK: enclave key

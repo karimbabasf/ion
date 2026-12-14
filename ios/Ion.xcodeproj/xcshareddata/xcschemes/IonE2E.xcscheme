@@ -68,6 +68,9 @@
                <Test
                   Identifier = "TapToFillBench">
                </Test>
+               <Test
+                  Identifier = "G7MainnetProof">
+               </Test>
             </SkippedTests>
          </TestableReference>
       </Testables>

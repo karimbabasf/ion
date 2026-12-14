@@ -11,9 +11,17 @@ struct PrivateBalanceCard: View {
             HStack {
                 Text("Private balance").font(Typeface.sans(13, .medium)).foregroundStyle(Theme.tertiary)
                 Spacer()
-                Text("Solana devnet").font(Typeface.sans(13)).foregroundStyle(Theme.tertiary)
+                if shield.isAvailable {
+                    Text("Solana \(NetworkProfile.current.solanaCluster)").font(Typeface.sans(13)).foregroundStyle(Theme.tertiary)
+                }
             }
-            if shield.isSetUp { ready } else { notSetUp }
+            if !shield.isAvailable {
+                Text("\(ShieldModel.offMessage) Private trades need Ion Shield on Solana mainnet, which is not deployed.")
+                    .font(Typeface.sans(14))
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("shieldOff")
+            } else if shield.isSetUp { ready } else { notSetUp }
             ShieldStatusLine()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -248,17 +256,26 @@ struct SafetyStopCard: View {
             set: { stops.disasterDistance = Decimal($0) / 100 }
         )
         VStack(alignment: .leading, spacing: 8) {
-            Stepper(value: percent, in: 1...10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Safety stop distance").font(Typeface.sans(16, .medium)).foregroundStyle(Theme.text)
-                    Text("\(percent.wrappedValue)% beyond your stop").font(Typeface.mono(14)).foregroundStyle(Theme.secondary)
+            if !stops.isAvailable {
+                Text("Hidden stops").font(Typeface.sans(16, .medium)).foregroundStyle(Theme.text)
+                Text("\(StopsModel.offMessage) A position here has no hidden or safety stop; close it from Positions.")
+                    .font(Typeface.sans(14))
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("stopsOffCard")
+            } else {
+                Stepper(value: percent, in: 1...10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Safety stop distance").font(Typeface.sans(16, .medium)).foregroundStyle(Theme.text)
+                        Text("\(percent.wrappedValue)% beyond your stop").font(Typeface.mono(14)).foregroundStyle(Theme.secondary)
+                    }
                 }
+                .accessibilityIdentifier("safetyDistance")
+                Text("A public stop-loss guards each new hidden stop until its seal confirms, then it is removed.")
+                    .font(Typeface.sans(13))
+                    .foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .accessibilityIdentifier("safetyDistance")
-            Text("A public stop-loss guards each new hidden stop until its seal confirms, then it is removed.")
-                .font(Typeface.sans(13))
-                .foregroundStyle(Theme.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()

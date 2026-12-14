@@ -56,30 +56,30 @@ enum HLHTTP {
 
     static func exchange(_ payload: MsgValue) async throws -> ExchangeOutcome {
         do {
-            return HLParse.exchange(try await post(HLNetwork.exchangeURL, payload))
+            return HLParse.exchange(try await post(HLNetwork.current.exchangeURL, payload))
         } catch let error as URLError where error.code == .timedOut {
             throw HLClientError.noAnswer
         }
     }
 
     static func marketsAndPrevDay() async throws -> (markets: [Market], prevDay: [String: Decimal]) {
-        HLParse.previousDayPrices(try await post(HLNetwork.infoURL, .object(["type": .string("metaAndAssetCtxs")])))
+        HLParse.previousDayPrices(try await post(HLNetwork.current.infoURL, .object(["type": .string("metaAndAssetCtxs")])))
     }
 
     static func clearinghouse(user: String) async throws -> (AccountSummary, [Position])? {
-        HLParse.clearinghouse(try await post(HLNetwork.infoURL, .object(["type": .string("clearinghouseState"), "user": .string(user)])))
+        HLParse.clearinghouse(try await post(HLNetwork.current.infoURL, .object(["type": .string("clearinghouseState"), "user": .string(user)])))
     }
 
     static func openOrders(user: String) async throws -> [OpenOrder] {
-        HLParse.openOrders(try await post(HLNetwork.infoURL, .object(["type": .string("openOrders"), "user": .string(user)])))
+        HLParse.openOrders(try await post(HLNetwork.current.infoURL, .object(["type": .string("openOrders"), "user": .string(user)])))
     }
 
     static func leverage(user: String, coin: String) async throws -> LeverageSetting? {
-        HLParse.leverage(try await post(HLNetwork.infoURL, .object(["type": .string("activeAssetData"), "user": .string(user), "coin": .string(coin)])))
+        HLParse.leverage(try await post(HLNetwork.current.infoURL, .object(["type": .string("activeAssetData"), "user": .string(user), "coin": .string(coin)])))
     }
 
     static func approvedAgents(user: String) async throws -> [String] {
-        HLParse.agentAddresses(try await post(HLNetwork.infoURL, .object(["type": .string("extraAgents"), "user": .string(user)])))
+        HLParse.agentAddresses(try await post(HLNetwork.current.infoURL, .object(["type": .string("extraAgents"), "user": .string(user)])))
     }
 }
 
@@ -141,6 +141,19 @@ actor HLSocket {
         (new.subtracting(old).sorted(), old.subtracting(new).sorted())
     }
 
+    /// Closes the socket for good (a network switch): no reconnect, and any action still waiting
+    /// fails as possibly sent, never retried.
+    func stop() {
+        running = false
+        generation += 1
+        heartbeat?.cancel()
+        heartbeat = nil
+        task?.cancel(with: .goingAway, reason: nil)
+        task = nil
+        isOpen = false
+        for id in Array(pending.keys) { finish(id, .failure(HLClientError.connectionLost)) }
+    }
+
     /// Reconnects if the socket died while the app was in the background.
     func ensureConnected() {
         guard running, !isOpen else { return }
@@ -189,7 +202,7 @@ actor HLSocket {
         generation += 1
         let current = generation
         task?.cancel(with: .goingAway, reason: nil)
-        let task = session.webSocketTask(with: HLNetwork.webSocketURL)
+        let task = session.webSocketTask(with: HLNetwork.current.webSocketURL)
         self.task = task
         task.resume()
         send(["method": "subscribe", "subscription": .object(["type": .string("allMids")])])
