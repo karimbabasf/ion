@@ -1,10 +1,12 @@
 target
-# Compiled circuits (.arcis) live in the ion-circuits release; the hash and interface files
-# that circuit_hash! and the callback macros read at compile time are kept so the program builds
-# and tests from a clean checkout.
+# Arcium build output: the four files the program macros read at compile time (.arcis for its
+# length, .idarc, .weight, .hash) stay in git so a clean checkout builds and tests without
+# `arcium build`. The .arcis files equal the ion-circuits release g2 byte for byte.
 build/*
-!build/*.hash
+!build/*.arcis
 !build/*.idarc
+!build/*.weight
+!build/*.hash
 .anchor
 test-ledger
 encrypted-ixs/arcis_temp_target
