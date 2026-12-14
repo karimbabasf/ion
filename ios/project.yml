@@ -58,7 +58,8 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: true
-  # Drives the real app on testnet: the tap-to-ack bench (IonBench) and the G4 run (IonE2E).
+  # Drives the real app: the tap-to-ack bench (IonBench) and the G4 run (IonE2E) on testnet, and
+  # the zero-funds mainnet proof (IonMainnet).
   IonUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -86,7 +87,7 @@ schemes:
     test:
       targets:
         - name: IonUITests
-          skippedTests: [G4EndToEnd, G4Recover]
+          skippedTests: [G4EndToEnd, G4Recover, G7MainnetProof]
   # Hidden stops and Ion Shield end to end on devnet and testnet (scripts/e2e.sh).
   IonE2E:
     build:
@@ -96,4 +97,15 @@ schemes:
     test:
       targets:
         - name: IonUITests
-          skippedTests: [TapToFillBench]
+          skippedTests: [TapToFillBench, G7MainnetProof]
+  # Hyperliquid MAINNET with fresh unfunded keys (scripts/mainnet-proof.sh): every write is one
+  # the venue rejects.
+  IonMainnet:
+    build:
+      targets:
+        Ion: all
+        IonUITests: [test]
+    test:
+      targets:
+        - name: IonUITests
+          skippedTests: [TapToFillBench, G4EndToEnd, G4Recover]

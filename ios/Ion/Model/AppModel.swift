@@ -6,7 +6,11 @@ import OSLog
 @MainActor
 @Observable
 final class AppModel {
-    enum Phase: Equatable { case launching, onboarding, ready }
+    /// `switching`: the next launch opens on that network; this process has stopped.
+    enum Phase: Equatable { case launching, onboarding, ready, switching(IonNetwork) }
+
+    /// Fixed for the process (IonNetwork.current).
+    let network = IonNetwork.current
 
     /// The bound on a market order: IOC limit at mid plus or minus this.
     static let slippage: Decimal = 0.01
@@ -33,9 +37,9 @@ final class AppModel {
     private(set) var receipts: [OrderReceipt] = []
     private(set) var inFlight: Set<String> = []
     private(set) var tradingUnlocked = false
-    var selectedCoin: String = UserDefaults.standard.string(forKey: "selectedCoin") ?? "BTC" {
+    var selectedCoin: String = IonStorage.current.string("selectedCoin") ?? "BTC" {
         didSet {
-            UserDefaults.standard.set(selectedCoin, forKey: "selectedCoin")
+            IonStorage.current.set(selectedCoin, for: "selectedCoin")
             watchMarks([selectedCoin], as: "screen")
         }
     }
@@ -53,6 +57,10 @@ final class AppModel {
     private(set) var sessionContext: LAContext?
     /// Supplies private position keys; set by ShieldModel.
     weak var shield: ShieldModel?
+    /// Set by StopsModel, so a network switch can stop it.
+    weak var stops: StopsModel?
+    /// After a network switch nothing more is sent from this process.
+    private var stopped = false
     private var lastNonce: Int64 = 0
     private var backgroundedAt: ContinuousClock.Instant?
     let latencyLog = LatencyLog()
@@ -214,9 +222,17 @@ final class AppModel {
                 try HLSigner.signApproveAgent(agentAddress: agent, agentName: Self.agentName, nonce: nonce, vaultKey: vault)
             }
             let action = HLActions.approveAgent(agentAddress: agent, agentName: Self.agentName, nonce: nonce)
-            let outcome = try await send(HLActions.exchangePayload(action: action, nonce: nonce, signature: signature))
+            let sentAt = ContinuousClock.now
+            let outcome: ExchangeOutcome
+            do {
+                outcome = try await send(HLActions.exchangePayload(action: action, nonce: nonce, signature: signature))
+            } catch {
+                logApprove(.failure(receiptError(error)), sentAt: sentAt)
+                throw error
+            }
+            logApprove(.success(outcome), sentAt: sentAt)
             if case .rejected(let message) = outcome {
-                return message.hasPrefix("Must deposit") ? "Fund this wallet with testnet USDC first, then approve." : message
+                return Self.approveRejection(message, vault: vaultAddress, network: network)
             }
             if rotating {
                 do { try FastKeyStore.store(candidate) } catch {
@@ -260,7 +276,7 @@ final class AppModel {
                                         reduceOnly: false, tif: limitPrice == nil ? .ioc : .gtc)
             await submit(HLActions.order([order]), kind: kind, coin: coin, isBuy: isBuy, tappedAt: tappedAt, account: account)
         } catch {
-            record(kind: kind, coin: coin, isBuy: isBuy, outcome: .failure(receiptError(error)), tappedAt: tappedAt)
+            record(kind: kind, coin: coin, isBuy: isBuy, outcome: .failure(receiptError(error)), tappedAt: tappedAt, account: account)
         }
     }
 
@@ -277,7 +293,7 @@ final class AppModel {
             await submit(HLActions.order([order]), kind: .close, coin: position.coin, isBuy: isBuy, tappedAt: tappedAt,
                          key: Self.closeKey(position.coin, account), account: account)
         } catch {
-            record(kind: .close, coin: position.coin, isBuy: isBuy, outcome: .failure(receiptError(error)), tappedAt: tappedAt)
+            record(kind: .close, coin: position.coin, isBuy: isBuy, outcome: .failure(receiptError(error)), tappedAt: tappedAt, account: account)
         }
     }
 
@@ -320,17 +336,14 @@ final class AppModel {
         guard !inFlight.contains(key) else { return nil }
         inFlight.insert(key)
         defer { inFlight.remove(key) }
-        // latency.csv is backed up and tags rows with the vault's fast key: a private position's
-        // fills there would link the vault to that address.
-        let log = log && account == .main
         do {
             let signer = try await signingKey(for: account)
             let nonce = nextNonce()
             let signature = try HLSigner.signL1(action, nonce: nonce, key: signer)
             let outcome = try await send(HLActions.exchangePayload(action: action, nonce: nonce, signature: signature))
-            return record(kind: kind, coin: coin, isBuy: isBuy, outcome: .success(outcome), tappedAt: tappedAt, log: log)
+            return record(kind: kind, coin: coin, isBuy: isBuy, outcome: .success(outcome), tappedAt: tappedAt, log: log, account: account)
         } catch {
-            return record(kind: kind, coin: coin, isBuy: isBuy, outcome: .failure(receiptError(error)), tappedAt: tappedAt, log: log)
+            return record(kind: kind, coin: coin, isBuy: isBuy, outcome: .failure(receiptError(error)), tappedAt: tappedAt, log: log, account: account)
         }
     }
 
@@ -365,6 +378,7 @@ final class AppModel {
     /// WebSocket first; HTTPS only when the socket is down or the frame failed to go out, both of
     /// which mean nothing reached the venue, so the fallback cannot double an order.
     private func send(_ payload: MsgValue) async throws -> ExchangeOutcome {
+        guard !stopped else { throw ReceiptError(message: "Ion is switching networks. Reopen Ion.", ambiguous: false) }
         do {
             return try await socket.post(payload)
         } catch HLClientError.notConnected, HLClientError.sendFailed {
@@ -372,16 +386,29 @@ final class AppModel {
         }
     }
 
+    /// latency.csv is backed up and tags rows with the vault's fast key, so only the vault account's
+    /// actions go in: a private position's row there, failed or not, would link the vault to that
+    /// address (security review L7).
     @discardableResult
     private func record(kind: OrderReceipt.Kind, coin: String, isBuy: Bool, outcome: Result<ExchangeOutcome, ReceiptError>,
-                        tappedAt: ContinuousClock.Instant, log: Bool = true) -> OrderReceipt {
-        let elapsed = tappedAt.duration(to: .now)
-        let ms = Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
-        let receipt = OrderReceipt(kind: kind, coin: coin, isBuy: isBuy, outcome: outcome, latencyMs: ms, at: .now)
+                        tappedAt: ContinuousClock.Instant, log: Bool = true, account: TradingAccount = .main) -> OrderReceipt {
+        let receipt = OrderReceipt(kind: kind, coin: coin, isBuy: isBuy, outcome: outcome, latencyMs: Self.ms(since: tappedAt), at: .now)
         receipts.insert(receipt, at: 0)
         if receipts.count > 50 { receipts.removeLast() }
-        if log, kind != .cancel { latencyLog.append(receipt, fastAddress: fastAddress) }
+        if log, account == .main, kind != .cancel { latencyLog.append(receipt, signer: fastAddress) }
         return receipt
+    }
+
+    /// approveAgent goes in latency.csv too, signed by the vault key; `ms` is the send to the
+    /// venue's answer (Face ID time left out).
+    private func logApprove(_ outcome: Result<ExchangeOutcome, ReceiptError>, sentAt: ContinuousClock.Instant) {
+        latencyLog.appendRow(at: .now, kind: "Approve", coin: "", side: "", ms: Self.ms(since: sentAt),
+                             signer: vaultAddress, outcome: LatencyLog.text(outcome))
+    }
+
+    private static func ms(since start: ContinuousClock.Instant) -> Int {
+        let elapsed = start.duration(to: .now)
+        return Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000)
     }
 
     private func receiptError(_ error: Error) -> ReceiptError {
@@ -393,12 +420,59 @@ final class AppModel {
 
     /// The venue's words, turned into what they mean for this person.
     func friendly(_ message: String) -> String {
-        if let fast = fastAddress, message.contains("does not exist"), message.lowercased().contains(fast) {
+        Self.friendly(message, fast: fastAddress, vault: vaultAddress, network: network)
+    }
+
+    /// An address in a venue answer is the signer or user the venue recovered from the signature,
+    /// so a rejection turns into advice only when it names this phone's own key; anything else is
+    /// shown as the venue wrote it.
+    nonisolated static func friendly(_ message: String, fast: String?, vault: String?, network: IonNetwork) -> String {
+        if let fast, message.contains("does not exist"), names(message, fast) {
             return "Rejected. Approve your trading key on the Wallet tab first."
         }
-        if message.hasPrefix("Must deposit") { return "Rejected. Send testnet USDC to this wallet first." }
+        if message.hasPrefix("Must deposit"), let vault, names(message, vault) {
+            return network.isMainnet ? "Rejected. Deposit USDC to this wallet first." : "Rejected. Send testnet USDC to this wallet first."
+        }
         if message.contains("Insufficient margin") { return "Rejected. Not enough margin: add funds or lower the size." }
         return message
+    }
+
+    /// approveAgent's answer for the screen. "Must deposit ... User: 0x..." becomes the funding step
+    /// only when the user it names is this vault: that address is the signer the venue recovered,
+    /// so the match also proves the vault signed for this network.
+    nonisolated static func approveRejection(_ message: String, vault: String?, network: IonNetwork) -> String {
+        guard message.hasPrefix("Must deposit"), let vault, names(message, vault) else { return message }
+        return network.isMainnet ? "Deposit USDC to this wallet first, then approve." : "Fund this wallet with testnet USDC first, then approve."
+    }
+
+    /// True when `message` carries `address` as a whole word (an exact 0x address, any case).
+    nonisolated static func names(_ message: String, _ address: String) -> Bool {
+        let want = address.lowercased()
+        return message.lowercased().split(whereSeparator: { !($0.isHexDigit || $0 == "x") }).contains { $0 == want }
+    }
+
+    // MARK: network
+
+    /// Nothing is running that a switch would cut off: no order, approval, stop or Shield action.
+    var canSwitchNetwork: Bool {
+        inFlight.isEmpty && shield?.progress == nil && (stops?.inFlight.isEmpty ?? true)
+    }
+
+    /// Saves `next` for the next launch, then stops everything this process runs for its network:
+    /// the socket, Shield and stop work, and every key and session in memory. Ion never exits on
+    /// its own; the person reopens it, and one process never runs two networks.
+    func switchNetwork(to next: IonNetwork) async {
+        guard next != network, canSwitchNetwork, !stopped else { return }
+        IonNetwork.choose(next)
+        stopped = true
+        phase = .switching(next)
+        fastKey = nil
+        sessionContext?.invalidate()
+        sessionContext = nil
+        tradingUnlocked = false
+        shield?.shutDown()
+        stops?.shutDown()
+        await socket.stop()
     }
 
     /// Unix milliseconds, strictly increasing: the venue keeps the 100 highest nonces per signer
@@ -410,22 +484,30 @@ final class AppModel {
     }
 }
 
-/// Tap-to-answer times, one CSV line per action, in the app's Documents folder.
+/// Tap-to-answer times, one CSV line per action, in the app's Documents folder (latency.csv on
+/// testnet, mainnet.latency.csv on mainnet). `signer` is the key that signed: the fast key for
+/// orders, the vault key for approveAgent.
 struct LatencyLog {
-    let url = URL.documentsDirectory.appending(path: "latency.csv")
+    let url = IonStorage.current.documentsFile("latency.csv")
 
-    func append(_ receipt: OrderReceipt, fastAddress: String?) {
-        let outcome: String
-        switch receipt.outcome {
-        case .success(.filled(let size, let px, _)): outcome = "filled \(size)@\(px)"
-        case .success(.resting(let oid)): outcome = "resting \(oid)"
-        case .success(.accepted): outcome = "accepted"
-        case .success(.rejected(let message)): outcome = "rejected: \(message)"
-        case .failure(let error): outcome = "error: \(error.message)"
+    func append(_ receipt: OrderReceipt, signer: String?) {
+        appendRow(at: receipt.at, kind: receipt.kind.rawValue, coin: receipt.coin, side: receipt.isBuy ? "buy" : "sell",
+                  ms: receipt.latencyMs, signer: signer, outcome: Self.text(receipt.outcome))
+    }
+
+    static func text(_ outcome: Result<ExchangeOutcome, ReceiptError>) -> String {
+        switch outcome {
+        case .success(.filled(let size, let px, _)): "filled \(size)@\(px)"
+        case .success(.resting(let oid)): "resting \(oid)"
+        case .success(.accepted): "accepted"
+        case .success(.rejected(let message)): "rejected: \(message)"
+        case .failure(let error): "error: \(error.message)"
         }
+    }
+
+    func appendRow(at: Date, kind: String, coin: String, side: String, ms: Int, signer: String?, outcome: String) {
         let line = [
-            ISO8601DateFormatter().string(from: receipt.at), receipt.kind.rawValue, receipt.coin,
-            receipt.isBuy ? "buy" : "sell", String(receipt.latencyMs), fastAddress ?? "",
+            ISO8601DateFormatter().string(from: at), kind, coin, side, String(ms), signer ?? "",
             "\"" + outcome.replacingOccurrences(of: "\"", with: "'") + "\"",
         ].joined(separator: ",") + "\n"
         if let handle = try? FileHandle(forWritingTo: url) {

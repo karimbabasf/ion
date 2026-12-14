@@ -41,8 +41,15 @@ final class StopsModel {
     static let heartbeatTimeout: TimeInterval = 12
     nonisolated static let watchAgentName = "ion-watch"
 
+    /// Shown wherever a hidden stop would be: this network has no live stop deployment.
+    nonisolated static let offMessage = "Hidden stops are not live on mainnet yet."
+
     private unowned let app: AppModel
     private unowned let shield: ShieldModel
+    /// This network's stop program, MXE key and watcher pins.
+    let deployment: StopsDeployment
+    /// Off until the deployment has an MXE key and a published watcher image to pin.
+    var isAvailable: Bool { deployment.isLive }
     private(set) var stops: [HiddenStop] = []
     private(set) var armed: Set<String> = []
     private(set) var lastHeartbeat: Date?
@@ -50,8 +57,8 @@ final class StopsModel {
     private(set) var inFlight: Set<String> = []
     private(set) var lastError: String?
     /// Distance of the public disaster stop from the mark, as a fraction.
-    var disasterDistance: Decimal = Decimal(string: UserDefaults.standard.string(forKey: "disasterDistance") ?? "") ?? 0.03 {
-        didSet { UserDefaults.standard.set(HLWire.string(disasterDistance), forKey: "disasterDistance") }
+    var disasterDistance: Decimal = Decimal(string: IonStorage.current.string("disasterDistance") ?? "") ?? 0.03 {
+        didSet { IonStorage.current.set(HLWire.string(disasterDistance), for: "disasterDistance") }
     }
     private var eventsTask: Task<Void, Never>?
     private var attested: (key: Data, epoch: UInt32, at: Date)?
@@ -60,14 +67,29 @@ final class StopsModel {
     /// Stops with a backstop close running: one close per stop, however many events arrive.
     private var firing: Set<String> = []
 
-    init(app: AppModel, shield: ShieldModel) {
+    init(app: AppModel, shield: ShieldModel, deployment: StopsDeployment = NetworkProfile.current.stops) {
         self.app = app
         self.shield = shield
+        self.deployment = deployment
+        app.stops = self
     }
 
-    private static let mxe = try! Data(hex: IonConfig.Stops.mxeX25519)
+    /// The MXE key stops are encrypted to, or the reason there is none.
+    private func mxe() throws -> Data {
+        guard isAvailable, let key = deployment.mxeX25519 else { throw APIError(message: Self.offMessage) }
+        return try Data(hex: key)
+    }
+
+    /// The pinned watcher image, or the reason there is none. With no published image every
+    /// attestation fails closed.
+    private func watcherPCRs() throws -> WatcherPCRs {
+        guard isAvailable, let pcrs = deployment.watcherPCRs, !pcrs.isPlaceholder else { throw APIError(message: Self.offMessage) }
+        return pcrs
+    }
 
     func load() {
+        // Off on this network: no stops to read and no relayer to listen to.
+        guard isAvailable else { return }
         try? readList()
         eventsTask?.cancel()
         eventsTask = Task { [weak self] in
@@ -246,6 +268,7 @@ final class StopsModel {
     /// Checks the watcher, encrypts the stop to the MXE and hands only ciphertexts to the relayer.
     /// A stop-loss gets a public disaster stop until the seal is confirmed on chain.
     func add(position: Position, account: TradingAccount, kind: HiddenStop.Kind, trigger: Decimal, size: Decimal) async -> String? {
+        guard isAvailable else { return Self.offMessage }
         let key = "add:\(account.tag):\(position.coin)"
         guard !inFlight.contains(key) else { return nil }
         inFlight.insert(key)
@@ -290,7 +313,7 @@ final class StopsModel {
         do {
             let plain = HiddenStopPlaintext(keyId: try keyId(account), coin: coinIndex, isBuy: !long, above: stop.above, reduceOnly: true,
                                             trigger: triggerE8, size: sizeE8, cancelKey: cancelKey)
-            let ciphertext = try ArciumCipher.encrypt(plain.values, to: Self.mxe)
+            let ciphertext = try ArciumCipher.encrypt(plain.values, to: try mxe())
             var placed: RelayerAPI.Placed
             do {
                 placed = try await RelayerAPI.addStop(id: idBytes, ciphertext: ciphertext)
@@ -329,7 +352,7 @@ final class StopsModel {
                 status = try await waitWhileLive(stop, seconds: 15)
             }
             if status == IonConfig.Stops.statusLive {
-                let ciphertext = try ArciumCipher.encrypt([UInt128(stop.cancelKey)!], to: Self.mxe)
+                let ciphertext = try ArciumCipher.encrypt([UInt128(stop.cancelKey)!], to: try mxe())
                 guard try await RelayerAPI.cancelStop(id: try Data(hex: stop.id), ciphertext: ciphertext) else {
                     return "The program rejected the cancel."
                 }
@@ -356,7 +379,8 @@ final class StopsModel {
     /// The watcher key comes from the chain (the Config account), never from the relayer, and must
     /// carry a fresh AWS Nitro attestation of the published image (PCR0, 1, 2).
     private func verifiedWatcher() async throws -> (key: Data, epoch: UInt32) {
-        guard let config = try await SolanaRPC.account(IonConfig.Stops.configPDA), config.count >= IonConfig.Stops.configWatcherEpochOffset + 4 else {
+        let pcrs = try watcherPCRs()
+        guard let config = try await SolanaRPC.account(try deployment.configAddress()), config.count >= IonConfig.Stops.configWatcherEpochOffset + 4 else {
             throw APIError(message: "Could not read the stop program's settings from Solana.")
         }
         let k = IonConfig.Stops.configWatcherKeyOffset
@@ -368,7 +392,7 @@ final class StopsModel {
         nonce.withUnsafeMutableBytes { _ = SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }
         let doc = try await RelayerAPI.attest(nonce: nonce)
         do {
-            _ = try NitroAttestation.verify(document: doc, pcrs: .production, nonce: nonce, publicKey: key, userData: nil, maxAge: 300)
+            _ = try NitroAttestation.verify(document: doc, pcrs: pcrs, nonce: nonce, publicKey: key, userData: nil, maxAge: 300)
         } catch {
             throw APIError(message: "Ion could not verify the watcher: \(message(error)) Your stop was not sent.")
         }
@@ -391,9 +415,9 @@ final class StopsModel {
         throw APIError(message: "The sealed stop did not show up on Solana. Clear it to check it and cancel it if it is live.")
     }
 
-    /// The stop's account on devnet, read straight from the chain; nil once it is closed.
+    /// The stop's account, read straight from the chain; nil once it is closed.
     private func stopAccount(_ id: String) async throws -> Data? {
-        let program = try Base58.decode(IonConfig.Stops.programId)
+        let program = try Base58.decode(deployment.programId)
         let address = try SolanaPDA.find(seeds: [Data("stop".utf8), try Data(hex: id)], programId: program).address
         guard let account = try await SolanaRPC.account(Base58.encode(address)) else { return nil }
         guard account.count >= IonConfig.Stops.stopSealedEpochOffset + 4 else { throw APIError(message: "The stop account on Solana is unreadable.") }
@@ -424,7 +448,7 @@ final class StopsModel {
         let answer = try await RelayerAPI.tradeKey(request)
         let address: String
         do {
-            address = try request.check(address: answer.address, document: answer.doc, watcherPublicKey: watcherKey, pcrs: .production)
+            address = try request.check(address: answer.address, document: answer.doc, watcherPublicKey: watcherKey, pcrs: try watcherPCRs())
         } catch {
             throw APIError(message: "Ion could not verify the watcher's trading key: \(message(error)) Your stop was not sent.")
         }
@@ -475,6 +499,17 @@ final class StopsModel {
         if case .resting(let oid) = outcome { return oid }
         hlLog.error("disaster stop: \(String(describing: outcome), privacy: .public)")
         return nil
+    }
+
+    /// A network switch: stops listening to the relayer and drops the stop records (they hold the
+    /// cancel keys) from memory. `listRead` goes false first, so nothing can save an empty list
+    /// over the Keychain copy.
+    func shutDown() {
+        eventsTask?.cancel()
+        eventsTask = nil
+        listRead = false
+        stops = []
+        attested = nil
     }
 
     // MARK: helpers

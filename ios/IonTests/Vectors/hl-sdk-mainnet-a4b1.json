@@ -1,0 +1,17 @@
+{
+ "approve_agent_ion": {
+  "r": "0x5472aa1b7f98e0b56fe646ab2b9a8f9ad0d3e66fa305c5b244aed929c55a8cc6",
+  "s": "0x50c7f87353a1328361f3b65d409aeccb741f2bce626611c8da051f4a1e0de6fc",
+  "v": 27
+ },
+ "approve_agent_empty": {
+  "r": "0x82561d5e3fc23b6163cbceea2d4e27438c7b28211da2cf86509652ac34aaef93",
+  "s": "0x418356cbc628b339bdecf9228dab4c86aaafb8fc6230c0b75952563b5c330dea",
+  "v": 27
+ },
+ "usd_send": {
+  "r": "0xff67e331a1466b4afaf343f251e3bc9cdef48cc88c6ff60c41559905f9b8896a",
+  "s": "0x32928340520808eedb79faa05a67664e8f8393e9c54e5a7277d13212a209f07",
+  "v": 28
+ }
+}

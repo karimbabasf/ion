@@ -7,7 +7,7 @@ struct TradeView: View {
     @State private var isLimit = false
     /// Open from the private balance, on a fresh address, instead of the vault account.
     @State private var isPrivate = false
-    @State private var funding: Decimal = IonConfig.Shield.sizes[0]
+    @State private var funding: Decimal = NetworkProfile.current.shield.sizes[0]
     @State private var notionalText = "100"
     @State private var limitText = ""
     @State private var showPicker = false
@@ -179,6 +179,7 @@ struct TradeView: View {
                     .font(Typeface.sans(13))
                     .foregroundStyle(approveError == nil ? Theme.secondary : Theme.error)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("approveMessage")
             }
             Spacer(minLength: 8)
             Button {
@@ -271,7 +272,8 @@ struct TradeView: View {
             Toggle(isOn: $isPrivate) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Private").font(Typeface.sans(15, .medium)).foregroundStyle(Theme.text)
-                    Text(shield.isSetUp ? "From your private balance, on a fresh address" : "Set up a private balance on the Wallet tab first")
+                    Text(!shield.isAvailable ? "Not live on mainnet yet"
+                         : shield.isSetUp ? "From your private balance, on a fresh address" : "Set up a private balance on the Wallet tab first")
                         .font(Typeface.sans(12))
                         .foregroundStyle(Theme.tertiary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -289,7 +291,7 @@ struct TradeView: View {
                         .foregroundStyle(Theme.tertiary)
                         .padding(.horizontal, 6)
                     HStack(spacing: 8) {
-                        ForEach(IonConfig.Shield.sizes, id: \.self) { size in
+                        ForEach(NetworkProfile.current.shield.sizes, id: \.self) { size in
                             let selected = funding == size
                             Button { funding = size } label: {
                                 Text(Self.fundingLabel(size)).font(Typeface.mono(15, .medium))

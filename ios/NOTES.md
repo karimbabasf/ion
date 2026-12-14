@@ -180,3 +180,15 @@ Not taken, and why:
 - A funding refused while the app was killed mid-request leaves a row whose Return funds answers "Nothing is on this address" until removed by hand; the phone has no "forget" action yet.
 - Hidden stops on the vault account are built and unit-tested but not run end to end: the simulator's vault account is unfunded (G1 blocker). Every live run used a private position, which the pool funds.
 - Security review of PR #16 (2026-12-13): Critical and Important fixed; Lows L1 to L11 are listed in the PR description (heartbeat label, `uint64Value` wrap in `e8` and `micros`, open_slot pool pin, disaster-stop cancel, `SecRandomCopyBytes` checks, per-account connections, backstop for unsealed stops, biometry for Shield keys, bridge-trusted state, re-open of an existing slot, `Keychain.set` delete-then-add). Watcher and seal checks trust one public devnet RPC; mainnet should cross-check two.
+
+# G7: mainnet mode behind a network setting
+
+Brief: make the app mainnet-ready behind a network setting, prove Hyperliquid MAINNET signing with SDK vectors and a live no-funds UI test, keep the testnet e2e green. Shared values come from G6's `config/networks.json` (branch g6-mainnet-chain); the app never uses its `staging` profile.
+
+## Decisions
+
+| Decision | Why |
+|---|---|
+| `IonNetwork` (testnet, mainnet), testnet the default, read once per process (`static let current`) from the launch argument `-ionNetwork` or the stored preference `ion.network` | One process can never mix networks: every signing input, host and store name hangs off one value fixed at launch. An unknown value reads as testnet, the side with no money. |
+| Every per-network value lives in `Ion/Network/IonNetwork.swift` (`NetworkProfile.testnet`, `.mainnet`) | One file to review for real-money values; a test fails if the mainnet Hyperliquid host appears in any other Swift file. |
+| Hidden stops and Shield are modelled as deployments whose MXE key (and for stops the watcher PCR pins) can be absent; absent means off | networks.json has `mxe_x25519` and `shield_mxe_x25519` null on mainnet and no mainnet watcher image exists. Off is checked in the models, not only hidden in the views, so no code path can reach a devnet value from mainnet. |

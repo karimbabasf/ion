@@ -1,24 +1,34 @@
 import Foundation
 
-/// Hyperliquid testnet, and nothing else.
+/// One Hyperliquid venue: its hosts and the three values that name it inside signed bytes.
 ///
-/// There is no mainnet value anywhere in this app on purpose: the build plan keeps Ion on testnet
-/// until the security review is done, so the safe way to make mainnet unreachable is to never
-/// write its constants down. Three of these values are signing inputs, not labels: `source` and
-/// `hyperliquidChain` name the venue inside the signed bytes, and a payload signed with the
-/// mainnet values is a valid instruction against real money.
-enum HLNetwork {
-    static let infoURL = URL(string: "https://api.hyperliquid-testnet.xyz/info")!
-    static let exchangeURL = URL(string: "https://api.hyperliquid-testnet.xyz/exchange")!
-    static let webSocketURL = URL(string: "wss://api.hyperliquid-testnet.xyz/ws")!
-    static let appURL = URL(string: "https://app.hyperliquid-testnet.xyz")!
+/// `source`, `chain` and `signatureChainId` are signing inputs, not labels: a payload signed with
+/// mainnet's values is a valid instruction against real money. The values for each network live in
+/// NetworkProfile (Network/IonNetwork.swift); the app reads `current`, fixed for the process.
+struct HLNetwork: Sendable, Equatable {
+    /// REST host; the WebSocket is the same host at /ws.
+    let api: URL
+    /// The venue's web app, for funding.
+    let app: URL
+    /// Phantom agent source for L1 actions: "a" on mainnet, "b" on testnet.
+    let source: String
+    /// `hyperliquidChain` inside every user-signed action: "Mainnet" or "Testnet".
+    let chain: String
+    /// The chain id a user-signed action declares, in its EIP-712 domain and as the posted
+    /// `signatureChainId` (networks.json `hl_signature_chain_id`).
+    let signatureChainId: UInt64
 
-    /// Phantom agent source for L1 actions: "b" is testnet ("a" is mainnet).
-    static let source = "b"
-    /// Inside every user-signed action.
-    static let hyperliquidChain = "Testnet"
-    /// The chain id a user-signed action declares it was signed on. The SDK hardcodes 0x66eee
-    /// (Arbitrum Sepolia, 421614); it is not what selects the venue.
-    static let signatureChainId: UInt64 = 421_614
-    static let signatureChainIdHex = "0x66eee"
+    static var current: HLNetwork { NetworkProfile.current.hyperliquid }
+    static var testnet: HLNetwork { NetworkProfile.testnet.hyperliquid }
+    static var mainnet: HLNetwork { NetworkProfile.mainnet.hyperliquid }
+
+    var infoURL: URL { api.appending(path: "info") }
+    var exchangeURL: URL { api.appending(path: "exchange") }
+    var webSocketURL: URL {
+        var parts = URLComponents(url: api, resolvingAgainstBaseURL: false)!
+        parts.scheme = "wss"
+        parts.path = "/ws"
+        return parts.url!
+    }
+    var signatureChainIdHex: String { "0x" + String(signatureChainId, radix: 16) }
 }

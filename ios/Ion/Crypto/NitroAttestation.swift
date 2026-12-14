@@ -3,10 +3,13 @@ import Foundation
 import Security
 
 /// The published measurements of the watcher's enclave image, lowercase hex, 96 characters each.
-struct WatcherPCRs: Sendable {
+struct WatcherPCRs: Sendable, Equatable {
     let pcr0: String
     let pcr1: String
     let pcr2: String
+    /// Measurements of an image that is not the real watcher (it refuses to run). Pinned so the
+    /// app ships the file it will check against, never trusted: every document fails against it.
+    var isPlaceholder = false
 
     /// watcher/pcrs.json `measurements` (production image, source commit 6cbe1f3, fix round B).
     static let production = WatcherPCRs(
@@ -28,6 +31,7 @@ enum AttestationError: Error, Equatable, LocalizedError {
     case userDataMismatch
     case stale
     case badAddress
+    case noPublishedImage
 
     var errorDescription: String? {
         switch self {
@@ -43,6 +47,7 @@ enum AttestationError: Error, Equatable, LocalizedError {
         case .userDataMismatch: "The watcher's answer is not bound to this request."
         case .stale: "The watcher's attestation is too old."
         case .badAddress: "The watcher returned an address that is not lowercase hex."
+        case .noPublishedImage: "No watcher image is published for this network yet."
         }
     }
 }
@@ -93,6 +98,7 @@ enum NitroAttestation {
         maxAge: TimeInterval?, now: Date, root: Data, rootSHA256: String
     ) throws -> Verified {
         guard Data(SHA256.hash(data: root)).hexString == rootSHA256 else { throw AttestationError.pinnedRootCorrupt }
+        guard !expected.isPlaceholder else { throw AttestationError.noPublishedImage }
 
         let cose: [CBOR]
         do {

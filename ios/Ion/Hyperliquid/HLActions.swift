@@ -67,11 +67,11 @@ enum HLActions {
 
     /// The posted half of approveAgent. Its EIP-712 twin is HLSigner.approveAgentDigest; both read
     /// the same values so the signed message and the posted action cannot disagree.
-    static func approveAgent(agentAddress: String, agentName: String, nonce: Int64) -> MsgValue {
+    static func approveAgent(agentAddress: String, agentName: String, nonce: Int64, venue: HLNetwork = .current) -> MsgValue {
         .object([
             "type": .string("approveAgent"),
-            "hyperliquidChain": .string(HLNetwork.hyperliquidChain),
-            "signatureChainId": .string(HLNetwork.signatureChainIdHex),
+            "hyperliquidChain": .string(venue.chain),
+            "signatureChainId": .string(venue.signatureChainIdHex),
             "agentAddress": .string(agentAddress.lowercased()),
             "agentName": .string(agentName),
             "nonce": .int(nonce),
@@ -79,11 +79,11 @@ enum HLActions {
     }
 
     /// The posted half of usdSend; HLSigner.usdSendDigest is its EIP-712 twin.
-    static func usdSend(destination: String, amount: String, time: Int64) -> MsgValue {
+    static func usdSend(destination: String, amount: String, time: Int64, venue: HLNetwork = .current) -> MsgValue {
         .object([
             "type": .string("usdSend"),
-            "hyperliquidChain": .string(HLNetwork.hyperliquidChain),
-            "signatureChainId": .string(HLNetwork.signatureChainIdHex),
+            "hyperliquidChain": .string(venue.chain),
+            "signatureChainId": .string(venue.signatureChainIdHex),
             "destination": .string(destination.lowercased()),
             "amount": .string(amount),
             "time": .int(time),

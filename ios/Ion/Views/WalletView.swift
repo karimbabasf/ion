@@ -29,11 +29,7 @@ struct WalletView: View {
 
                     SafetyStopCard()
                     speedCard
-
-                    Text("Hyperliquid testnet. No real money.")
-                        .font(Typeface.sans(13))
-                        .foregroundStyle(Theme.tertiary)
-                        .padding(.top, 4)
+                    NetworkCard()
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
@@ -76,6 +72,7 @@ struct WalletView: View {
             if let approveError {
                 Text(approveError).font(Typeface.sans(14)).foregroundStyle(Theme.error)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("approveError")
             }
             Button {
                 Task { approveError = await model.approveTrading() }
@@ -84,20 +81,24 @@ struct WalletView: View {
                           busy: model.inFlight.contains("approve"), tint: Theme.accent)
             }
             .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 48, radius: Theme.controlRadius))
+            .accessibilityIdentifier("approveTrading")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
     }
 
     private var fundCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            label("Fund on testnet")
-            Text("Send testnet USDC to your vault address. Hyperliquid's faucet only pays addresses that deposited on mainnet, so claim it there and send it here with a USDC transfer.")
+        let mainnet = model.network.isMainnet
+        return VStack(alignment: .leading, spacing: 8) {
+            label(mainnet ? "Fund on mainnet" : "Fund on testnet")
+            Text(mainnet
+                 ? "Send USDC on Hyperliquid to your vault address from an account you control. This is real money, and this wallet has no backup yet."
+                 : "Send testnet USDC to your vault address. Hyperliquid's faucet only pays addresses that deposited on mainnet, so claim it there and send it here with a USDC transfer.")
                 .font(Typeface.sans(14))
-                .foregroundStyle(Theme.secondary)
+                .foregroundStyle(mainnet ? Theme.warning : Theme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Link(destination: HLNetwork.appURL) {
-                Text("Open Hyperliquid testnet").font(Typeface.sans(15, .medium))
+            Link(destination: HLNetwork.current.app) {
+                Text(mainnet ? "Open Hyperliquid" : "Open Hyperliquid testnet").font(Typeface.sans(15, .medium))
             }
             .foregroundStyle(Theme.accent)
             .frame(minHeight: 44)
