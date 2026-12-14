@@ -34,7 +34,8 @@ enum Theme {
     /// the Mac 16, 6 and 10).
     #if os(macOS)
     static let cardRadius: CGFloat = 16
-    static let controlRadius: CGFloat = 10
+    // Controls sit 12 pt inside 16 pt panels: past half the outer radius, so half of it.
+    static let controlRadius: CGFloat = 8
     static let inset: CGFloat = 6
     #else
     static let cardRadius: CGFloat = 24
@@ -115,13 +116,22 @@ struct FillButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// On the Mac every button sits inside a 16 pt panel or card, so it takes the control radius.
+    private var shownRadius: CGFloat {
+        #if os(macOS)
+        Theme.controlRadius
+        #else
+        radius
+        #endif
+    }
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Typeface.sans(17, .semibold, relativeTo: .headline))
             .foregroundStyle(isEnabled ? label : Theme.tertiary)
             .frame(maxWidth: .infinity, minHeight: Theme.control(height))
-            .background(isEnabled ? fill : disabledFill, in: .rect(cornerRadius: Theme.space(radius), style: .continuous))
-            .contentShape(.rect(cornerRadius: Theme.space(radius), style: .continuous))
+            .background(isEnabled ? fill : disabledFill, in: .rect(cornerRadius: shownRadius, style: .continuous))
+            .contentShape(.rect(cornerRadius: shownRadius, style: .continuous))
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
             .animation(.snappy(duration: 0.18), value: configuration.isPressed)
     }

@@ -275,6 +275,8 @@ struct SafetyStopCard: View {
                         Text("Safety stop distance").font(Typeface.sans(16, .medium)).foregroundStyle(Theme.text)
                         Text("\(percent.wrappedValue)% beyond your stop").font(Typeface.mono(14)).foregroundStyle(Theme.secondary)
                     }
+                    // The Mac's stepper hugs its label; full width puts it on the trailing edge, as on iOS.
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .accessibilityIdentifier("safetyDistance")
                 Text("A public stop-loss guards each new hidden stop until its seal confirms, then it is removed.")

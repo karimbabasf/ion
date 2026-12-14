@@ -82,7 +82,8 @@ struct PositionTableRow: View {
                 .cell(c[5])
             mono(position.liquidationPx.map { Fmt.price($0, szDecimals: sz) } ?? "None").cell(c[6])
             stopCell(hidden).cell(c[7])
-            HStack(spacing: 6) {
+            // Close sits apart from Add stop: a slip lands on neither.
+            HStack(spacing: 14) {
                 if stops.isAvailable {
                     Button("Add stop") { addingStop = true }
                         .buttonStyle(RowButtonStyle(fill: Theme.accentFill, label: Theme.accent))

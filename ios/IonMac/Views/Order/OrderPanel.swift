@@ -52,21 +52,23 @@ struct OrderPanel: View {
     }
 
     private var limitRow: some View {
-        HStack(spacing: 6) {
-            TextField("Limit price", text: Bindable(ticket).limitText)
-                .textFieldStyle(.plain)
-                .font(Typeface.mono(18, .medium))
-                .foregroundStyle(Theme.text)
-                .focused($focused)
-                .padding(.horizontal, 10)
-                .frame(height: 32)
-                .background(Theme.well, in: .rect(cornerRadius: Theme.controlRadius, style: .continuous))
-                .accessibilityLabel("Limit price")
-                .accessibilityIdentifier("limitPrice")
-            Button("Mid") { ticket.useMid() }
-                .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 52, radius: 16))
-                .frame(width: 56)
-                .help("Use the mid price")
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Limit price").font(Typeface.sans(13)).foregroundStyle(Theme.tertiary)
+            HStack(spacing: 6) {
+                TextField("0", text: Bindable(ticket).limitText)
+                    .font(Typeface.mono(18, .medium))
+                    .foregroundStyle(Theme.text)
+                    .focused($focused)
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .background(Theme.well, in: .rect(cornerRadius: Theme.controlRadius, style: .continuous))
+                    .accessibilityLabel("Limit price")
+                    .accessibilityIdentifier("limitPrice")
+                Button("Mid") { ticket.useMid() }
+                    .buttonStyle(FillButtonStyle(fill: Theme.raised, label: Theme.text, height: 52, radius: 16))
+                    .frame(width: 56)
+                    .help("Use the mid price")
+            }
         }
         .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
     }

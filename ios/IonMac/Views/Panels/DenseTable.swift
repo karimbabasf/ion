@@ -15,8 +15,13 @@ extension View {
         Group {
             if column.fixed {
                 frame(width: column.width, alignment: column.alignment)
-            } else {
+            } else if column.title.isEmpty {
                 frame(minWidth: column.width, maxWidth: .infinity, alignment: column.alignment)
+            } else {
+                // The header is hidden from VoiceOver, so each cell says its column: "Entry, 46,922".
+                frame(minWidth: column.width, maxWidth: .infinity, alignment: column.alignment)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel { label in Text("\(column.title), "); label }
             }
         }
     }

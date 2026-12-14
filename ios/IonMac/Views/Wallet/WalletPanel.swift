@@ -161,14 +161,20 @@ struct TradingKeyCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("approveError")
             }
-            Button {
-                Task { approveError = await model.approveTrading() }
-            } label: {
-                BusyLabel(text: model.agentApproved ? "Replace with a new key" : "Approve with \(ThisDevice.biometry)",
-                          busy: model.inFlight.contains("approve"), tint: Theme.accent)
+            if model.agentApproved {
+                Button {
+                    Task { approveError = await model.approveTrading() }
+                } label: {
+                    BusyLabel(text: "Replace with a new key", busy: model.inFlight.contains("approve"), tint: Theme.accent)
+                }
+                .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 48, radius: Theme.controlRadius))
+                .accessibilityIdentifier("approveTrading")
+            } else {
+                // One Approve button in the window: the order panel's, next to Long and Short.
+                Text("Approve it from the order panel with \(ThisDevice.biometry).")
+                    .font(Typeface.sans(14, .medium))
+                    .foregroundStyle(Theme.text)
             }
-            .buttonStyle(FillButtonStyle(fill: Theme.accentFill, label: Theme.accent, height: 48, radius: Theme.controlRadius))
-            .accessibilityIdentifier("approveTrading")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
@@ -182,11 +188,11 @@ struct SpeedCard: View {
     var body: some View {
         let times = model.receipts.filter { [.market, .limit, .close].contains($0.kind) }.map(\.latencyMs)
         VStack(alignment: .leading, spacing: 8) {
-            WalletLabel("Click to answer, this session")
+            WalletLabel("Order speed, click to answer, this session")
             HStack(alignment: .top) {
-                WalletStat("p50", Stats.percentile(times, 0.5).map { "\($0) ms" } ?? Fmt.pending)
+                WalletStat("Median", Stats.percentile(times, 0.5).map { "\($0) ms" } ?? Fmt.pending)
                 Spacer()
-                WalletStat("p95", Stats.percentile(times, 0.95).map { "\($0) ms" } ?? Fmt.pending)
+                WalletStat("Slow (p95)", Stats.percentile(times, 0.95).map { "\($0) ms" } ?? Fmt.pending)
                 Spacer()
                 WalletStat("Orders", "\(times.count)")
             }
