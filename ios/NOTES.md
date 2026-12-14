@@ -259,3 +259,11 @@ Brief: a native macOS app (SwiftUI, Apple silicon, macOS 26) that does everythin
 - `entitlements: path:` alone in project.yml: XcodeGen rewrites the file as an empty dict. The entitlements live in `properties:`.
 - Signing with the keychain group and no profile: the app is refused at launch (`Launchd job spawn failed`, error 163).
 - Driving the window with System Events or the Cua driver: both report zero AX windows from this session, so clicks were not possible; launch arguments instead.
+
+## Proof (2026-12-14)
+
+- iOS gate: `xcodebuild test ... -only-testing:IonTests` on the iPhone simulator: 118 tests in 20 suites passed (NetworkTests now also scans IonMac).
+- Mac: Debug and Release build clean (no warnings in project sources). Release is signed by team 35Z6P26CBD with the embedded Mac development profile, sandboxed, hardened runtime, keychain group `<team>.com.karimbabasf.ion.mac`; `strings` finds none of the DEBUG launch arguments in it.
+- Vault key, first launch: this MacBook was docked with the lid closed, so LocalAuthentication answered `canEvaluatePolicy` with -4, "Touch ID is not available in closed lid mode". Create refused with `VaultError.biometryUnavailable` (log `shots: create failed: Touch ID is not available right now...`), as designed. With the password chosen (`-ionShot createpw`), the Secure Enclave key was made under `.userPresence` (`needs biometry: false`).
+- Reading the vault key: Approve logged `evaluatePolicy:2 ... "approve this Mac's trading key"` and macOS showed its prompt "Ion is trying to approve this Mac's trading key." asking for the login password (screenshot `screenshots/mac/14-password-prompt.png`, account name blacked out). The run was then closed, so nothing was signed or sent.
+- Not verified: the Touch ID path itself (`.biometryCurrentSet` key and the Touch ID sheet). It needs the lid open or a Touch ID keyboard. The screenshot run's test keys were deleted afterwards (`-ionShot reset`), so the first real launch makes its own vault key, under Touch ID when Touch ID is available.
