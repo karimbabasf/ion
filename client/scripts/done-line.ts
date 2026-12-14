@@ -5,10 +5,13 @@
 //   node client/scripts/done-line.ts restart [bps]    item 3: 3 live stops through an enclave restart, all fire after it
 //   node client/scripts/done-line.ts grep             item 4: plaintext grep over relayer storage, logs, journal
 //   node client/scripts/done-line.ts cleanup          close every test position and order, retire live stops
-// Raw rows go to client/results/*.jsonl; client/scripts/summary.ts recomputes every number.
+// Raw rows go to client/results/*.jsonl (or $ION_RESULTS/*.jsonl); client/scripts/summary.ts
+// [dir] recomputes every number.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { streamMarks } from "../../relayer/src/hl/client.ts";
 import { floorSize, parseE8, slipped, wire } from "../../relayer/src/hl/wire.ts";
 import { asset, cancelOrder, closeEverything, disasterStop, fastKey, fillsFor, markE8, openPosition, positionSize, vault } from "../src/hl-test.ts";
@@ -17,7 +20,7 @@ import { call, events, waitFor, type RelayerEvent } from "../src/relayer-api.ts"
 import { COIN_INDEX, encryptStop, newCancelKey, newStopId } from "../src/stop.ts";
 import { requestTradeKey, verifyWatcherDoc } from "../src/watcher-verify.ts";
 
-const RESULTS = new URL("../results/", import.meta.url);
+const RESULTS = process.env.ION_RESULTS ? pathToFileURL(resolve(process.env.ION_RESULTS) + "/") : new URL("../results/", import.meta.url);
 mkdirSync(RESULTS, { recursive: true });
 const out = (file: string, row: object) =>
   appendFileSync(new URL(file, RESULTS), JSON.stringify({ ts: Date.now(), ...row }, (_k, v) => (typeof v === "bigint" ? v.toString() : v)) + "\n");
@@ -45,8 +48,8 @@ const lastMark = () => (ticks.length ? parseE8(ticks[ticks.length - 1][1]) : und
 async function attestWatcher(): Promise<{ x25519: string; pcr0: string }> {
   const w = await call("GET", "/watcher");
   const nonce = randomBytes(32).toString("hex");
-  const { doc } = await call("POST", "/attest", { nonce });
-  const v = await verifyWatcherDoc(doc, nonce, w.x25519);
+  const { doc, store_secret } = await call("POST", "/attest", { nonce });
+  const v = await verifyWatcherDoc(doc, nonce, w.x25519, store_secret);
   return { x25519: w.x25519, pcr0: v.pcr0 };
 }
 

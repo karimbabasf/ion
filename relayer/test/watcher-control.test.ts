@@ -6,8 +6,29 @@ import assert from "node:assert/strict";
 import { connect } from "node:net";
 import { Control } from "../src/control.ts";
 import { Watcher } from "../src/watcher.ts";
+import type { StoreSecret } from "../src/attest.ts";
+
+// Loaded by URL, as src/attest.ts does, so the typecheck stays inside relayer/ and client/.
+const { storeSecretBinding } = await import(new URL("../../watcher/verify/attestation.ts", import.meta.url).href);
 
 const K1 = "11".repeat(32), K2 = "22".repeat(32);
+const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
+/** What store_secret receives for an offer: the nonce as the decimal of its 16 little-endian bytes. */
+const asStored = (o: StoreSecret) => ({ ...o, nonce: BigInt("0x" + Buffer.from(o.nonce, "hex").reverse().toString("hex")).toString() });
+
+/** A stand-in attestation document: the key and the user_data an enclave would sign into it. */
+const fakeDoc = (pk: string, offer?: StoreSecret) => Buffer.from(JSON.stringify({ pk, ud: offer ? hex(storeSecretBinding(offer)) : null })).toString("base64");
+
+/** A stand-in verifier that applies the real offer rule: with `offer`, user_data must bind it. */
+const fakeVerify = (verified: string[] = []) => async (doc: string, nonce: string, _k: string, offer?: StoreSecret) => {
+  verified.push(nonce);
+  const d = JSON.parse(Buffer.from(doc, "base64").toString());
+  if (offer && d.ud !== hex(storeSecretBinding(offer))) throw new Error("user_data mismatch");
+  return { publicKey: d.pk, pcr0: "ab".repeat(48) };
+};
+
+/** An enclave's attest answer: the document, plus the offer it binds while one stands. */
+const attestAnswer = (m: any, pk: string, offer?: StoreSecret) => ({ type: "resp", rid: m.rid, doc: fakeDoc(pk, offer), ...(offer ? { store_secret: offer } : {}) });
 
 function fakeChain() {
   const calls: string[] = [];
@@ -16,7 +37,8 @@ function fakeChain() {
     calls,
     watcherState: async () => ({ ...st }),
     setWatcher: async (x: string) => { calls.push("set_watcher"); st.x25519 = x; st.epoch++; return { sig: "s1" }; },
-    storeSecret: async () => { calls.push("store_secret"); st.secret = "stored"; return { callback_sig: "s2", events: [] }; },
+    stored: [] as StoreSecret[],
+    storeSecret: async (pubkey: string, nonce: string, cts: string[]) => { calls.push("store_secret"); chain.stored.push({ pubkey, nonce, cts }); st.secret = "stored"; return { callback_sig: "s2", events: [] }; },
     sealSecret: async () => { calls.push("seal_secret"); st.secretSealedEpoch = st.epoch; return { callback_sig: "s3", events: [] }; },
     liveStopIds: async () => ["aa", "bb", "cc", "dd", "ee", "ff"],
     stops: async () => ["aa", "bb"].map((id) => ({ id, status: "live", sealedEpoch: st.epoch })),
@@ -44,24 +66,27 @@ const until = async (f: () => boolean, ms = 3000) => { const t = Date.now(); whi
 test("new enclave: attest, register, store and seal the seed, reseal every live stop", async () => {
   const chain = fakeChain(), backstop = fakeBackstop();
   const verified: string[] = [];
-  const w = new Watcher(chain, backstop, async (doc, nonce, _k) => { verified.push(nonce); return { publicKey: Buffer.from(doc, "base64").toString(), pcr0: "ab".repeat(48) }; });
+  const w = new Watcher(chain, backstop, fakeVerify(verified));
   const port = 17000 + Math.floor(Math.random() * 1000);
   w.control = new Control({ hello: (m) => w.hello(m), heartbeat: (m) => w.heartbeat(m), fired: (m) => w.fired(m), disconnected: () => w.disconnected() });
   await w.control.listen(port);
   try {
+  let offer: StoreSecret | undefined = { pubkey: "33".repeat(32), nonce: "05".padEnd(32, "0"), cts: ["44".repeat(32), "55".repeat(32)] };
   const e = await enclave(port, (m, send) => {
-    if (m.type === "attest") send({ type: "resp", rid: m.rid, doc: Buffer.from(K1).toString("base64") });
+    if (m.type === "attest") send(attestAnswer(m, K1, offer));
     if (m.type === "refresh") send({ type: "resp", rid: m.rid, ok: true });
   });
   e.send({ type: "hb", seq: 0, ts: Date.now(), x25519: K1, stops: 0, ids: [], secret_state: "empty" });
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(backstop.beats, 0, "a heartbeat from an unregistered key does not count");
   await new Promise((r) => setTimeout(r, 50));
-  e.send({ type: "hello", x25519: K1, secret_state: "empty", store_secret: { pubkey: "33".repeat(32), nonce: "05".padEnd(32, "0"), cts: ["44".repeat(32), "55".repeat(32)] } });
+  e.send({ type: "hello", x25519: K1, secret_state: "empty", store_secret: offer });
   await until(() => w.attestedKey === K1);
   assert.deepEqual(chain.calls, ["set_watcher", "store_secret", "seal_secret", "reseal:6"]);
   assert.equal(verified.length, 1, "the heartbeat before the hello waits without attesting or sending anything");
   assert.match(verified[0], /^[0-9a-f]{64}$/);
+  assert.deepEqual(chain.stored, [asStored(offer)]);
+  offer = undefined;
   const beats = backstop.beats;
   e.send({ type: "hb", seq: 1, ts: Date.now(), x25519: K1, stops: 1, ids: ["aa"], secret_state: "awaiting_seal" });
   e.send({ type: "hb", seq: 2, ts: Date.now(), x25519: K1, stops: 1, ids: ["aa"], secret_state: "ready" });
@@ -77,9 +102,13 @@ test("new enclave: attest, register, store and seal the seed, reseal every live 
   // After a reset_secret the registered enclave re-offers its seed: stored and sealed again.
   chain.calls.length = 0;
   chain.resetSecret();
-  e.send({ type: "hello", x25519: K1, secret_state: "offered", store_secret: { pubkey: "33".repeat(32), nonce: "06".padEnd(32, "0"), cts: ["44".repeat(32), "55".repeat(32)] } });
+  offer = { pubkey: "33".repeat(32), nonce: "06".padEnd(32, "0"), cts: ["44".repeat(32), "55".repeat(32)] };
+  // The host rewrites the re-offer it relays; the reseed stores the attested offer anyway.
+  e.send({ type: "hello", x25519: K1, secret_state: "offered", store_secret: { ...offer, pubkey: "99".repeat(32) } });
   await until(() => chain.calls.includes("seal_secret"));
   assert.deepEqual(chain.calls, ["store_secret", "seal_secret"]);
+  assert.deepEqual(chain.stored[1], asStored(offer));
+  offer = undefined;
   chain.calls.length = 0;
   chain.calls.push("retire:aa");
   await new Promise((r) => setTimeout(r, 50));
@@ -87,7 +116,7 @@ test("new enclave: attest, register, store and seal the seed, reseal every live 
   // Restart: a new key in a heartbeat triggers onboarding with the stored seed (no store_secret).
   e.send({ type: "hb", seq: 0, ts: Date.now(), x25519: K2, stops: 0, ids: [], secret_state: "stored" });
   e.sock.destroy();
-  const e2 = await enclave(port, (m, send) => { if (m.type === "attest") send({ type: "resp", rid: m.rid, doc: Buffer.from(K2).toString("base64") }); });
+  const e2 = await enclave(port, (m, send) => { if (m.type === "attest") send(attestAnswer(m, K2)); });
   e2.send({ type: "hello", x25519: K2, secret_state: "stored" });
   await until(() => w.attestedKey === K2);
   // "aa" was fired by the old watcher: the new one never gets it.
@@ -95,6 +124,36 @@ test("new enclave: attest, register, store and seal the seed, reseal every live 
   assert.ok(w.firedIds.has("aa") && !w.firedIds.has("bb"), "only accepted fires are skipped");
   e2.sock.destroy();
   } finally { w.control.close(); }
+});
+
+test("I5: only the offer the attested document binds is stored, never the copy the host relayed", async () => {
+  const real: StoreSecret = { pubkey: "33".repeat(32), nonce: "05".padEnd(32, "0"), cts: ["44".repeat(32), "55".repeat(32)] };
+  const swapped: StoreSecret = { pubkey: "66".repeat(32), nonce: "07".padEnd(32, "0"), cts: ["77".repeat(32), "88".repeat(32)] };
+  for (const hostSwapsTheAnswerToo of [false, true]) {
+    const chain = fakeChain(), backstop = fakeBackstop();
+    const w = new Watcher(chain, backstop, fakeVerify());
+    const port = 19000 + Math.floor(Math.random() * 1000);
+    w.control = new Control({ hello: (m) => w.hello(m), heartbeat: (m) => w.heartbeat(m), fired: (m) => w.fired(m), disconnected: () => w.disconnected() });
+    await w.control.listen(port);
+    try {
+      // The enclave binds its real offer; the host rewrites the hello it relays (and, in the second
+      // round, the store_secret field of the attest answer as well; it cannot touch the document).
+      const e = await enclave(port, (m, send) => {
+        if (m.type === "attest") send(hostSwapsTheAnswerToo ? { ...attestAnswer(m, K1, real), store_secret: swapped } : attestAnswer(m, K1, real));
+      });
+      e.send({ type: "hello", x25519: K1, secret_state: "offered", store_secret: swapped });
+      if (hostSwapsTheAnswerToo) {
+        await new Promise((r) => setTimeout(r, 300));
+        assert.deepEqual(chain.stored, [], "an offer the document does not bind is never stored");
+        assert.deepEqual(chain.calls, [], "refused before set_watcher: nothing reaches the chain");
+        assert.equal(w.attestedKey, undefined);
+      } else {
+        await until(() => w.attestedKey === K1);
+        assert.deepEqual(chain.stored, [asStored(real)], "the attested offer, not the hello's");
+      }
+      e.sock.destroy();
+    } finally { w.control.close(); }
+  }
 });
 
 test("attested key mismatch is refused", async () => {

@@ -265,6 +265,26 @@ export function verifyAttestation(doc: Uint8Array, expect: Expect): Verified {
   return { moduleId, timestamp, pcrs, publicKey, userData, nonce };
 }
 
+/** A store_secret offer as the enclave sends it (hex fields; nonce = the 16 little-endian bytes). */
+export type StoreSecretOffer = { pubkey: string; nonce: string; cts: string[] };
+
+/**
+ * The user_data an `attest` answer carries while the enclave offers its seed:
+ * SHA-256("ion-store-secret-v1" || pubkey32 || nonce16 || ct0 || ct1). Pass it as
+ * `expect.userData` before running store_secret with exactly these bytes: the hello that announced
+ * the offer passed through the host, which could have swapped in a seed of its own.
+ */
+export function storeSecretBinding(offer: StoreSecretOffer): Uint8Array {
+  const part = (h: string, n: number, what: string) => {
+    if (!new RegExp(`^[0-9a-fA-F]{${2 * n}}$`).test(h ?? "")) throw new Error(`store_secret ${what} is not ${n} bytes of hex`);
+    return Buffer.from(h, "hex");
+  };
+  if (!Array.isArray(offer.cts) || offer.cts.length !== 2) throw new Error("store_secret cts must hold 2 ciphertexts");
+  const h = createHash("sha256").update("ion-store-secret-v1").update(part(offer.pubkey, 32, "pubkey")).update(part(offer.nonce, 16, "nonce"));
+  for (const ct of offer.cts) h.update(part(ct, 32, "ct"));
+  return new Uint8Array(h.digest());
+}
+
 export function loadPcrs(path: string): Pcrs {
   const j = JSON.parse(readFileSync(path, "utf8"));
   const m = j.measurements ?? j;
@@ -306,6 +326,11 @@ function selfTest(dir: URL) {
   if (fx.debug_doc_b64) {
     mustFail("a debug-mode document (PCRs zero)", () => verifyAttestation(Buffer.from(fx.debug_doc_b64, "base64"), { pcrs }));
   }
+  // The seed-offer binding against the enclave's Rust vector (keys.rs store_secret_binding_vector).
+  const sv = JSON.parse(readFileSync(new URL("fixtures/store-secret-vector.json", dir), "utf8"));
+  if (hex(storeSecretBinding(sv)) !== sv.binding) throw new Error("storeSecretBinding differs from the Rust vector");
+  console.log("pass: store_secret binding matches the Rust vector");
+  mustFail("a document without the offer binding when one is expected", () => verifyAttestation(doc, { ...expect, userData: storeSecretBinding(sv) }));
   console.log("self-test passed");
 }
 
